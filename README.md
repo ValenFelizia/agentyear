@@ -17,7 +17,8 @@
 
 <p align="center">
   Like Spotify Wrapped for Claude Code, Codex, OpenCode and Antigravity.<br>
-  One command. Nothing leaves your machine.
+  One command. Nothing leaves your machine.<br>
+  <a href="https://valenfelizia.github.io/agentyear/">valenfelizia.github.io/agentyear</a>
 </p>
 
 <p align="center">

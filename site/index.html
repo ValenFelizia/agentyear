@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agentyear — your year with AI coding agents, wrapped</title>
+  <meta name="description" content="A local-first recap card for Claude Code, Codex, OpenCode and Antigravity. Run npx agentyear. Nothing leaves your machine.">
+  <meta property="og:title" content="agentyear — your year with AI coding agents, wrapped">
+  <meta property="og:description" content="A local-first recap card for Claude Code, Codex, OpenCode and Antigravity. Run npx agentyear.">
+  <meta property="og:image" content="https://valenfelizia.github.io/agentyear/card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0b0b0c">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0b0c'/%3E%3Ccircle cx='22' cy='22' r='4' fill='%23e3b25a'/%3E%3C/svg%3E">
+  <style>
+    @font-face { font-family: "Geist"; font-weight: 400; font-display: swap; src: url(fonts/geist-400.woff2) format("woff2"); }
+    @font-face { font-family: "Geist"; font-weight: 500; font-display: swap; src: url(fonts/geist-500.woff2) format("woff2"); }
+    @font-face { font-family: "Geist"; font-weight: 600; font-display: swap; src: url(fonts/geist-600.woff2) format("woff2"); }
+    @font-face { font-family: "Geist Mono"; font-weight: 400; font-display: swap; src: url(fonts/geist-mono-400.woff2) format("woff2"); }
+    @font-face { font-family: "Geist Mono"; font-weight: 500; font-display: swap; src: url(fonts/geist-mono-500.woff2) format("woff2"); }
+    @font-face { font-family: "Instrument Serif"; font-weight: 400; font-display: swap; src: url(fonts/instrument-serif-400.woff2) format("woff2"); }
+    @font-face { font-family: "Instrument Serif"; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/instrument-serif-400-italic.woff2) format("woff2"); }
+
+    :root {
+      --bg: #0b0b0c;
+      --panel: #111113;
+      --line: #222126;
+      --text: #ecebe6;
+      --muted: #9a978f;
+      --faint: #64625d;
+      --gold: #e3b25a;
+      --serif: "Instrument Serif", Georgia, serif;
+      --sans: "Geist", system-ui, sans-serif;
+      --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 400 16px/1.55 var(--sans); font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    ::selection { background: var(--gold); color: var(--bg); }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
+
+    /* ---------- top bar ---------- */
+    .top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+    .brand { font: 400 26px/1 var(--serif); letter-spacing: -0.01em; text-decoration: none; }
+    .brand i { color: var(--gold); font-style: normal; }
+    .top nav { display: flex; align-items: center; gap: 22px; font: 400 13px/1 var(--mono); color: var(--muted); }
+    .top nav .gh { display: inline-flex; padding: 4px; margin: -4px; }
+    .top nav a { text-decoration: none; }
+    .top nav a:hover { color: var(--text); }
+
+    /* ---------- hero ---------- */
+    .hero { padding: 72px 0 40px; }
+    h1 {
+      font: 400 clamp(52px, 8.4vw, 112px)/.94 var(--serif); letter-spacing: -0.025em;
+      margin: 0; max-width: 13ch; text-wrap: balance;
+    }
+    h1 em { font-style: italic; color: var(--gold); }
+    .lede { font-size: clamp(17px, 1.6vw, 20px); color: var(--muted); max-width: 46ch; margin: 26px 0 34px; }
+    .lede strong { color: var(--text); font-weight: 500; }
+
+    .cmd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+    .cmd {
+      display: inline-flex; align-items: center; gap: 14px;
+      background: var(--text); color: var(--bg); border: 0; border-radius: 10px;
+      padding: 15px 16px 15px 20px; font: 500 17px/1 var(--mono); cursor: pointer;
+      transition: transform .15s ease, background .15s ease;
+    }
+    .cmd:hover { background: #fff; }
+    .cmd:active { transform: translateY(1px); }
+    .cmd .dollar { color: #8a877f; }
+    .cmd .copy {
+      font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+      padding: 7px 9px; border-radius: 6px; background: #d9d7d0; color: #3b3a37; min-width: 62px; text-align: center;
+    }
+    .cmd[data-copied] .copy { background: var(--gold); color: var(--bg); }
+    .alt { font-size: 14px; color: var(--muted); margin: 0; }
+    .alt code { font: 400 13px var(--mono); color: var(--text); }
+
+    /* ---------- the demo stage ---------- */
+    .stage { position: relative; margin: 64px 0 0; padding-bottom: 270px; }
+    .term {
+      position: relative; z-index: 1; width: min(620px, 100%);
+      background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+      box-shadow: 0 30px 80px rgba(0,0,0,.5);
+      overflow: hidden;
+    }
+    .term-bar { display: flex; align-items: center; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+    .term-bar span { width: 10px; height: 10px; border-radius: 50%; background: #2a292e; }
+    .term-bar b { margin-left: 10px; font: 400 12px var(--mono); color: var(--faint); }
+    .replay {
+      margin-left: auto; background: none; border: 1px solid var(--line); color: var(--muted);
+      font: 400 11px/1 var(--mono); padding: 6px 9px; border-radius: 6px; cursor: pointer;
+    }
+    .replay:hover { color: var(--text); border-color: #3a3940; }
+    pre.screen {
+      margin: 0; padding: 20px 22px 24px; min-height: 290px;
+      font: 400 13.5px/1.7 var(--mono); color: #c9c7c0; white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .screen .p { color: var(--gold); }
+    .screen .hi { color: var(--text); }
+    .screen .dim { color: var(--faint); }
+    .screen .persona { color: var(--gold); }
+    .screen .caret { display: inline-block; width: .6em; background: var(--text); animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .card {
+      position: absolute; z-index: 2; right: 0; bottom: 0; width: min(560px, 56%); height: auto;
+      border-radius: 10px; box-shadow: 0 0 0 1px #1d1c20, 0 40px 90px rgba(0,0,0,.65);
+      opacity: 0; transform: translateY(40px) rotate(1.5deg);
+      transition: opacity .7s ease, transform .9s cubic-bezier(.2,.8,.2,1);
+    }
+    .card.show { opacity: 1; transform: translateY(0) rotate(-1.2deg); }
+    .card.back { z-index: 1; right: -2%; bottom: 150px; filter: brightness(.88); transition-delay: .12s; }
+    .card.back.show { transform: translateY(0) rotate(4deg); }
+
+    /* ---------- sections ---------- */
+    section.block { padding: 110px 0 0; }
+    h2 { font: 400 clamp(38px, 5vw, 60px)/1 var(--serif); letter-spacing: -0.02em; margin: 0 0 44px; max-width: 18ch; text-wrap: balance; }
+    h2 em { font-style: italic; color: var(--gold); }
+
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px solid var(--line); }
+    .step { padding: 26px 26px 0 0; }
+    .step + .step { padding-left: 26px; border-left: 1px solid var(--line); }
+        .step h3 { font: 500 19px/1.3 var(--sans); margin: 0 0 10px; }
+    .step p { margin: 0; color: var(--muted); font-size: 15px; }
+    .agents { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 16px; font: 400 12.5px var(--mono); color: var(--muted); }
+    .agents span::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: 7px; vertical-align: 1px; }
+
+    .personas { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
+    .persona {
+      padding: 26px 24px 28px 0; border-bottom: 1px solid var(--line);
+      transition: background .2s ease;
+    }
+    .persona:not(:nth-child(3n+1)) { padding-left: 24px; border-left: 1px solid var(--line); }
+    .persona h3 {
+      font: 400 31px/1.05 var(--serif); margin: 0 0 10px; letter-spacing: -0.01em;
+      text-decoration: underline; text-decoration-color: transparent; text-decoration-thickness: 2px; text-underline-offset: 6px;
+      transition: text-decoration-color .25s ease, color .25s ease;
+    }
+    .persona:hover h3 { text-decoration-color: var(--c); }
+    .persona h3::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); margin-right: 12px; vertical-align: 7px; }
+    .persona p { margin: 0; color: var(--muted); font-size: 14.5px; max-width: 32ch; }
+    .note { margin: 22px 0 0; font-size: 14px; color: var(--faint); }
+
+    .privacy { display: grid; grid-template-columns: 1.1fr 1fr; gap: 60px; align-items: start; }
+    .privacy h2 { margin-bottom: 0; }
+    .facts { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .facts li { padding: 18px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 150px 1fr; gap: 16px; }
+    .facts b { font: 500 12px/1.9 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text); }
+    .facts span { color: var(--muted); font-size: 15px; }
+    .facts code { font: 400 13px var(--mono); color: var(--text); }
+
+    .end { padding: 140px 0 60px; text-align: center; }
+    .end h2 { margin: 0 auto 30px; }
+    .end .cmd-row { justify-content: center; }
+    footer { border-top: 1px solid var(--line); padding: 26px 0 40px; display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; font: 400 12.5px var(--mono); color: var(--faint); }
+    footer nav { display: flex; gap: 20px; }
+    footer a { text-decoration: none; } footer a:hover { color: var(--text); }
+
+    @media (max-width: 860px) {
+      .hero { padding-top: 40px; }
+      .stage { padding-bottom: 0; }
+      .card { position: relative; width: 100%; margin-top: -24px; }
+      .card.back { display: none; }
+      .steps, .personas { grid-template-columns: 1fr; }
+      .step, .step + .step { padding: 24px 0; border-left: 0; border-bottom: 1px solid var(--line); }
+      .persona, .persona:not(:nth-child(3n+1)) { padding: 22px 0; border-left: 0; }
+      .privacy { grid-template-columns: 1fr; gap: 36px; }
+      .facts li { grid-template-columns: 1fr; gap: 4px; }
+      .top nav a.hide-sm { display: none; }
+      pre.screen { font-size: 12px; min-height: 260px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card { transition: none; }
+      .screen .caret { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="./">agentyear<i>.</i></a>
+      <nav>
+        <a class="hide-sm" href="#how">How it works</a>
+        <a class="hide-sm" href="#personas">Personas</a>
+        <a class="gh" href="https://github.com/ValenFelizia/agentyear" aria-label="agentyear on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>Your year with AI coding agents, <em>wrapped.</em></h1>
+        <p class="lede">One command reads the history <strong>Claude Code, Codex, OpenCode and Antigravity</strong> already keep on your machine, and turns it into a recap card worth posting.</p>
+        <div class="cmd-row">
+          <button class="cmd" type="button" data-copy="npx agentyear" aria-label="Copy command: npx agentyear">
+            <span><span class="dollar">$</span> npx agentyear</span><span class="copy">Copy</span>
+          </button>
+          <p class="alt">Or ask your agent to run it.</p>
+        </div>
+
+        <div class="stage" aria-label="Demo: running agentyear in a terminal produces a recap card">
+          <div class="term">
+            <div class="term-bar"><span></span><span></span><span></span><b>~ zsh</b><button class="replay" type="button" id="replay">↻ replay</button></div>
+            <pre class="screen" id="screen" aria-live="off"></pre>
+          </div>
+          <img class="card back" id="card-back" src="cards/sprinter.png" width="1200" height="675" alt="Another recap card: Sprinter, 18.4 sessions per active day, 38.0M output tokens.">
+          <img class="card" id="card" src="card.png" width="1200" height="675"
+            alt="A recap card: Multi-Agent Conductor, 37.9M output tokens written by agents, 1,263 sessions, 234 active days, agent mix by month.">
+        </div>
+      </section>
+
+      <section class="block" id="how">
+        <h2>Your agents kept a diary. <em>We read it back.</em></h2>
+        <div class="steps">
+          <div class="step">
+            <h3>Reads the logs you already have</h3>
+            <p>Session files your agents write to disk. Tokens, models, hours, streaks. Duplicates across sources are merged, idle time isn't counted.</p>
+            <div class="agents">
+              <span style="--c:#d4a27f">Claude Code</span><span style="--c:#e9e7e1">Codex</span><span style="--c:#86a9b8">OpenCode</span><span style="--c:#a397d6">Antigravity</span>
+            </div>
+          </div>
+          <div class="step">
+            <h3>Finds your persona</h3>
+            <p>Picked from how you actually worked, with the number that earned it. And the runner-up, in case you'd rather be that one.</p>
+          </div>
+          <div class="step">
+            <h3>Hands you the card</h3>
+            <p>Landscape for X, story for everything else. Hide the dollar amounts with one click, download the PNG or share it straight away.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="personas">
+        <h2>Which one <em>are you?</em></h2>
+        <div class="personas">
+          <div class="persona" style="--c:#e3b25a"><h3>Multi-Agent Conductor</h3><p>Several agents on the job, and none of them did most of the writing.</p></div>
+          <div class="persona" style="--c:#8fa8e0"><h3>Night Owl</h3><p>Your sessions cluster between 10&nbsp;pm and 4&nbsp;am.</p></div>
+          <div class="persona" style="--c:#f0b48a"><h3>Early Bird</h3><p>The agents were already working between 5 and 9&nbsp;am.</p></div>
+          <div class="persona" style="--c:#93c08a"><h3>Relentless Shipper</h3><p>A streak of 30 days or more, and the active days to back it.</p></div>
+          <div class="persona" style="--c:#e8836f"><h3>Weekend Warrior</h3><p>An unusual share of your active days fell on Saturdays and Sundays.</p></div>
+          <div class="persona" style="--c:#b39ddb"><h3>Marathoner</h3><p>Long sessions, by median and by record.</p></div>
+          <div class="persona" style="--c:#6cc4b8"><h3>Sprinter</h3><p>Many short sessions a day. In, done, out.</p></div>
+          <div class="persona" style="--c:#c9906f"><h3>Loyalist</h3><p>One agent wrote 85% or more of your output.</p></div>
+          <div class="persona" style="--c:#ecebe6"><h3>Daily Builder</h3><p>No extremes, just showing up. The steady default.</p></div>
+        </div>
+        <p class="note">Each persona needs a minimum amount of data before it can show up, so a quiet month can't make you a Night Owl.</p>
+      </section>
+
+      <section class="block privacy" id="privacy">
+        <div>
+          <h2>Nothing leaves <em>your machine.</em></h2>
+        </div>
+        <ul class="facts">
+          <li><b>No account</b><span>No sign-in, no API keys, no telemetry.</span></li>
+          <li><b>No upload</b><span>Your logs are read locally. The card is drawn in your browser.</span></li>
+          <li><b>Local studio</b><span>Served on <code>127.0.0.1</code>, gone on Ctrl+C or after 10 idle minutes.</span></li>
+          <li><b>Open source</b><span>MIT licensed. No native dependencies; Node 22+ or Bun, on macOS, Linux and Windows.</span></li>
+        </ul>
+      </section>
+
+      <section class="end">
+        <h2>See what your <em>year</em> looked like.</h2>
+        <div class="cmd-row">
+          <button class="cmd" type="button" data-copy="npx agentyear" aria-label="Copy command: npx agentyear">
+            <span><span class="dollar">$</span> npx agentyear</span><span class="copy">Copy</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>agentyear · MIT</span>
+      <nav>
+        <a href="https://github.com/ValenFelizia/agentyear">GitHub</a>
+        <a href="https://www.npmjs.com/package/agentyear">npm</a>
+        <a href="https://github.com/ValenFelizia/agentyear/issues">Issues</a>
+      </nav>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // ---------- copy buttons ----------
+      document.querySelectorAll("[data-copy]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var label = btn.querySelector(".copy");
+          var done = function () {
+            btn.setAttribute("data-copied", "");
+            label.textContent = "Copied";
+            setTimeout(function () { btn.removeAttribute("data-copied"); label.textContent = "Copy"; }, 1600);
+          };
+          if (navigator.clipboard) navigator.clipboard.writeText(btn.dataset.copy).then(done, done);
+          else done();
+        });
+      });
+
+      // ---------- terminal replay (demo data, same as the card) ----------
+      var screen = document.getElementById("screen");
+      var card = document.getElementById("card");
+      var back = document.getElementById("card-back");
+      var FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+      var MESSAGES = ["Finding your sessions", "Reading your agents' history", "Counting tokens", "Building your year with agents"];
+      var SUMMARY = [
+        '<span class="hi">agentyear 2026</span>  <span class="dim">2026-01-01..2026-12-31</span>  <span class="persona">Multi-Agent Conductor</span>',
+        "Four agents, and none wrote more than 44% of your output.",
+        "",
+        'Output tokens:  <span class="hi">37.91M</span>   Sessions: <span class="hi">1,263</span>   Active days: <span class="hi">234</span>',
+        'Longest streak: <span class="hi">37 days</span>   Top model: <span class="hi">claude-opus-5-5</span> (35.9%)',
+        'Processed:      <span class="hi">1.35B</span>   Cache read 1.26B · Output 37.91M',
+        'Peak hour: <span class="hi">22:00</span>   Longest session: <span class="hi">6h 48m</span>',
+        "",
+        'Studio running at <span class="hi">http://127.0.0.1:4173</span>'
+      ];
+      var PROMPT = '<span class="p">~</span> <span class="dim">$</span> ';
+      var COMMAND = "npx agentyear";
+      var timers = [];
+      var later = function (fn, ms) { timers.push(setTimeout(fn, ms)); };
+      var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      function finalState() {
+        screen.innerHTML = PROMPT + '<span class="hi">' + COMMAND + "</span>\n" + SUMMARY.join("\n");
+        card.classList.add("show"); back.classList.add("show");
+      }
+
+      function play() {
+        timers.forEach(clearTimeout); timers = [];
+        card.classList.remove("show"); back.classList.remove("show");
+        if (reduced) { finalState(); return; }
+        screen.innerHTML = PROMPT + '<span class="caret">&nbsp;</span>';
+        var t = 500;
+        for (var i = 1; i <= COMMAND.length; i++) {
+          (function (n) {
+            later(function () {
+              screen.innerHTML = PROMPT + '<span class="hi">' + COMMAND.slice(0, n) + '</span><span class="caret">&nbsp;</span>';
+            }, t);
+          })(i);
+          t += 55 + Math.random() * 60;
+        }
+        t += 350;
+        var head = PROMPT + '<span class="hi">' + COMMAND + "</span>\n";
+        var spinStart = t, spinMs = 2600;
+        for (var f = 0; f * 80 < spinMs; f++) {
+          (function (k) {
+            later(function () {
+              var m = MESSAGES[Math.min(Math.floor((k * 80) / (spinMs / MESSAGES.length)), MESSAGES.length - 1)];
+              screen.innerHTML = head + '<span class="p">' + FRAMES[k % FRAMES.length] + "</span> " + m + "…";
+            }, spinStart + k * 80);
+          })(f);
+        }
+        t = spinStart + spinMs;
+        SUMMARY.forEach(function (_, idx) {
+          later(function () { screen.innerHTML = head + SUMMARY.slice(0, idx + 1).join("\n"); }, t + idx * 70);
+        });
+        later(function () { back.classList.add("show"); card.classList.add("show"); }, t + SUMMARY.length * 70 + 300);
+      }
+
+      document.getElementById("replay").addEventListener("click", play);
+
+      // Start when the stage is on screen.
+      var started = false;
+      var io = new IntersectionObserver(function (entries) {
+        if (!started && entries[0].isIntersecting) { started = true; play(); io.disconnect(); }
+      }, { threshold: 0.35 });
+      io.observe(screen);
+      finalState(); // readable before JS timing kicks in or if it never does
+      screen.innerHTML = PROMPT + '<span class="caret">&nbsp;</span>';
+      card.classList.remove("show"); back.classList.remove("show");
+    })();
+  </script>
+</body>
+</html>
