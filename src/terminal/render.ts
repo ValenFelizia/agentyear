@@ -108,8 +108,9 @@ export function renderTerminalSummary(
     report.dateSpan.latestDay,
   );
   lines.push(
-    `${style.bold(style.cyan(`agentyear ${report.year}`))}  ${style.dim(spanText)}  ${style.magenta(report.archetype.title)} ${style.dim(`(${report.archetype.note})`)}`,
+    `${style.bold(style.cyan(`agentyear ${report.year}`))}  ${style.dim(spanText)}  ${style.magenta(report.persona.title)}`,
   );
+  lines.push(style.dim(report.persona.line));
   lines.push("");
 
   const streakText =

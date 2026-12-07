@@ -113,18 +113,83 @@ export interface ToolUsageSummary {
   readonly calls: number;
 }
 
-export type ArchetypeId =
-  | "empty-year"
-  | "cache-architect"
-  | "multi-agent-conductor"
-  | "relentless-shipper"
-  | "night-owl"
-  | "daily-builder";
+export const PERSONA_IDS = [
+  "multi-agent-conductor",
+  "night-owl",
+  "early-bird",
+  "relentless-shipper",
+  "weekend-warrior",
+  "marathoner",
+  "sprinter",
+  "loyalist",
+  "daily-builder",
+] as const;
 
-export interface Archetype {
-  readonly id: ArchetypeId;
+export type PersonaId = (typeof PERSONA_IDS)[number];
+
+/** The series one persona's evidence chart draws, discriminated by chart kind. */
+export type PersonaEvidence =
+  | {
+      readonly kind: "agent-months";
+      /** Providers in output-share order; columns of `monthlyOutputTokens`. */
+      readonly providers: readonly ProviderId[];
+      /** Twelve rows (Jan..Dec) of output tokens per provider. */
+      readonly monthlyOutputTokens: readonly (readonly number[])[];
+    }
+  | {
+      readonly kind: "hours";
+      /** Sessions by local start hour, 0..23. */
+      readonly sessionsByHour: readonly number[];
+      readonly highlightHours: readonly number[];
+    }
+  | {
+      readonly kind: "streak-grid";
+      readonly year: number;
+      /** Output tokens per day of the year, index 0 = Jan 1. */
+      readonly dailyOutputTokens: readonly number[];
+      readonly streakStartIndex: number;
+      readonly streakEndIndex: number;
+    }
+  | {
+      readonly kind: "weekdays";
+      /** Active days per weekday, Monday first. */
+      readonly activeDaysByWeekday: readonly number[];
+    }
+  | {
+      readonly kind: "longest-sessions";
+      /** Up to ten sessions, longest first. */
+      readonly sessions: readonly {
+        readonly provider: ProviderId;
+        readonly durationMs: number;
+      }[];
+      readonly highlightFromMs: number;
+    }
+  | {
+      readonly kind: "sessions-per-day";
+      /** Active days by session count; index i = i + 1 sessions, last bucket open-ended. */
+      readonly activeDaysBySessionCount: readonly number[];
+      readonly highlightFrom: number;
+    }
+  | {
+      readonly kind: "agent-models";
+      readonly provider: ProviderId;
+      /** Top models within the provider; `share` is of that provider's output. */
+      readonly models: readonly { readonly model: string; readonly share: number }[];
+    }
+  | {
+      readonly kind: "day-grid";
+      readonly year: number;
+      /** Output tokens per day of the year, index 0 = Jan 1. */
+      readonly dailyOutputTokens: readonly number[];
+    };
+
+export interface PersonaResult {
+  readonly id: PersonaId;
   readonly title: string;
-  readonly note: string;
+  /** One sentence citing the number the persona rests on. */
+  readonly line: string;
+  readonly accent: string;
+  readonly evidence: PersonaEvidence;
 }
 
 export interface DateSpan {
@@ -158,6 +223,8 @@ export interface RecapReport {
   readonly models: readonly ModelSummary[];
   readonly providers: readonly ProviderSummary[];
   readonly coverage: readonly ProviderCoverage[];
-  readonly archetype: Archetype;
+  readonly persona: PersonaResult;
+  /** The runner-up qualifying persona, if any. */
+  readonly alternatePersona: PersonaResult | null;
   readonly hasPartialCoverage: boolean;
 }

@@ -1,7 +1,7 @@
 import { formatLocalDay } from "./normalize.js";
+import { derivePersonas } from "./persona.js";
 import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./tokens.js";
 import type {
-  Archetype,
   LongestSessionSummary,
   ModelSummary,
   NormalizedSessionRecord,
@@ -60,15 +60,6 @@ export interface AggregateRecapOptions {
 export interface StreakSummary {
   readonly longestStreakDays: number;
   readonly currentStreakDays: number;
-}
-
-export interface DeriveArchetypeInput {
-  readonly sessionCount: number;
-  readonly activeDays: number;
-  readonly longestStreakDays: number;
-  readonly totals: NormalizedTokens;
-  readonly providers: readonly ProviderSummary[];
-  readonly peakLocalHour: number | null;
 }
 
 function compareStrings(a: string, b: string): number {
@@ -181,68 +172,6 @@ export function computeStreaks(
   return {
     longestStreakDays,
     currentStreakDays,
-  };
-}
-
-export function deriveArchetype(input: DeriveArchetypeInput): Archetype {
-  if (input.sessionCount === 0) {
-    return {
-      id: "empty-year",
-      title: "Quiet Year",
-      note: "No sessions recorded",
-    };
-  }
-
-  const totalInput =
-    input.totals.uncachedInputTokens +
-    input.totals.cachedInputTokens +
-    input.totals.cacheCreationTokens;
-
-  if (totalInput > 0) {
-    const hitRate = input.totals.cachedInputTokens / totalInput;
-    if (hitRate >= 0.85) {
-      return {
-        id: "cache-architect",
-        title: "Cache Architect",
-        note: `${(hitRate * 100).toFixed(1)}% cache hit rate`,
-      };
-    }
-  }
-
-  const majorProviders = input.providers.filter((p) => p.share >= 0.15).length;
-  if (majorProviders >= 3) {
-    return {
-      id: "multi-agent-conductor",
-      title: "Multi-Agent Conductor",
-      note: `${majorProviders} core providers`,
-    };
-  }
-
-  if (input.longestStreakDays >= 21) {
-    return {
-      id: "relentless-shipper",
-      title: "Relentless Shipper",
-      note: `${input.longestStreakDays}-day streak`,
-    };
-  }
-
-  if (
-    input.peakLocalHour !== null &&
-    Number.isInteger(input.peakLocalHour) &&
-    ((input.peakLocalHour >= 22 && input.peakLocalHour <= 23) ||
-      (input.peakLocalHour >= 0 && input.peakLocalHour <= 3))
-  ) {
-    return {
-      id: "night-owl",
-      title: "Night Owl",
-      note: `Peak coding at ${String(input.peakLocalHour).padStart(2, "0")}:00`,
-    };
-  }
-
-  return {
-    id: "daily-builder",
-    title: "Daily Builder",
-    note: `${input.activeDays} active ${input.activeDays === 1 ? "day" : "days"}`,
   };
 }
 
@@ -699,11 +628,9 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     });
   }
 
-  const archetype = deriveArchetype({
-    sessionCount: yearSessions.length,
-    activeDays: sortedUniqueDays.length,
-    longestStreakDays,
-    totals,
+  const { persona, alternatePersona } = derivePersonas({
+    year: options.year,
+    sessions: yearSessions,
     providers,
     peakLocalHour,
   });
@@ -734,7 +661,8 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     models,
     providers,
     coverage,
-    archetype,
+    persona,
+    alternatePersona,
     hasPartialCoverage: coverage.some((entry) => entry.partial),
   };
 }

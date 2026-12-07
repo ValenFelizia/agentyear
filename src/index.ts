@@ -17,11 +17,14 @@ export { t3CacheAdapter } from "./adapters/t3Cache.js";
 export {
   aggregateRecap,
   computeStreaks,
-  deriveArchetype,
   type AggregateRecapOptions,
-  type DeriveArchetypeInput,
   type StreakSummary,
 } from "./domain/aggregate.js";
+export {
+  derivePersonas,
+  type DerivedPersonas,
+  type DerivePersonasInput,
+} from "./domain/persona.js";
 export {
   mergeSessionRecords,
   sessionDedupeKey,
@@ -40,9 +43,8 @@ export {
 } from "./domain/normalize.js";
 export { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./domain/tokens.js";
 export {
+  PERSONA_IDS,
   PROVIDER_IDS,
-  type Archetype,
-  type ArchetypeId,
   type BehavioralSignals,
   type DateSpan,
   type LongestSessionSummary,
@@ -50,6 +52,9 @@ export {
   type NormalizedSessionRecord,
   type NormalizedTokens,
   type PeakDaySummary,
+  type PersonaEvidence,
+  type PersonaId,
+  type PersonaResult,
   type ProviderCoverage,
   type ProviderId,
   type ProviderSummary,
