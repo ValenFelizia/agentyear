@@ -208,9 +208,11 @@ describe("codexAdapter", () => {
 
     it("skips an old rollout and keeps behavior and activity across the cutoff", async () => {
       const root = await makeTempDir();
-      const sinceMs = Date.now() + 86_400_000;
+      const sinceMs = Date.now() + 3 * 86_400_000;
       const since = new Date(sinceMs).toISOString();
       const old = new Date(sinceMs - 300_000).toISOString();
+      const stale = new Date(sinceMs - 2 * 86_400_000);
+      const afterUntil = new Date(sinceMs + 300_001).toISOString();
       const end = new Date(sinceMs + 300_000).toISOString();
       const longText = 'escaped quote: " and slash: \\ and newline: \n dólar 🚀'.repeat(180);
       const oldPath = path.join(root, "rollout-2026-06-16-old.jsonl.zst");
@@ -221,8 +223,8 @@ describe("codexAdapter", () => {
       const call = { type: "custom_tool_call", name: "edición", call_id: "call-1", input: longText };
       const usage = { type: "token_count", info: { last_token_usage: { output_tokens: 1 } } };
       await writeFile(oldPath, "unreadable compressed frame");
-      await utimes(oldPath, new Date(old), new Date(old));
-      await writeFile(atUntilPath, entry(end, "event_msg", usage));
+      await utimes(oldPath, stale, stale);
+      await writeFile(atUntilPath, entry(afterUntil, "event_msg", usage));
       await utimes(atUntilPath, new Date(end), new Date(end));
       await writeFile(crossingPath, [
         entry(old, "response_item", call),

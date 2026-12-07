@@ -16,9 +16,12 @@ import { detectAdapterRoots } from "./locations.js";
 import {
   buildSessionRecord,
   deriveProviderCoverage,
+  isWithinWindow,
   recordHourHit,
   walkFiles,
 } from "./shared.js";
+
+const FILE_TIME_SLACK_MS = 24 * 60 * 60 * 1000;
 
 type RolloutRead =
   | { kind: "content"; content: Buffer }
@@ -204,7 +207,10 @@ export async function findCodexRollouts(options: ProviderScanOptions) {
       // Codex appends activity as it happens. Metadata changes also catch
       // copies and restores that preserved mtime.
       const { mtimeMs, ctimeMs, birthtimeMs, size } = await stat(filePath);
-      if (Math.max(mtimeMs, ctimeMs, birthtimeMs) < options.sinceUtcMs) return null;
+      // One day of slack covers coarse filesystem timestamps and clock skew.
+      if (Math.max(mtimeMs, ctimeMs, birthtimeMs) < options.sinceUtcMs - FILE_TIME_SLACK_MS) {
+        return null;
+      }
       return { filePath, size };
     } catch {
       // Let the read report inaccessible files.
@@ -442,7 +448,7 @@ export async function scanCodexRollouts(
       continue;
     }
 
-    if (endedAtMs < options.sinceUtcMs || startedAtMs >= options.untilUtcMs) {
+    if (!isWithinWindow(startedAtMs, endedAtMs, options.sinceUtcMs, options.untilUtcMs)) {
       continue;
     }
 
