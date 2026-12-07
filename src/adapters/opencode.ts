@@ -11,6 +11,7 @@ import type {
   ProviderScanOptions,
   ProviderScanResult,
 } from "./interface.js";
+import { detectAdapterRoots } from "./locations.js";
 import {
   buildSessionRecord,
   deriveProviderCoverage,
@@ -87,11 +88,6 @@ function sanitizeNonNegInt(value: unknown): number {
 
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function normalizeRootKey(targetPath: string): string {
-  const resolved = path.resolve(targetPath);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 function getOrCreateAccumulator(
@@ -644,42 +640,11 @@ export const opencodeAdapter: ProviderAdapter = {
   id: "opencode",
   providersCovered: ["opencode"],
 
-  async detectRoots(
+  detectRoots(
     env: NodeJS.ProcessEnv,
     homeDir: string,
   ): Promise<readonly string[]> {
-    const override = firstNonEmptyString(env["OPENCODE_DATA_DIR"]);
-    if (override !== null) {
-      return (await pathExists(override)) ? [override] : [];
-    }
-
-    const candidates: Array<string | null> = [
-      path.join(homeDir, ".local", "share", "opencode"),
-      env["XDG_DATA_HOME"]
-        ? path.join(env["XDG_DATA_HOME"], "opencode")
-        : null,
-      env["LOCALAPPDATA"] ? path.join(env["LOCALAPPDATA"], "opencode") : null,
-      env["APPDATA"] ? path.join(env["APPDATA"], "opencode") : null,
-      path.join(homeDir, "Library", "Application Support", "opencode"),
-    ];
-
-    const roots: string[] = [];
-    const seen = new Set<string>();
-    for (const candidate of candidates) {
-      if (candidate === null) {
-        continue;
-      }
-      const key = normalizeRootKey(candidate);
-      if (seen.has(key)) {
-        continue;
-      }
-      if (await pathExists(candidate)) {
-        seen.add(key);
-        roots.push(candidate);
-      }
-    }
-
-    return roots;
+    return detectAdapterRoots("opencode", env, homeDir);
   },
 
   async scan(options: ProviderScanOptions): Promise<ProviderScanResult> {

@@ -11,11 +11,11 @@ import type {
   ProviderScanOptions,
   ProviderScanResult,
 } from "./interface.js";
+import { detectAdapterRoots } from "./locations.js";
 import {
   buildSessionRecord,
   deriveProviderCoverage,
   isWithinWindow,
-  pathExists,
   recordHourHit,
 } from "./shared.js";
 
@@ -83,11 +83,6 @@ function parseTimestampMs(value: unknown): number | null {
 
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function normalizeRootKey(targetPath: string): string {
-  const resolved = path.resolve(targetPath);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 const SESSION_UUID_PATTERN =
@@ -453,41 +448,11 @@ export const antigravityAdapter: ProviderAdapter = {
   id: "antigravity",
   providersCovered: ["antigravity"],
 
-  async detectRoots(
+  detectRoots(
     env: NodeJS.ProcessEnv,
     homeDir: string,
   ): Promise<readonly string[]> {
-    const override = firstNonEmptyString(env["ANTIGRAVITY_DATA_DIR"]);
-    if (override !== null) {
-      return (await pathExists(override)) ? [override] : [];
-    }
-
-    const t3Home = firstNonEmptyString(env["T3_HOME"]);
-    const candidates: Array<string | null> = [
-      path.join(homeDir, ".gemini", "antigravity", "brain"),
-      t3Home !== null
-        ? path.join(t3Home, "userdata", "providers", "antigravity")
-        : path.join(homeDir, ".t3", "userdata", "providers", "antigravity"),
-      env["APPDATA"] ? path.join(env["APPDATA"], "antigravity") : null,
-    ];
-
-    const roots: string[] = [];
-    const seen = new Set<string>();
-    for (const candidate of candidates) {
-      if (candidate === null) {
-        continue;
-      }
-      const key = normalizeRootKey(candidate);
-      if (seen.has(key)) {
-        continue;
-      }
-      if (await pathExists(candidate)) {
-        seen.add(key);
-        roots.push(candidate);
-      }
-    }
-
-    return roots;
+    return detectAdapterRoots("antigravity", env, homeDir);
   },
 
   async scan(options: ProviderScanOptions): Promise<ProviderScanResult> {

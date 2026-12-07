@@ -12,11 +12,11 @@ import type {
   ProviderScanOptions,
   ProviderScanResult,
 } from "./interface.js";
+import { detectAdapterRoots } from "./locations.js";
 import {
   buildSessionRecord,
   deriveProviderCoverage,
   isWithinWindow,
-  pathExists,
   recordHourHit,
   walkFiles,
 } from "./shared.js";
@@ -156,34 +156,11 @@ export const codexAdapter: ProviderAdapter = {
   id: "codex",
   providersCovered: ["codex"],
 
-  async detectRoots(
+  detectRoots(
     env: NodeJS.ProcessEnv,
     homeDir: string,
   ): Promise<readonly string[]> {
-    const configuredHome = readNonEmptyString(env.CODEX_HOME);
-    const baseDir = configuredHome ?? path.join(homeDir, ".codex");
-
-    const candidates = [
-      path.join(baseDir, "sessions"),
-      path.join(baseDir, "archived_sessions"),
-    ];
-    const existingRoots: string[] = [];
-
-    for (const candidate of candidates) {
-      if (await pathExists(candidate)) {
-        existingRoots.push(candidate);
-      }
-    }
-
-    if (existingRoots.length > 0) {
-      return existingRoots;
-    }
-
-    if (await pathExists(baseDir)) {
-      return [baseDir];
-    }
-
-    return [];
+    return detectAdapterRoots("codex", env, homeDir);
   },
 
   async scan(options: ProviderScanOptions): Promise<ProviderScanResult> {

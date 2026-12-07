@@ -14,11 +14,11 @@ import type {
   ProviderScanOptions,
   ProviderScanResult,
 } from "./interface.js";
+import { detectAdapterRoots } from "./locations.js";
 import {
   buildSessionRecord,
   deriveProviderCoverage,
   isWithinWindow,
-  pathExists,
 } from "./shared.js";
 
 const CACHE_FILENAME_PATTERN = /^usage-scan-cache-v(\d+)\.json$/;
@@ -179,27 +179,11 @@ export const t3CacheAdapter: ProviderAdapter = {
   id: "t3-cache",
   providersCovered: PROVIDER_IDS,
 
-  async detectRoots(
+  detectRoots(
     env: NodeJS.ProcessEnv,
     homeDir: string,
   ): Promise<readonly string[]> {
-    const configuredHome = env.T3_HOME?.trim();
-    if (configuredHome) {
-      const userdataDir = path.join(configuredHome, "userdata");
-      if (await pathExists(userdataDir)) {
-        return [userdataDir];
-      }
-      if (await pathExists(configuredHome)) {
-        return [configuredHome];
-      }
-      return [];
-    }
-
-    const defaultDir = path.join(homeDir, ".t3", "userdata");
-    if (await pathExists(defaultDir)) {
-      return [defaultDir];
-    }
-    return [];
+    return detectAdapterRoots("t3-cache", env, homeDir);
   },
 
   async scan(options: ProviderScanOptions): Promise<ProviderScanResult> {

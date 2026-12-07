@@ -11,11 +11,11 @@ import type {
   ProviderScanOptions,
   ProviderScanResult,
 } from "./interface.js";
+import { detectAdapterRoots } from "./locations.js";
 import {
   buildSessionRecord,
   deriveProviderCoverage,
   isWithinWindow,
-  pathExists,
   recordHourHit,
   walkFiles,
 } from "./shared.js";
@@ -243,27 +243,11 @@ export const claudeAdapter: ProviderAdapter = {
   id: "claude",
   providersCovered: ["claude"],
 
-  async detectRoots(
+  detectRoots(
     env: NodeJS.ProcessEnv,
     homeDir: string,
   ): Promise<readonly string[]> {
-    const configDir = readNonEmptyString(env.CLAUDE_CONFIG_DIR);
-    if (configDir !== null) {
-      const projectsDir = path.join(configDir, "projects");
-      if (await pathExists(projectsDir)) {
-        return [projectsDir];
-      }
-      if (await pathExists(configDir)) {
-        return [configDir];
-      }
-      return [];
-    }
-
-    const defaultProjectsDir = path.join(homeDir, ".claude", "projects");
-    if (await pathExists(defaultProjectsDir)) {
-      return [defaultProjectsDir];
-    }
-    return [];
+    return detectAdapterRoots("claude", env, homeDir);
   },
 
   async scan(options: ProviderScanOptions): Promise<ProviderScanResult> {
