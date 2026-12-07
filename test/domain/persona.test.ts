@@ -27,6 +27,7 @@ interface Profile {
   readonly hour?: number | ((session: number) => number);
   readonly durationMs?: number | ((session: number) => number);
   readonly providers?: readonly ProviderId[];
+  readonly outputByProvider?: Readonly<Partial<Record<ProviderId, number>>>;
 }
 
 function dayString(offset: number): string {
@@ -47,6 +48,10 @@ function synthesize(profile: Profile): RecapReport {
           ? profile.durationMs(n)
           : (profile.durationMs ?? 30 * MINUTE);
       const provider = providers[n % providers.length]!;
+      const totals = {
+        ...HEAVY_CACHE_TOTALS,
+        outputTokens: profile.outputByProvider?.[provider] ?? HEAVY_CACHE_TOTALS.outputTokens,
+      };
       const startedAtUtc = `${localDay}T${String(hour).padStart(2, "0")}:00:00.000Z`;
       sessions.push({
         schemaVersion: 1,
@@ -61,8 +66,8 @@ function synthesize(profile: Profile): RecapReport {
         activeDurationMs: durationMs,
         localDay,
         primaryModel: `${provider}-model`,
-        models: { [`${provider}-model`]: HEAVY_CACHE_TOTALS },
-        totals: HEAVY_CACHE_TOTALS,
+        models: { [`${provider}-model`]: totals },
+        totals,
         tokenDefinitionApplied: "anthropic-split",
         costUsd: 1,
         cacheSavingsUsd: 0.5,
@@ -84,7 +89,7 @@ const range = (start: number, count: number, step = 1): number[] =>
 
 // 2026-01-03 is a Saturday.
 const weekends = range(2, 20, 7).flatMap((sat) => [sat, sat + 1]);
-const everyOtherWeekday = range(5, 30, 7).flatMap((mon) => [mon, mon + 2, mon + 4]);
+const everyOtherWeekday = range(4, 30, 7).flatMap((mon) => [mon, mon + 2, mon + 4]);
 
 const PROFILES: readonly {
   readonly expected: PersonaId;
@@ -131,13 +136,13 @@ describe("personas over synthetic heavy-cache profiles", () => {
     expect([...reached].sort()).toEqual([...PERSONA_IDS].sort());
   });
 
-  it("offers the runner-up as the alternate when a second persona qualifies", () => {
+  it("offers the next highest score when at least three personas qualify", () => {
     const halfNight = synthesize({ days: everyOtherWeekday, hour: (n) => (n % 2 === 0 ? 23 : 14) });
     expect(halfNight.persona.id).toBe("loyalist");
     expect(halfNight.alternatePersona?.id).toBe("night-owl");
     expect(halfNight.alternatePersona?.line).toContain("50%");
 
-    const strongNight = synthesize({ days: everyOtherWeekday, hour: 23 });
+    const strongNight = synthesize({ days: range(0, 48), hour: 23 });
     expect(strongNight.persona.id).toBe("night-owl");
     expect(strongNight.alternatePersona?.id).toBe("loyalist");
   });
@@ -148,12 +153,49 @@ describe("personas over synthetic heavy-cache profiles", () => {
     expect(report.alternatePersona?.id).toBe("relentless-shipper");
   });
 
-  it("carries no alternate when only one persona qualifies, and none for a thin history", () => {
+  it("carries no alternate when only one persona qualifies, even in a short history", () => {
     const conductor = synthesize(PROFILES[0]!.profile);
     expect(conductor.alternatePersona).toBeNull();
 
-    const thin = synthesize({ days: [10, 11, 12], hour: 23 });
-    expect(thin.persona.id).toBe("daily-builder");
+    const thin = synthesize({ days: [11, 12, 13], hour: 23, providers: ["claude", "codex"] });
+    expect(thin.persona.id).toBe("night-owl");
     expect(thin.alternatePersona).toBeNull();
+  });
+
+  it("uses output share for Conductor qualification and its monthly evidence", () => {
+    const profile: Profile = {
+      days: everyOtherWeekday,
+      sessionsPerDay: 3,
+      providers: ["claude", "codex", "opencode"],
+    };
+    const conductor = synthesize({
+      ...profile,
+      outputByProvider: { claude: 5_000, codex: 3_500, opencode: 1_500 },
+    });
+    expect(conductor.persona.id).toBe("multi-agent-conductor");
+    expect(conductor.persona.evidence).toMatchObject({
+      kind: "agent-months",
+      providers: ["claude", "codex", "opencode"],
+    });
+    const evidence = conductor.persona.evidence;
+    if (evidence.kind === "agent-months") {
+      expect(evidence.monthlyOutputTokens[0]).toEqual([60_000, 42_000, 18_000]);
+    }
+    const belowThreshold = synthesize({
+      ...profile,
+      outputByProvider: { claude: 5_001, codex: 3_500, opencode: 1_499 },
+    });
+    expect(belowThreshold.persona.id).toBe("daily-builder");
+  });
+
+  it("requires a session longer than four hours for Marathoner", () => {
+    const profile: Profile = {
+      days: everyOtherWeekday,
+      providers: ["claude", "codex"],
+      durationMs: (n) => (n === 0 ? 240 * MINUTE : 90 * MINUTE),
+    };
+    expect(synthesize(profile).persona.id).toBe("daily-builder");
+    expect(synthesize({ ...profile, durationMs: (n) => (n === 0 ? 240 * MINUTE + 1 : 90 * MINUTE) }).persona.id)
+      .toBe("marathoner");
   });
 });

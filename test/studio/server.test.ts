@@ -122,6 +122,12 @@ describe("studio loopback server E2E", () => {
     expect(apiRes.headers.get("cache-control")).toBe("no-store");
     const payload = (await apiRes.json()) as RecapReport;
     expect(payload).toEqual(report);
+    expect(payload.persona).toMatchObject({
+      id: "loyalist",
+      line: "Claude Code wrote 100% of your output.",
+      evidence: { kind: "agent-models", models: [{ model: "claude-sonnet-4-5", share: 1 }] },
+    });
+    expect(payload.alternatePersona).toBeNull();
     expect(payload.longestSession?.durationMs).toBe(1_200_000);
     expect(payload.topTools).toEqual([
       { name: "read", calls: 5 },

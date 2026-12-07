@@ -145,8 +145,8 @@ export type PersonaEvidence =
   | {
       readonly kind: "streak-grid";
       readonly year: number;
-      /** Output tokens per day of the year, index 0 = Jan 1. */
-      readonly dailyOutputTokens: readonly number[];
+      /** Output tokens per day, or null when there were no sessions. Index 0 = Jan 1. */
+      readonly dailyOutputTokens: readonly (number | null)[];
       /** Days after this index have not happened yet. */
       readonly lastDayIndex: number;
       readonly streakStartIndex: number;
@@ -161,7 +161,7 @@ export type PersonaEvidence =
       readonly kind: "longest-sessions";
       /** Active durations of up to ten sessions, longest first. */
       readonly durationsMs: readonly number[];
-      readonly highlightFromMs: number;
+      readonly highlightAboveMs: number;
     }
   | {
       readonly kind: "sessions-per-day";
@@ -178,8 +178,8 @@ export type PersonaEvidence =
   | {
       readonly kind: "day-grid";
       readonly year: number;
-      /** Output tokens per day of the year, index 0 = Jan 1. */
-      readonly dailyOutputTokens: readonly number[];
+      /** Output tokens per day, or null when there were no sessions. Index 0 = Jan 1. */
+      readonly dailyOutputTokens: readonly (number | null)[];
       /** Days after this index have not happened yet. */
       readonly lastDayIndex: number;
     };

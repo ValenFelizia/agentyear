@@ -10,7 +10,6 @@ import type {
 
 const MS_PER_DAY = 86_400_000;
 const MS_PER_MINUTE = 60_000;
-const MIN_SESSIONS_FOR_PERSONA = 10;
 const NIGHT_HOURS = [22, 23, 0, 1, 2, 3] as const;
 const MORNING_HOURS = [5, 6, 7, 8] as const;
 const SESSIONS_PER_DAY_BUCKETS = 16;
@@ -49,7 +48,7 @@ interface PersonaSignals {
   readonly peakLocalHour: number | null;
   readonly sessionsByHour: readonly number[];
   readonly activeDaysByWeekday: readonly number[];
-  readonly dailyOutputTokens: readonly number[];
+  readonly dailyOutputTokens: readonly (number | null)[];
   readonly dailySessions: readonly number[];
   readonly lastDayIndex: number;
   readonly streak: { readonly length: number; readonly start: number; readonly end: number };
@@ -89,7 +88,13 @@ function count(value: number): string {
 }
 
 function duration(ms: number): string {
-  const totalMinutes = Math.max(1, Math.round(ms / MS_PER_MINUTE));
+  const seconds = Math.floor(ms / 1000);
+  if (seconds === 0) return "<1s";
+  if (seconds < 60) return `${seconds}s`;
+  const totalMinutes = Math.floor(ms / MS_PER_MINUTE);
+  if (totalMinutes < 10 && seconds % 60 > 0) {
+    return `${totalMinutes}m ${seconds % 60}s`;
+  }
   if (totalMinutes < 60) return `${totalMinutes} min`;
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
@@ -115,8 +120,25 @@ function maxDurationMs(s: PersonaSignals): number {
 const MARATHON_SESSION_MS = 4 * 60 * MS_PER_MINUTE;
 const SPRINT_MEDIAN_MS = 10 * MS_PER_MINUTE;
 
-// Table order is the tie-break order. Daily Builder is the fallback and never competes.
-const PERSONA_RULES: readonly PersonaRule[] = [
+type PersonaPresentation = Omit<PersonaRule, "measure">;
+
+// The remaining entries are in tie-break order after the fallback.
+const PERSONA_RULES: readonly [PersonaPresentation, ...PersonaRule[]] = [
+  {
+    id: "daily-builder",
+    title: "Daily Builder",
+    accent: "#ecebe6",
+    line: (s) =>
+      s.sessionCount === 0
+        ? `No sessions recorded in ${s.year} yet.`
+        : `${count(s.activeDays)} active ${s.activeDays === 1 ? "day" : "days"} and ${count(s.sessionCount)} ${s.sessionCount === 1 ? "session" : "sessions"} in ${s.year}.`,
+    evidence: (s) => ({
+      kind: "day-grid",
+      year: s.year,
+      dailyOutputTokens: s.dailyOutputTokens,
+      lastDayIndex: s.lastDayIndex,
+    }),
+  },
   {
     id: "multi-agent-conductor",
     title: "Multi-Agent Conductor",
@@ -127,7 +149,7 @@ const PERSONA_RULES: readonly PersonaRule[] = [
       return `${NUMBER_WORDS[agents] ?? count(agents)} agents, and none wrote more than ${pct(s.providers[0]?.share ?? 0)} of your output.`;
     },
     evidence: (s) => {
-      const providers = s.providers.slice(0, 4).map((p) => p.provider);
+      const providers = s.providers.filter((p) => p.share > 0).map((p) => p.provider);
       return {
         kind: "agent-months",
         providers,
@@ -144,10 +166,10 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     measure: (s) => ({ value: hourShare(s, NIGHT_HOURS), threshold: 0.35, full: 0.7 }),
     line: (s) => {
       const peak =
-        s.peakLocalHour !== null && (NIGHT_HOURS as readonly number[]).includes(s.peakLocalHour)
+        s.peakLocalHour !== null && NIGHT_HOURS.some((hour) => hour === s.peakLocalHour)
           ? `Peak hour ${String(s.peakLocalHour).padStart(2, "0")}:00. `
           : "";
-      return `${peak}${pct(hourShare(s, NIGHT_HOURS))} of your sessions started between 10 pm and 4 am.`;
+      return `${peak}${pct(hourShare(s, NIGHT_HOURS))} of starts were from 10 pm to 4 am.`;
     },
     evidence: (s) => ({
       kind: "hours",
@@ -200,7 +222,7 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     title: "Marathoner",
     accent: "#b39ddb",
     measure: (s) =>
-      s.medianDurationMs !== null && maxDurationMs(s) >= MARATHON_SESSION_MS
+      s.medianDurationMs !== null && maxDurationMs(s) > MARATHON_SESSION_MS
         ? { value: s.medianDurationMs, threshold: 45 * MS_PER_MINUTE, full: 120 * MS_PER_MINUTE }
         : null,
     line: (s) =>
@@ -208,7 +230,7 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     evidence: (s) => ({
       kind: "longest-sessions",
       durationsMs: s.durationsMs.slice(0, LONGEST_SESSIONS_SHOWN),
-      highlightFromMs: MARATHON_SESSION_MS,
+      highlightAboveMs: MARATHON_SESSION_MS,
     }),
   },
   {
@@ -244,38 +266,22 @@ const PERSONA_RULES: readonly PersonaRule[] = [
       return top ? `${PROVIDER_LABELS[top.provider]} wrote ${pct(top.share)} of your output.` : "";
     },
     evidence: (s) => {
-      const provider = s.providers[0]?.provider ?? "claude";
-      const byModel = s.modelOutputByProvider.get(provider) ?? new Map<string, number>();
-      const total = Array.from(byModel.values()).reduce((a, b) => a + b, 0);
+      const top = s.providers[0]!;
+      const byModel = s.modelOutputByProvider.get(top.provider) ?? new Map<string, number>();
       return {
         kind: "agent-models",
-        provider,
+        provider: top.provider,
         models: Array.from(byModel)
+          .filter(([, output]) => output > 0)
           .sort(([ma, a], [mb, b]) => b - a || (ma < mb ? -1 : 1))
           .slice(0, AGENT_MODELS_SHOWN)
-          .map(([model, output]) => ({ model, share: total > 0 ? output / total : 0 })),
+          .map(([model, output]) => ({ model, share: output / top.tokens.outputTokens })),
       };
     },
   },
 ];
 
-const DAILY_BUILDER: Omit<PersonaRule, "measure"> = {
-  id: "daily-builder",
-  title: "Daily Builder",
-  accent: "#ecebe6",
-  line: (s) =>
-    s.sessionCount === 0
-      ? `No sessions recorded in ${s.year} yet.`
-      : `${count(s.activeDays)} active ${s.activeDays === 1 ? "day" : "days"} and ${count(s.sessionCount)} ${s.sessionCount === 1 ? "session" : "sessions"} in ${s.year}.`,
-  evidence: (s) => ({
-    kind: "day-grid",
-    year: s.year,
-    dailyOutputTokens: s.dailyOutputTokens,
-    lastDayIndex: s.lastDayIndex,
-  }),
-};
-
-function toResult(rule: Omit<PersonaRule, "measure">, s: PersonaSignals): PersonaResult {
+function toResult(rule: PersonaPresentation, s: PersonaSignals): PersonaResult {
   return {
     id: rule.id,
     title: rule.title,
@@ -311,7 +317,7 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
   const yearStartMs = Date.UTC(input.year, 0, 1);
   const daysInYear = (Date.UTC(input.year + 1, 0, 1) - yearStartMs) / MS_PER_DAY;
   const sessionsByHour = new Array<number>(24).fill(0);
-  const dailyOutputTokens = new Array<number>(daysInYear).fill(0);
+  const dailyOutputTokens = new Array<number | null>(daysInYear).fill(null);
   const dailySessions = new Array<number>(daysInYear).fill(0);
   const durationsMs: number[] = [];
   const providerMonthlyOutput = new Map<ProviderId, number[]>();
@@ -357,14 +363,11 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
   }
 
   durationsMs.sort((a, b) => b - a);
-  const ascending = durationsMs.slice().reverse();
-  const mid = Math.floor(ascending.length / 2);
-  const medianDurationMs =
-    ascending.length === 0
-      ? null
-      : ascending.length % 2 === 1
-        ? ascending[mid]!
-        : (ascending[mid - 1]! + ascending[mid]!) / 2;
+  const upperMiddle = durationsMs[Math.floor((durationsMs.length - 1) / 2)];
+  const lowerMiddle = durationsMs[Math.floor(durationsMs.length / 2)];
+  const medianDurationMs = upperMiddle === undefined || lowerMiddle === undefined
+    ? null
+    : (upperMiddle + lowerMiddle) / 2;
 
   const activeDaysByWeekday = new Array<number>(7).fill(0);
   let activeDays = 0;
@@ -401,11 +404,8 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
 
 export function derivePersonas(input: DerivePersonasInput): DerivedPersonas {
   const signals = collectSignals(input);
-  if (signals.sessionCount < MIN_SESSIONS_FOR_PERSONA) {
-    return { persona: toResult(DAILY_BUILDER, signals), alternatePersona: null };
-  }
-
-  const ranked = PERSONA_RULES.flatMap((rule, order) => {
+  const [fallback, ...rules] = PERSONA_RULES;
+  const ranked = rules.flatMap((rule, order) => {
     const m = rule.measure(signals);
     return m !== null && m.value >= m.threshold
       ? [{ rule, order, score: Math.min(1, (m.value - m.threshold) / (m.full - m.threshold)) }]
@@ -414,7 +414,7 @@ export function derivePersonas(input: DerivePersonasInput): DerivedPersonas {
 
   const [first, second] = ranked;
   return {
-    persona: toResult(first?.rule ?? DAILY_BUILDER, signals),
+    persona: toResult(first?.rule ?? fallback, signals),
     alternatePersona: second ? toResult(second.rule, signals) : null,
   };
 }

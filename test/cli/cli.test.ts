@@ -111,6 +111,8 @@ describe("agentyear CLI E2E", () => {
     const output = ctx.getStdout();
     expect(output).not.toContain("\u001b[");
     expect(output).toContain("agentyear 2026");
+    expect(output).toContain("Multi-Agent Conductor");
+    expect(output).toContain("Four agents, and none wrote more than 39% of your output.");
     expect(output).toContain("Output tokens");
     expect(output).toContain("Est. API value");
     expect(output).toMatch(/Top tools:\s+shell \(5\), edit \(3\), read \(3\)/);
