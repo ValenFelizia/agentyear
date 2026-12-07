@@ -23,7 +23,8 @@ npx agentyear snapshot --quiet      # incremental ledger snapshot (the hook runs
 Example terminal summary (synthetic data):
 
 ```text
-agentyear 2026  2026-01-05..2026-12-04  Cache Architect (89.8% cache hit rate)
+agentyear 2026  2026-01-05..2026-12-04  Multi-Agent Conductor
+Three agents, and none wrote more than 55% of your output.
 
 Output tokens:  9.42M   Sessions: 1,412   Active days: 214
 Longest streak: 23 days (current: 6 days)   Top model: claude-sonnet-4-5 (41.2%)
@@ -38,7 +39,7 @@ Coverage
   opencode  15.5%  179 sessions   2026-06-20..2026-11-28
 ```
 
-The studio is an ephemeral loopback page for customizing and exporting a 1200x675 PNG recap card, with a one-click **Hide USD** toggle. Workspace paths are hashed before they reach the ledger, the JSON output, or the studio.
+The studio runs locally and exports a persona recap as a 1200×675 horizontal PNG or a 1080×1920 story PNG. Use **Hide USD** to omit the estimated API value. If a second persona qualifies, select its name below the card to switch. Workspace paths are hashed before they reach the ledger, the JSON output, or the studio.
 
 ## Why another usage tool
 

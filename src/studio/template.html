@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
+  <link rel="icon" href="data:," />
   <title>agentyear Studio</title>
   <style>
     :root {
@@ -13,7 +14,7 @@
       --text: #ecebe6;
       --muted: #9a978f;
       --faint: #64625d;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-family: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
     }
@@ -33,14 +34,18 @@
     button[aria-pressed="true"] { background: #232327; border-color: #3a3940; }
     .primary { background: var(--text); color: var(--bg); border-color: var(--text); }
     .primary:hover:not(:disabled) { background: #ffffff; }
-    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; }
     .seg button { border: 0; border-radius: 0; }
+    .seg button:first-child { border-radius: 7px 0 0 7px; }
+    .seg button:last-child { border-radius: 0 7px 7px 0; }
     .seg button + button { border-left: 1px solid var(--line); }
     .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 0; }
-    #card { display: block; border-radius: 10px; box-shadow: 0 0 0 1px #1d1c20, 0 24px 60px rgba(0, 0, 0, .45); }
+    #card { display: block; font-variant-numeric: tabular-nums; border-radius: 10px; box-shadow: 0 0 0 1px #1d1c20, 0 24px 60px rgba(0, 0, 0, .45); }
+    #card[hidden] { display: none; }
     #card[data-format="horizontal"] { width: min(100%, 1200px); height: auto; }
-    #card[data-format="story"] { height: min(calc(100vh - 170px), 1920px); width: auto; max-width: 100%; }
-    .alt { margin: 0; min-height: 20px; font-size: 14px; color: var(--muted); }
+    #card[data-format="story"] { width: min(100%, clamp(180px, calc((100svh - 170px) * 0.5625), 1080px)); height: auto; }
+    .alt { margin: 0; font-size: 14px; color: var(--muted); }
+    .alt:empty { display: none; }
     .alt button {
       font-size: inherit; padding: 0; border: 0; background: none; color: var(--text); border-radius: 2px;
       text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px;
@@ -106,15 +111,14 @@
         horizontal: { width: 1200, height: 675, file: "" },
         story: { width: 1080, height: 1920, file: "-story" },
       };
-      const EXPORT_SCALE = 2;
       const C = {
         bg: "#0b0b0c",
         text: "#ecebe6",
         muted: "#9a978f",
         label: "#7d7a74",
         statKey: "#8a877f",
-        axis: "#5f5d58",
-        foot: "#64625d",
+        axis: "#77746e",
+        foot: "#837f77",
         rule: "#26252a",
         footRule: "#1d1c20",
         bar: "#2e2e33",
@@ -198,16 +202,15 @@
 
       function buildCard(report, persona, hideUsd) {
         const providers = Array.isArray(report.providers) ? report.providers.filter(function (p) { return num(p.share) > 0; }) : [];
-        const usd = hideUsd ? null : fmtUsd(report.costUsd);
         const stats = [
           ["Sessions", fmtCount(report.sessionCount)],
           ["Active days", fmtCount(report.activeDays)],
           ["Best streak", fmtCount(report.longestStreakDays) + (report.longestStreakDays === 1 ? " day" : " days")],
-          ["Peak hour", fmtHour(report.peakLocalHour)],
-          ["Longest session", report.longestSession ? fmtDuration(report.longestSession.durationMs) : null],
-          ["Top model", report.topModel ? report.topModel.model : null],
-          ["Est. API value", usd],
-        ].filter(function (s) { return s[1]; });
+          ["Peak hour", fmtHour(report.peakLocalHour) ?? "—"],
+          ["Longest session", fmtDuration(report.longestSession?.durationMs) ?? "—"],
+          ["Top model", report.topModel?.model ?? "—"],
+        ];
+        if (!hideUsd) stats.push(["Est. API value", fmtUsd(report.costUsd) ?? "—"]);
         const coverage = (Array.isArray(report.coverage) ? report.coverage : []).map(function (c) {
           return providerLabel(c.provider) + " " + (fmtSpan(c.earliestDay, c.latestDay) || "none") + (c.partial ? " (partial)" : "");
         });
@@ -266,12 +269,12 @@
         ctx.fillText(out, x, y);
         return ctx.measureText(out).width;
       }
-      function wrap(ctx, str, maxWidth, o) {
+      function wrap(ctx, str, maxWidth, o, separator = " ") {
         setFont(ctx, o);
         const lines = [];
         let line = "";
-        String(str).split(/\s+/).forEach(function (word) {
-          const next = line ? line + " " + word : word;
+        str.split(separator).forEach(function (word) {
+          const next = line ? line + separator + word : word;
           if (line && ctx.measureText(next).width > maxWidth) {
             lines.push(line);
             line = word;
@@ -347,7 +350,6 @@
       function chartHeight(ctx, ev, s) {
         const axis = normalLineHeight(ctx, { size: s.axis, family: "mono" });
         if (ev.kind === "streak-grid" || ev.kind === "day-grid") return gridHeight(s);
-        if (ev.kind === "agent-models") return s.chart + s.axisGap + axis;
         return s.chart + s.axisGap + axis;
       }
 
@@ -369,7 +371,7 @@
           const level = max > 0 && tokens > 0 ? 0.15 + 0.85 * Math.sqrt(tokens / max) : 0;
           let color = C.cellIdle;
           if (streak && i >= ev.streakStartIndex && i <= ev.streakEndIndex) color = accent;
-          else if (level > 0) color = streak ? mix(C.text, C.cellBase, 0.1 + level * 0.3) : mix(accent, C.cellBase, 0.15 + level * 0.6);
+          else if (tokens !== null) color = streak ? mix(C.text, C.cellBase, 0.1 + level * 0.3) : mix(accent, C.cellBase, 0.15 + level * 0.6);
           roundRect(ctx, cx, cy, cw, s.cellH, s.cellRadius, color);
         });
       }
@@ -419,7 +421,7 @@
           values.forEach(function (v, i) {
             const bh = chartH * (0.04 + 0.92 * (max > 0 ? v / max : 0));
             const bx = x + i * (slotW + s.gap * 2);
-            roundRect(ctx, bx, top + chartH - bh, slotW, bh, s.radius, v >= ev.highlightFromMs ? accent : C.bar);
+            roundRect(ctx, bx, top + chartH - bh, slotW, bh, s.radius, v > ev.highlightAboveMs ? accent : C.bar);
             axisLabels(ctx, [{ text: fmtDuration(v) || "", x: bx + slotW / 2 }], axisTop, s);
           });
           return;
@@ -470,12 +472,19 @@
         const gap = 3 / 38;
         ctx.lineWidth = 11 * k;
         ctx.lineCap = "butt";
+        if (card.mix.length === 0) {
+          ctx.strokeStyle = C.cellIdle;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         let angle = -Math.PI / 2;
         card.mix.forEach(function (m) {
           const sweep = m.share * Math.PI * 2;
+          const spacing = card.mix.length > 1 ? Math.min(gap, sweep / 2) : 0;
           ctx.strokeStyle = m.color;
           ctx.beginPath();
-          ctx.arc(cx, cy, r, angle, angle + Math.max(0.001, sweep - (card.mix.length > 1 ? gap : 0)));
+          ctx.arc(cx, cy, r, angle, angle + sweep - spacing);
           ctx.stroke();
           angle += sweep;
         });
@@ -506,14 +515,16 @@
         const lh = normalLineHeight(ctx, o);
         card.mix.forEach(function (m) {
           const pct = fmtPct(m.share);
-          const itemW = o.size * 0.64 + width(ctx, " " + m.label + " ", o) + width(ctx, pct, Object.assign({}, o, { weight: boldPct ? 500 : 400 }));
+          const label = " " + (boldPct ? m.label : m.label.toUpperCase()) + " ";
+          const pctO = boldPct ? Object.assign({}, o, { weight: 500, color: C.text }) : o;
+          const itemW = o.size * 0.64 + width(ctx, label, o) + width(ctx, pct, pctO);
           if (cx > x && cx + itemW > x + maxW) {
             cx = x;
             cy += lh + gapY;
           }
           cx += dot(ctx, cx, cy, o, m.color);
-          cx += draw(ctx, " " + m.label + " ", cx, cy, Object.assign({}, o));
-          cx += draw(ctx, pct, cx, cy, Object.assign({}, o, boldPct ? { weight: 500, color: C.text } : {}));
+          cx += draw(ctx, label, cx, cy, o);
+          cx += draw(ctx, pct, cx, cy, pctO);
           cx += gapX;
         });
         return cy + lh - top;
@@ -535,7 +546,7 @@
       };
 
       function drawHorizontal(ctx, card) {
-        const W = 1200, X = 56, R = 1144, T = 46, B = 635;
+        const X = 56, R = 1144, T = 46, B = 635;
         const p = card.persona;
         const colW = 684;
         const sideX = R - 340;
@@ -545,7 +556,7 @@
 
         const eyebrow = { size: 12, family: "mono", spacing: 12 * 0.14, color: p.accent };
         draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 10;
+        y += normalLineHeight(ctx, eyebrow) + 2;
 
         let titleSize = 74;
         while (titleSize > 52 && width(ctx, p.title, { size: titleSize, family: "serif", spacing: -titleSize * 0.01 }) > colW) titleSize -= 2;
@@ -580,12 +591,7 @@
         });
 
         const footO = { size: 11, family: "mono", color: C.foot };
-        const footTextTop = B - normalLineHeight(ctx, footO);
-        const footRuleY = footTextTop - 12 - 1;
-        rule(ctx, X, footRuleY, R - X, C.footRule);
-        const cmdW = width(ctx, "npx agentyear", footO);
-        draw(ctx, "npx agentyear", R, footTextTop, Object.assign({ align: "right" }, footO));
-        draw(ctx, card.coverage, X, footTextTop, Object.assign({ maxWidth: R - X - cmdW - 32 }, footO));
+        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
 
         const bottom = footRuleY - 18;
         const labelH = normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" });
@@ -593,7 +599,7 @@
         const evTop = bottom - (labelH + 10 + chartHeight(ctx, ev, H_SIZES));
         if (ev.kind === "agent-months") {
           const lw = drawLabel(ctx, evidenceTitle(ev, card.year), X, evTop, H_SIZES);
-          legendItems(ctx, card, X + lw + 18, evTop, colW, { size: H_SIZES.label, family: "mono", spacing: H_SIZES.label * 0.12, color: C.label }, 18, 0, false);
+          legendItems(ctx, card, X + lw + 18, evTop, colW - lw - 18, { size: H_SIZES.label, family: "mono", spacing: 0.7, color: C.label }, 18, 0, false);
         } else {
           drawLabel(ctx, evidenceTitle(ev, card.year), X, evTop, H_SIZES);
         }
@@ -635,6 +641,19 @@
       const STORY_MIN_FOOT_GAP = 64;
       const STORY_MIN_CHART = 110;
 
+      function drawFooter(ctx, card, x, r, bottom, padding, gap, coverage, command, separator) {
+        const commandWidth = width(ctx, "npx agentyear", command);
+        const lines = wrap(ctx, card.coverage, r - x - commandWidth - gap, coverage, separator);
+        const lineHeight = coverage.lineHeight || normalLineHeight(ctx, coverage);
+        const commandHeight = normalLineHeight(ctx, command);
+        let y = bottom - lines.length * lineHeight;
+        const ruleY = Math.min(y, bottom - commandHeight) - padding - 1;
+        rule(ctx, x, ruleY, r - x, C.footRule);
+        lines.forEach(function (line) { draw(ctx, line, x, y, coverage); y += lineHeight; });
+        draw(ctx, "npx agentyear", r, bottom - commandHeight, Object.assign({ align: "right" }, command));
+        return ruleY;
+      }
+
       function drawStory(ctx, card) {
         const X = 84, R = 996, T = 72, B = 1856;
         const w = R - X;
@@ -644,10 +663,7 @@
 
         const footO = { size: 18, family: "mono", color: C.foot, lineHeight: 27 };
         const cmdO = { size: 26, family: "mono", color: C.text };
-        const cmdW = width(ctx, "npx agentyear", cmdO);
-        const covLines = wrap(ctx, card.coverage, w - cmdW - 40, footO);
-        const footTextH = Math.max(covLines.length * 27, normalLineHeight(ctx, cmdO));
-        const footRuleY = B - footTextH - 26 - 1;
+        const footRuleY = drawFooter(ctx, card, X, R, B, 26, 40, footO, cmdO);
 
         const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: p.accent };
         const title = { size: 124, family: "serif", spacing: -1.24, lineHeight: 124 * 0.92 };
@@ -659,45 +675,32 @@
         const labelH = normalLineHeight(ctx, { size: S_SIZES.label, family: "mono" });
         const titleLines = wrap(ctx, p.title, w, title);
         const lineLines = wrap(ctx, p.line, w, line);
-        const stats = card.stats.filter(function (s) { return s[0] !== "Top model"; });
-        if (stats.length % 2 === 1) {
-          const top = card.stats.find(function (s) { return s[0] === "Top model"; });
-          if (top) stats.push(top);
-        }
+        const stats = card.stats;
         const statRows = Math.ceil(stats.length / 2);
-        const statRowH = 17 + normalLineHeight(ctx, statK) + 6 + normalLineHeight(ctx, statV) + 17 + 1;
-        const legendO = { size: 22, color: C.muted };
         const isConductor = p.id === "multi-agent-conductor";
+        const compact = titleLines.length > 1;
+        const statPad = compact ? 10 : 12;
+        const sectionGap = compact ? 34 : 46;
+        const statKeyH = normalLineHeight(ctx, statK);
+        const statRowH = 2 * statPad + statKeyH + 6 + normalLineHeight(ctx, statV) + 1;
+        const legendO = { size: 22, color: C.muted };
         const mixO = { size: 26, color: C.muted };
         const mixLh = normalLineHeight(ctx, mixO);
         const sideBody = isConductor ? card.topModels.length * mixLh + Math.max(0, card.topModels.length - 1) * 8 : 186;
-        const legendH = ev.kind === "agent-months" ? 14 + measureLegend(ctx, card, w, legendO) : 0;
+        const legendH = isConductor ? 14 + measureLegend(ctx, card, w, legendO) : 0;
         const axisH = isGrid ? 0 : S_SIZES.axisGap + normalLineHeight(ctx, { size: S_SIZES.axis, family: "mono" });
 
-        const fixed =
-          T + normalLineHeight(ctx, { size: 24 }) +
-          64 + normalLineHeight(ctx, eyebrow) +
-          18 + titleLines.length * title.lineHeight +
-          26 + lineLines.length * line.lineHeight +
-          52 + hero.lineHeight + 18 + normalLineHeight(ctx, heroL) +
-          48 + 1 + statRows * statRowH +
-          46 + labelH + 18 + axisH + legendH +
-          46 + labelH + 22 + sideBody;
-        const naturalChart = isGrid ? gridHeight(S_SIZES) : S_SIZES.chart;
-        const room = footRuleY - STORY_MIN_FOOT_GAP - fixed;
-        const chartH = isGrid ? naturalChart : Math.max(STORY_MIN_CHART, Math.min(naturalChart, room));
-
-        let y = T + drawTop(ctx, card, X, T, w, 24) + 64;
+        let y = T + drawTop(ctx, card, X, T, w, 24) + (compact ? 48 : 64);
         draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 18;
+        y += normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2);
         titleLines.forEach(function (l) { draw(ctx, l, X, y, title); y += title.lineHeight; });
         y += 26;
         lineLines.forEach(function (l) { draw(ctx, l, X, y, line); y += line.lineHeight; });
-        y += 52;
+        y += compact ? 38 : 52;
         draw(ctx, card.hero, X, y, hero);
         y += hero.lineHeight + 18;
         draw(ctx, "output tokens written by your agents", X, y, heroL);
-        y += normalLineHeight(ctx, heroL) + 48;
+        y += normalLineHeight(ctx, heroL) + (compact ? 34 : 48);
 
         rule(ctx, X, y, w, C.rule);
         y += 1;
@@ -705,21 +708,25 @@
         stats.forEach(function (s, i) {
           const cx = X + (i % 2) * (cellW + 48);
           const cy = y + Math.floor(i / 2) * statRowH;
-          draw(ctx, s[0], cx, cy + 17, statK);
-          draw(ctx, s[1], cx, cy + 17 + normalLineHeight(ctx, statK) + 6, Object.assign({ maxWidth: cellW }, statV));
-          rule(ctx, cx, cy + statRowH - 1, cellW, C.rule);
+          const statW = i === stats.length - 1 && i % 2 === 0 ? w : cellW;
+          draw(ctx, s[0], cx, cy + statPad, statK);
+          draw(ctx, s[1], cx, cy + statPad + statKeyH + 6, Object.assign({ maxWidth: statW }, statV));
+          rule(ctx, cx, cy + statRowH - 1, statW, C.rule);
         });
-        y += statRows * statRowH + 46;
+        y += statRows * statRowH + sectionGap;
 
         drawLabel(ctx, evidenceTitle(ev, card.year), X, y, S_SIZES);
         y += labelH + 18;
+        const lowerBlocksH = axisH + legendH + sectionGap + labelH + 22 + sideBody;
+        const room = footRuleY - STORY_MIN_FOOT_GAP - y - lowerBlocksH;
+        const chartH = isGrid ? gridHeight(S_SIZES) : Math.max(STORY_MIN_CHART, Math.min(S_SIZES.chart, room));
         drawEvidence(ctx, ev, X, y, w, chartH, S_SIZES, p.accent);
         y += chartH + axisH;
         if (ev.kind === "agent-months") {
           legendItems(ctx, card, X, y + 14, w, legendO, 28, 10, true);
           y += legendH;
         }
-        y += 46;
+        y += sectionGap;
 
         if (isConductor) {
           drawLabel(ctx, "Top models", X, y, S_SIZES);
@@ -737,11 +744,6 @@
           const lh = card.mix.length * mixLh + Math.max(0, card.mix.length - 1) * 8;
           drawMixLegend(ctx, card, X + 186 + 44, y + (186 - lh) / 2, w - 186 - 44, mixO, 8);
         }
-
-        rule(ctx, X, footRuleY, w, C.footRule);
-        let fy = B - covLines.length * 27;
-        covLines.forEach(function (l) { draw(ctx, l, X, fy, footO); fy += 27; });
-        draw(ctx, "npx agentyear", R, B - normalLineHeight(ctx, cmdO), Object.assign({ align: "right" }, cmdO));
       }
 
       function measureLegend(ctx, card, maxW, o) {
@@ -760,11 +762,10 @@
 
       function renderCard(canvas, card, format) {
         const f = FORMATS[format];
-        canvas.width = f.width * EXPORT_SCALE;
-        canvas.height = f.height * EXPORT_SCALE;
+        canvas.width = f.width;
+        canvas.height = f.height;
         canvas.dataset.format = format;
         const ctx = canvas.getContext("2d");
-        ctx.setTransform(EXPORT_SCALE, 0, 0, EXPORT_SCALE, 0, 0);
         ctx.fillStyle = C.bg;
         ctx.fillRect(0, 0, f.width, f.height);
         (format === "story" ? drawStory : drawHorizontal)(ctx, card);
@@ -824,7 +825,11 @@
         if (typeof FontFace !== "function") return;
         await Promise.all(EMBEDDED_FONTS.map(async function (f) {
           try {
-            const face = new FontFace(f.family, decodeBase64(f.data), { weight: f.weight, style: "normal" });
+            const face = new FontFace(f.family, decodeBase64(f.data), {
+              weight: f.weight,
+              style: "normal",
+              featureSettings: f.family === "Geist" ? '"tnum"' : "normal",
+            });
             document.fonts.add(await face.load());
           } catch (_err) {
             // A font that fails to load leaves the card on its system fallback.
@@ -844,8 +849,7 @@
         return "agentyear-" + state.report.year + FORMATS[state.format].file + ".png";
       }
       function exportSize() {
-        const f = FORMATS[state.format];
-        return f.width * EXPORT_SCALE + "×" + f.height * EXPORT_SCALE;
+        return canvas.width + "×" + canvas.height;
       }
 
       function renderPrivacy() {
@@ -920,28 +924,35 @@
       document.getElementById("btn-close-privacy").addEventListener("click", function () { dialog.close(); });
 
       document.getElementById("btn-download-png").addEventListener("click", function () {
+        const name = exportName();
+        const size = exportSize();
         canvas.toBlob(function (blob) {
           if (!blob) return toast("PNG export failed");
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
-          a.download = exportName();
+          a.download = name;
           a.href = url;
           a.click();
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-          toast("Downloaded " + exportName() + " (" + exportSize() + ")");
+          toast("Downloaded " + name + " (" + size + ")");
         }, "image/png");
       });
 
-      document.getElementById("btn-copy-png").addEventListener("click", function () {
-        canvas.toBlob(async function (blob) {
-          try {
-            if (!blob || !navigator.clipboard || typeof ClipboardItem !== "function") throw new Error("unavailable");
-            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-            toast("Copied " + exportSize() + " PNG");
-          } catch (_err) {
-            toast("Clipboard blocked in this browser; use Download PNG");
-          }
-        }, "image/png");
+      document.getElementById("btn-copy-png").addEventListener("click", async function () {
+        const size = exportSize();
+        try {
+          if (!navigator.clipboard || typeof ClipboardItem !== "function") throw new Error("unavailable");
+          const png = new Promise(function (resolve, reject) {
+            canvas.toBlob(function (blob) {
+              if (blob) resolve(blob);
+              else reject(new Error("PNG export failed"));
+            }, "image/png");
+          });
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+          toast("Copied " + size + " PNG");
+        } catch (_err) {
+          toast("Could not copy the PNG. Use Download PNG.");
+        }
       });
 
       start();

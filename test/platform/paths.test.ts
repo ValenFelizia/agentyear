@@ -296,8 +296,14 @@ describe("npm package contents", () => {
   it("never ships sources, tests, docs, or install-time native builds", () => {
     const files = packedFiles();
 
-    expect(files).toEqual(expect.arrayContaining(["package.json", "README.md", "LICENSE"]));
+    const fontLicenses = [
+      "licenses/fonts/Geist-OFL.txt",
+      "licenses/fonts/GeistMono-OFL.txt",
+      "licenses/fonts/InstrumentSerif-OFL.txt",
+    ];
+    expect(files).toEqual(expect.arrayContaining(["package.json", "README.md", "LICENSE", ...fontLicenses]));
     for (const file of files) {
+      if (fontLicenses.includes(file)) continue;
       expect(file).toMatch(/^(dist\/|package\.json$|README\.md$|LICENSE$)/);
       expect(file).not.toMatch(/\.node$|binding\.gyp$/);
     }
