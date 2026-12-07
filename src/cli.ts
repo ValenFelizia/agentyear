@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { listCheckedAdapterLocations } from "./adapters/locations.js";
 import { scanAllAdapters } from "./adapters/registry.js";
+import { startProgress } from "./terminal/progress.js";
 import { aggregateRecap } from "./domain/aggregate.js";
 import { hashWorkspacePath, parseUtcDayMs, resolveTargetYear } from "./domain/normalize.js";
 import {
@@ -451,19 +452,24 @@ export async function runCli(
     (await readExistingHostId(agentyearHome)) ??
     hashWorkspacePath(os.hostname()) ??
     "local";
-  const ledgerSessions = await readLedgerSessions(agentyearHome, {
-    year: targetYear,
-  });
-
-  const scanned = await scanAllAdapters({
-    env,
-    homeDir,
-    sinceUtcMs,
-    untilUtcMs,
-    hostId,
-    hostTimeZone,
-    ledgerSessions,
-  });
+  const stopProgress = isTTY && !parsed.json ? startProgress(stderr) : () => {};
+  let scanned: Awaited<ReturnType<typeof scanAllAdapters>>;
+  try {
+    const ledgerSessions = await readLedgerSessions(agentyearHome, {
+      year: targetYear,
+    });
+    scanned = await scanAllAdapters({
+      env,
+      homeDir,
+      sinceUtcMs,
+      untilUtcMs,
+      hostId,
+      hostTimeZone,
+      ledgerSessions,
+    });
+  } finally {
+    stopProgress();
+  }
 
   const report = aggregateRecap({
     year: targetYear,

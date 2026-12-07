@@ -101,6 +101,23 @@ describe("agentyear CLI E2E", () => {
     expect(rawOutput).not.toContain(os.hostname());
   });
 
+  it("shows a loading line on a terminal while scanning and erases it before the summary", async () => {
+    const ctx = await createFixtureIo({ isTTY: true });
+    const exitCode = await runCli(["--no-open", "--year", "2026"], ctx.io);
+
+    expect(exitCode).toBe(0);
+    const stderr = ctx.getStderr();
+    const shown = stderr.indexOf("Finding your sessions…");
+    expect(shown).toBeGreaterThanOrEqual(0);
+    expect(stderr.lastIndexOf("\r\u001b[2K")).toBeGreaterThan(shown);
+    expect(ctx.getStdout()).not.toContain("Finding your sessions");
+    expect(ctx.getStdout()).toContain("agentyear 2026");
+
+    const piped = await createFixtureIo({ isTTY: true });
+    await runCli(["--json", "--year", "2026"], piped.io);
+    expect(piped.getStderr()).toBe("");
+  });
+
   it("renders terminal summary with Output tokens, Est. API value, coverage, and keep CTA for --no-open --year 2026", async () => {
     const ctx = await createFixtureIo({ isTTY: false });
     const exitCode = await runCli(["--no-open", "--year", "2026"], ctx.io);
