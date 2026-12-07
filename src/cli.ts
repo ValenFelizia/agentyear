@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { listCheckedAdapterLocations } from "./adapters/locations.js";
 import { scanAllAdapters } from "./adapters/registry.js";
 import { aggregateRecap } from "./domain/aggregate.js";
-import { hashWorkspacePath, resolveTargetYear } from "./domain/normalize.js";
+import { hashWorkspacePath, parseUtcDayMs, resolveTargetYear } from "./domain/normalize.js";
 import {
   planKeepChanges,
   runKeep,
@@ -69,6 +69,7 @@ export type CliCommand = "recap" | "keep" | "snapshot";
 export interface CliIo {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDir: string;
+  readonly platform?: NodeJS.Platform | undefined;
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
   readonly isTTY: boolean;
@@ -277,7 +278,7 @@ async function findAvailableYears(options: {
   readonly hostTimeZone: string;
   readonly excludeYear: number;
 }): Promise<readonly number[]> {
-  const allLedgerSessions = await readLedgerSessions(options.agentyearHome);
+  const ledgerSessions = await readLedgerSessions(options.agentyearHome);
   const allScanned = await scanAllAdapters({
     env: options.env,
     homeDir: options.homeDir,
@@ -285,16 +286,16 @@ async function findAvailableYears(options: {
     untilUtcMs: Date.UTC(MAX_YEAR + 1, 0, 2),
     hostId: options.hostId,
     hostTimeZone: options.hostTimeZone,
-    ledgerSessions: allLedgerSessions,
+    ledgerSessions,
   });
 
   const years = new Set<number>();
   for (const session of allScanned.sessions) {
-    const match = /^(\d{4})-\d{2}-\d{2}$/.exec(session.localDay);
-    if (!match?.[1]) {
+    const utcMs = parseUtcDayMs(session.localDay);
+    if (utcMs === null) {
       continue;
     }
-    const year = Number.parseInt(match[1], 10);
+    const year = new Date(utcMs).getUTCFullYear();
     if (year >= MIN_YEAR && year <= MAX_YEAR && year !== options.excludeYear) {
       years.add(year);
     }
@@ -481,18 +482,21 @@ export async function runCli(
 
   const useColor = isTTY && !env["NO_COLOR"];
   if (report.sessionCount === 0) {
-    const availableYears = await findAvailableYears({
-      env,
-      homeDir,
-      agentyearHome,
-      hostId,
-      hostTimeZone,
-      excludeYear: targetYear,
-    });
+    const [locations, availableYears] = await Promise.all([
+      listCheckedAdapterLocations(env, homeDir, io?.platform),
+      findAvailableYears({
+        env,
+        homeDir,
+        agentyearHome,
+        hostId,
+        hostTimeZone,
+        excludeYear: targetYear,
+      }),
+    ]);
     stdout(
       `${renderEmptyGuidance({
         year: targetYear,
-        locations: listCheckedAdapterLocations(env, homeDir),
+        locations,
         homeDir,
         env,
         availableYears,

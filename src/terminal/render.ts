@@ -1,3 +1,4 @@
+import path from "node:path";
 import type {
   AdapterCandidatePath,
   CheckedAdapterLocation,
@@ -13,35 +14,20 @@ const BARE_PATH_PATTERN = new RegExp(
   "g",
 );
 
-function normalizeSlashes(value: string): string {
-  const unified = value.replaceAll("\\", "/");
-  const isUnc = unified.startsWith("//");
-  const collapsed = unified.replace(/\/+/g, "/");
-  const prefixed = isUnc ? `/${collapsed}` : collapsed;
-  if (prefixed.length > 1 && !/^[A-Za-z]:\/$/.test(prefixed)) {
-    return prefixed.replace(/\/+$/, "");
-  }
-  return prefixed;
-}
-
 function relativeIfInside(targetPath: string, baseDir: string): string | null {
-  const normBase = normalizeSlashes(baseDir);
-  if (normBase.length <= 1) {
+  const relative = path.relative(baseDir, targetPath);
+  if (
+    path.isAbsolute(relative) ||
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`)
+  ) {
     return null;
   }
-  const normTarget = normalizeSlashes(targetPath);
-  const caseInsensitive =
-    process.platform === "win32" || /^[A-Za-z]:\//.test(normBase);
-  const cmpBase = caseInsensitive ? normBase.toLowerCase() : normBase;
-  const cmpTarget = caseInsensitive ? normTarget.toLowerCase() : normTarget;
-
-  if (cmpTarget === cmpBase) {
-    return "";
+  const suffix = relative.split(path.sep).join("/");
+  if (ABSOLUTE_PATH_CHECK.test(`~/${suffix}`) || /[\r\n\x1b]/.test(suffix)) {
+    return null;
   }
-  if (cmpTarget.startsWith(`${cmpBase}/`)) {
-    return normTarget.slice(normBase.length + 1);
-  }
-  return null;
+  return suffix;
 }
 
 export function sanitizeWarning(warning: string, homeDir: string): string {
@@ -63,24 +49,21 @@ export function formatCheckedPath(
 ): string {
   const homeRelative = relativeIfInside(candidate.path, homeDir);
   if (homeRelative !== null) {
-    const display = homeRelative.length === 0 ? "~" : `~/${homeRelative}`;
-    if (!ABSOLUTE_PATH_CHECK.test(display)) {
-      return display;
-    }
+    return homeRelative.length === 0 ? "~" : `~/${homeRelative}`;
   }
 
   if (candidate.envVar !== undefined) {
-    const rawEnvDir = env[candidate.envVar]?.trim();
-    if (rawEnvDir && rawEnvDir.length > 0) {
-      const envRelative = relativeIfInside(candidate.path, rawEnvDir);
+    const rawEnvDir = env[candidate.envVar];
+    if (rawEnvDir) {
+      const trimmedEnvDir = rawEnvDir.trim();
+      const envRelative =
+        relativeIfInside(candidate.path, rawEnvDir) ??
+        (trimmedEnvDir ? relativeIfInside(candidate.path, trimmedEnvDir) : null);
+      if (envRelative === "") {
+        return `$${candidate.envVar}`;
+      }
       if (envRelative !== null) {
-        const display =
-          envRelative.length === 0
-            ? `$${candidate.envVar}`
-            : `$${candidate.envVar}/${envRelative}`;
-        if (!ABSOLUTE_PATH_CHECK.test(display)) {
-          return display;
-        }
+        return `$${candidate.envVar}/${envRelative}`;
       }
     }
   }
@@ -323,23 +306,19 @@ export function renderEmptyGuidance(
   );
   lines.push("");
 
-  const otherYears = (options.availableYears ?? []).filter(
-    (year) => year !== options.year,
-  );
-  if (otherYears.length > 0) {
-    const suggestedYear = otherYears[otherYears.length - 1]!;
+  const otherYears = (options.availableYears ?? []).filter((year) => year !== options.year);
+  const suggestedYear = otherYears.at(-1);
+  if (suggestedYear !== undefined) {
     lines.push(
-      `No sessions found for ${options.year}. Found history for ${otherYears.join(", ")}.`,
+      `Found history for ${otherYears.join(", ")}.`,
     );
     lines.push(
-      `Run ${style.bold(`agentyear --year ${suggestedYear}`)} to view it.`,
+      `Run ${style.bold(`npx agentyear --year ${suggestedYear}`)} to view it.`,
     );
     lines.push("");
-    lines.push(style.dim("Checked these locations:"));
-  } else {
-    lines.push(`No sessions found for ${options.year}. Checked these locations:`);
   }
 
+  lines.push(style.dim("Checked these locations"));
   lines.push("");
   for (const location of options.locations) {
     lines.push(
@@ -360,7 +339,7 @@ export function renderEmptyGuidance(
   lines.push("");
   lines.push(
     style.dim(
-      "Store history elsewhere? Set the matching env var above and run agentyear again.",
+      "If your history is elsewhere, set the matching environment variable and run npx agentyear again.",
     ),
   );
 

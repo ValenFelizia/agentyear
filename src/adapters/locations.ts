@@ -5,6 +5,7 @@ import { pathExists } from "./shared.js";
 export interface AdapterCandidatePath {
   readonly path: string;
   readonly envVar?: string | undefined;
+  readonly platform?: "win32" | "darwin" | undefined;
 }
 
 export interface AdapterCandidateSet {
@@ -45,22 +46,6 @@ function readNonEmptyEnv(
 function normalizeRootKey(targetPath: string): string {
   const resolved = path.resolve(targetPath);
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-}
-
-function dedupeCandidates(
-  candidates: readonly AdapterCandidatePath[],
-): readonly AdapterCandidatePath[] {
-  const unique: AdapterCandidatePath[] = [];
-  const seen = new Set<string>();
-  for (const candidate of candidates) {
-    const key = normalizeRootKey(candidate.path);
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    unique.push(candidate);
-  }
-  return unique;
 }
 
 export const ADAPTER_LOCATION_SPECS: readonly AdapterLocationSpec[] = [
@@ -129,20 +114,23 @@ export const ADAPTER_LOCATION_SPECS: readonly AdapterLocationSpec[] = [
         rawCandidates.push({
           path: path.join(env["LOCALAPPDATA"], "opencode"),
           envVar: "LOCALAPPDATA",
+          platform: "win32",
         });
       }
       if (env["APPDATA"]) {
         rawCandidates.push({
           path: path.join(env["APPDATA"], "opencode"),
           envVar: "APPDATA",
+          platform: "win32",
         });
       }
       rawCandidates.push({
         path: path.join(homeDir, "Library", "Application Support", "opencode"),
+        platform: "darwin",
       });
 
       return {
-        primary: dedupeCandidates(rawCandidates),
+        primary: rawCandidates,
         selection: "all",
       };
     },
@@ -182,11 +170,12 @@ export const ADAPTER_LOCATION_SPECS: readonly AdapterLocationSpec[] = [
         rawCandidates.push({
           path: path.join(env["APPDATA"], "antigravity"),
           envVar: "APPDATA",
+          platform: "win32",
         });
       }
 
       return {
-        primary: dedupeCandidates(rawCandidates),
+        primary: rawCandidates,
         selection: "all",
       };
     },
@@ -223,12 +212,18 @@ async function collectExisting(
   selection: "first" | "all",
 ): Promise<readonly string[]> {
   const existing: string[] = [];
+  const seen = new Set<string>();
   for (const candidate of candidates) {
+    const key = normalizeRootKey(candidate.path);
+    if (seen.has(key)) {
+      continue;
+    }
     if (await pathExists(candidate.path)) {
       existing.push(candidate.path);
       if (selection === "first") {
         return existing;
       }
+      seen.add(key);
     }
   }
   return existing;
@@ -254,14 +249,27 @@ export async function detectAdapterRoots(
   return [];
 }
 
-export function listCheckedAdapterLocations(
+export async function listCheckedAdapterLocations(
   env: NodeJS.ProcessEnv,
   homeDir: string,
-): readonly CheckedAdapterLocation[] {
-  return ADAPTER_LOCATION_SPECS.map((spec) => ({
-    id: spec.id,
-    label: spec.label,
-    envVar: spec.envVar,
-    candidates: spec.resolveCandidates(env, homeDir).primary,
-  }));
+  platform: NodeJS.Platform = process.platform,
+): Promise<readonly CheckedAdapterLocation[]> {
+  // Detection also accepts legacy locations from other platforms.
+  return Promise.all(
+    ADAPTER_LOCATION_SPECS.map(async (spec) => {
+      const { primary, fallback, selection } = spec.resolveCandidates(env, homeDir);
+      const checked = fallback && (await collectExisting(primary, selection)).length === 0
+        ? [...primary, ...fallback]
+        : primary;
+
+      return {
+        id: spec.id,
+        label: spec.label,
+        envVar: spec.envVar,
+        candidates: checked.filter(
+          (candidate) => candidate.platform === undefined || candidate.platform === platform,
+        ),
+      };
+    }),
+  );
 }

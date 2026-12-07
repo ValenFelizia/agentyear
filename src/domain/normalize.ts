@@ -180,6 +180,27 @@ export function resolveTargetYear(
   return month === 1 ? year - 1 : year;
 }
 
+export function parseUtcDayMs(day: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const date = Number(match[3]);
+  const utcMs = Date.UTC(year, month - 1, date);
+  const verify = new Date(utcMs);
+
+  if (
+    verify.getUTCFullYear() !== year ||
+    verify.getUTCMonth() !== month - 1 ||
+    verify.getUTCDate() !== date
+  ) {
+    return null;
+  }
+
+  return utcMs;
+}
+
 export function formatLocalDay(
   utcInput: string | Date,
   timeZone: string,

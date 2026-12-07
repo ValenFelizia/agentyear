@@ -521,6 +521,7 @@ describe("agentyear CLI E2E", () => {
         isTTY: false,
         now: new Date("2026-12-06T12:00:00Z"),
         hostTimeZone: "UTC",
+        keepAlive: false,
         openUrl: (url) => {
           openedUrls.push(url);
         },
@@ -535,6 +536,7 @@ describe("agentyear CLI E2E", () => {
     expect(defaultRun.stdout).not.toContain("Studio running at");
     expect(defaultRun.stdout).not.toContain("Quiet Year");
     expect(defaultRun.stdout).not.toContain("Output tokens");
+    expect(defaultRun.stdout).not.toContain("--year");
 
     for (const agent of [
       "Claude Code",
@@ -585,7 +587,54 @@ describe("agentyear CLI E2E", () => {
     });
     expect(overrideRun.exitCode).toBe(0);
     expect(overrideRun.openedUrls).toEqual([]);
+    expect(overrideRun.stdout).toContain("    $CLAUDE_CONFIG_DIR/projects\n    $CLAUDE_CONFIG_DIR\n");
+    expect(overrideRun.stdout).toContain("    $CODEX_HOME/archived_sessions\n    $CODEX_HOME\n");
+    expect(overrideRun.stdout).toContain("    $OPENCODE_DATA_DIR\n");
+    expect(overrideRun.stdout).toContain("    $ANTIGRAVITY_DATA_DIR\n");
+    expect(overrideRun.stdout).toContain("    $T3_HOME/userdata\n    $T3_HOME\n");
     assertNoRawAbsolutePaths(overrideRun.stdout);
+
+    await mkdir(path.join(externalDir, "claude", "projects"), { recursive: true });
+    const primaryRun = await runEmpty({ CLAUDE_CONFIG_DIR: path.join(externalDir, "claude") });
+    expect(primaryRun.stdout).toContain("    $CLAUDE_CONFIG_DIR/projects\n");
+    expect(primaryRun.stdout).not.toContain("    $CLAUDE_CONFIG_DIR\n");
+
+    const traversingOverride = await runEmpty({
+      OPENCODE_DATA_DIR: `${emptyHome}${path.sep}..${path.sep}${path.basename(externalDir)}`,
+    });
+    expect(traversingOverride.stdout).toContain("    $OPENCODE_DATA_DIR\n");
+    expect(traversingOverride.stdout).not.toContain(path.basename(externalDir));
+  });
+
+  it.each([
+    { platform: "win32", windows: true, mac: false },
+    { platform: "darwin", windows: false, mac: true },
+    { platform: "linux", windows: false, mac: false },
+  ] as const)("shows only applicable history locations for $platform", async ({ platform, windows, mac }) => {
+    const homeDir = await mkdtemp(path.join(os.tmpdir(), "agentyear-platform-"));
+    tempDirs.push(homeDir);
+    let stdout = "";
+    const exitCode = await runCli(["--no-open", "--year", "2026"], {
+      homeDir,
+      platform,
+      env: {
+        APPDATA: path.join(homeDir, "AppData", "Roaming"),
+        LOCALAPPDATA: path.join(homeDir, "AppData", "Local"),
+        XDG_DATA_HOME: path.join(homeDir, "xdg data"),
+      },
+      stdout: (text) => {
+        stdout += text;
+      },
+      isTTY: false,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("~/.local/share/opencode");
+    expect(stdout).toContain("~/xdg data/opencode");
+    expect(stdout.includes("~/AppData/Local/opencode")).toBe(windows);
+    expect(stdout.includes("~/AppData/Roaming/opencode")).toBe(windows);
+    expect(stdout.includes("~/AppData/Roaming/antigravity")).toBe(windows);
+    expect(stdout.includes("~/Library/Application Support/opencode")).toBe(mac);
   });
 
   it("hints at available years when history exists only in other years", async () => {
@@ -620,6 +669,16 @@ describe("agentyear CLI E2E", () => {
     });
     expect(snapExit).toBe(0);
 
+    const hostId = (await readFile(path.join(agentyearHome, "host-id"), "utf8")).trim();
+    const ledgerDir = path.join(agentyearHome, "ledger", "v1", hostId);
+    const archive = await readFile(path.join(ledgerDir, "2026-06.jsonl"), "utf8");
+    await writeFile(
+      path.join(ledgerDir, "2099-02.jsonl"),
+      archive
+        .replaceAll('"sessionId":"', '"sessionId":"invalid-day-')
+        .replace(/"localDay":"2026-06-\d{2}"/g, '"localDay":"2099-02-30"'),
+    );
+
     let ledgerOut = "";
     const ledgerOpened: string[] = [];
     const ledgerExit = await runCli(["--year", "2024"], {
@@ -640,6 +699,7 @@ describe("agentyear CLI E2E", () => {
     expect(ledgerOpened).toEqual([]);
     expect(ledgerOut).toContain("2026");
     expect(ledgerOut).toContain("--year 2026");
+    expect(ledgerOut).not.toContain("2099");
     expect(ledgerOut).not.toContain(ledgerHome);
   });
 
