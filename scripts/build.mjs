@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(rootDir, "dist");
@@ -35,14 +35,20 @@ const fonts = [
   data: readFileSync(path.join(rootDir, "node_modules", "@fontsource", file)).toString("base64"),
 }));
 const fontsMarker = /\/\*@fonts\*\/\[\]\/\*@end\*\//;
+const durationMarker = "/*@duration*/";
 const template = readFileSync(path.join(rootDir, "src/studio/template.html"), "utf8");
 if (!fontsMarker.test(template)) {
   throw new Error("src/studio/template.html lost its /*@fonts*/[]/*@end*/ marker");
 }
+if (!template.includes(durationMarker)) {
+  throw new Error("src/studio/template.html lost its /*@duration*/ marker");
+}
+const { formatActiveDuration } = await import(pathToFileURL(path.join(distDir, "domain/duration.js")));
 mkdirSync(path.join(distDir, "studio"), { recursive: true });
 writeFileSync(
   path.join(distDir, "studio/template.html"),
-  template.replace(fontsMarker, () => JSON.stringify(fonts)),
+  template.replace(fontsMarker, () => JSON.stringify(fonts))
+    .replace(durationMarker, () => formatActiveDuration.toString()),
 );
 
 // npm only marks bin targets executable on install; set it in dist so linked and packed builds run directly on POSIX.

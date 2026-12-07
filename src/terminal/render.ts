@@ -1,3 +1,4 @@
+import { formatActiveDuration } from "../domain/duration.js";
 import type { ProviderId, RecapReport } from "../domain/types.js";
 
 export interface RenderTerminalOptions {
@@ -66,21 +67,6 @@ function formatPercent(share: number): string {
 
 function formatDays(count: number): string {
   return `${formatInteger(count)} ${count === 1 ? "day" : "days"}`;
-}
-
-function formatDuration(durationMs: number): string {
-  const totalSeconds = Math.max(1, Math.round(durationMs / 1000));
-  if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
-  }
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  if (totalMinutes < 60) {
-    return seconds > 0 ? `${totalMinutes}m ${seconds}s` : `${totalMinutes}m`;
-  }
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
 }
 
 function formatDateSpan(
@@ -176,7 +162,7 @@ export function renderTerminalSummary(
   if (report.longestSession !== null) {
     const ls = report.longestSession;
     behaviorParts.push(
-      `${style.dim("Longest session:")} ${style.bold(formatDuration(ls.durationMs))} ${style.dim(`(${ls.provider}/${ls.primaryModel})`)}`,
+      `${style.dim("Longest session:")} ${style.bold(formatActiveDuration(ls.durationMs) ?? "—")} ${style.dim(`(${ls.provider}/${ls.primaryModel})`)}`,
     );
   }
   if (behaviorParts.length > 0) {

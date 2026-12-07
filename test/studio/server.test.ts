@@ -1,4 +1,7 @@
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { request } from "node:http";
+import { Script } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { aggregateRecap } from "../../src/domain/aggregate.js";
 import type { RecapReport } from "../../src/domain/types.js";
@@ -9,6 +12,7 @@ import {
 } from "../../src/studio/server.js";
 
 const handles: StudioServerHandle[] = [];
+const builtTemplate = new URL("../../dist/studio/template.html", import.meta.url);
 
 afterEach(async () => {
   await Promise.all(handles.splice(0).map((handle) => handle.close()));
@@ -89,6 +93,33 @@ function getWithHost(
 }
 
 describe("studio loopback server E2E", () => {
+  it.skipIf(!existsSync(builtTemplate))("ships a self-contained studio with valid scripts and embedded fonts", async () => {
+    const html = await readFile(builtTemplate, "utf8");
+    expect(html).not.toMatch(/\/\*@(fonts|duration)\*\//);
+    expect(html).not.toMatch(/https?:\/\//i);
+    expect(html).not.toMatch(/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/);
+
+    const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(([, code]) => code ?? "");
+    expect(scripts.length).toBeGreaterThan(0);
+    scripts.forEach((code) => new Script(code));
+
+    const fonts = /const EMBEDDED_FONTS = (\[[^\r\n]+\]);/.exec(html)?.[1];
+    expect(fonts).toBeDefined();
+    const fontData = [...(fonts ?? "").matchAll(/"data":"([A-Za-z0-9+/=]+)"/g)];
+    expect(fontData).toHaveLength(6);
+    for (const [, base64] of fontData) {
+      const bytes = Buffer.from(base64 ?? "", "base64");
+      expect(bytes.subarray(0, 4).toString("ascii")).toBe("wOF2");
+      expect(bytes.length).toBeGreaterThan(48);
+    }
+
+    const formatter = scripts.find((code) => code.includes("function formatActiveDuration("));
+    expect(formatter).toBeDefined();
+    const result: unknown = new Script(`${formatter}\n[formatActiveDuration(21_599_999), formatActiveDuration(21_600_000)]`)
+      .runInNewContext();
+    expect(result).toEqual(["5h 59m", "6h"]);
+  });
+
   it("serves studio HTML and exact RecapReport JSON on 127.0.0.1 with no-store headers, 404/405 handling, and clean shutdown", async () => {
     const report = createSampleReport();
     const customHtml = "<!doctype html><html><body>agentyear-test-studio</body></html>";

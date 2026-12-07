@@ -100,6 +100,7 @@
     <div id="privacy-body" class="dialog-body"></div>
   </dialog>
 
+  <script>/*@duration*/</script>
   <script>
     (function () {
       "use strict";
@@ -167,14 +168,6 @@
         if (v > 0 && v < 0.005) return "<1%";
         return Math.round(v * 100) + "%";
       }
-      function fmtDuration(ms) {
-        if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return null;
-        const minutes = Math.round(ms / 60000);
-        if (minutes < 1) return Math.max(1, Math.round(ms / 1000)) + "s";
-        if (minutes < 60) return minutes + "m";
-        const rest = minutes % 60;
-        return Math.floor(minutes / 60) + "h" + (rest > 0 ? " " + rest + "m" : "");
-      }
       function fmtHour(hour) {
         return Number.isInteger(hour) && hour >= 0 && hour < 24 ? String(hour).padStart(2, "0") + ":00" : null;
       }
@@ -200,17 +193,20 @@
 
       // ---------- card model: every string and series the card draws ----------
 
-      function buildCard(report, persona, hideUsd) {
+      function buildCard(report, persona, hideUsd, format) {
         const providers = Array.isArray(report.providers) ? report.providers.filter(function (p) { return num(p.share) > 0; }) : [];
+        const startHours = persona.evidence.kind === "hours" ? persona.evidence.sessionsByHour : null;
+        const peakHour = startHours ? startHours.indexOf(Math.max(...startHours)) : report.peakLocalHour;
         const stats = [
           ["Sessions", fmtCount(report.sessionCount)],
           ["Active days", fmtCount(report.activeDays)],
           ["Best streak", fmtCount(report.longestStreakDays) + (report.longestStreakDays === 1 ? " day" : " days")],
-          ["Peak hour", fmtHour(report.peakLocalHour) ?? "—"],
-          ["Longest session", fmtDuration(report.longestSession?.durationMs) ?? "—"],
+          [startHours ? "Peak start hour" : "Peak hour", fmtHour(peakHour) ?? "—"],
+          ["Longest session", formatActiveDuration(report.longestSession?.durationMs) ?? "—"],
           ["Top model", report.topModel?.model ?? "—"],
         ];
         if (!hideUsd) stats.push(["Est. API value", fmtUsd(report.costUsd) ?? "—"]);
+        if (!hideUsd && format === "story") stats.push(["Cache savings", fmtUsd(report.cacheSavingsUsd) ?? "—"]);
         const coverage = (Array.isArray(report.coverage) ? report.coverage : []).map(function (c) {
           return providerLabel(c.provider) + " " + (fmtSpan(c.earliestDay, c.latestDay) || "none") + (c.partial ? " (partial)" : "");
         });
@@ -359,12 +355,13 @@
 
       function drawGrid(ctx, ev, x, top, w, s, accent, streak) {
         const days = Array.isArray(ev.dailyOutputTokens) ? ev.dailyOutputTokens : [];
+        const lastDayIndex = Math.max(ev.lastDayIndex, days.findLastIndex(function (tokens) { return tokens !== null; }));
         const offset = (new Date(Date.UTC(ev.year, 0, 1)).getUTCDay() + 6) % 7;
         const cols = Math.ceil((offset + days.length) / 7);
         const cw = Math.min(s.cellMaxW, (w - s.cellGap * (cols - 1)) / cols);
         const max = Math.max.apply(null, days.concat([0]));
         days.forEach(function (tokens, i) {
-          if (i > ev.lastDayIndex) return;
+          if (i > lastDayIndex) return;
           const slot = offset + i;
           const cx = x + Math.floor(slot / 7) * (cw + s.cellGap);
           const cy = top + (slot % 7) * (s.cellH + s.cellGap);
@@ -422,7 +419,7 @@
             const bh = chartH * (0.04 + 0.92 * (max > 0 ? v / max : 0));
             const bx = x + i * (slotW + s.gap * 2);
             roundRect(ctx, bx, top + chartH - bh, slotW, bh, s.radius, v > ev.highlightAboveMs ? accent : C.bar);
-            axisLabels(ctx, [{ text: fmtDuration(v) || "", x: bx + slotW / 2 }], axisTop, s);
+            axisLabels(ctx, [{ text: formatActiveDuration(v) ?? "", x: bx + slotW / 2 }], axisTop, s);
           });
           return;
         }
@@ -676,7 +673,7 @@
         const titleLines = wrap(ctx, p.title, w, title);
         const lineLines = wrap(ctx, p.line, w, line);
         const stats = card.stats;
-        const statRows = Math.ceil(stats.length / 2);
+        const statRows = stats.length / 2;
         const isConductor = p.id === "multi-agent-conductor";
         const compact = titleLines.length > 1;
         const statPad = compact ? 10 : 12;
@@ -708,10 +705,9 @@
         stats.forEach(function (s, i) {
           const cx = X + (i % 2) * (cellW + 48);
           const cy = y + Math.floor(i / 2) * statRowH;
-          const statW = i === stats.length - 1 && i % 2 === 0 ? w : cellW;
           draw(ctx, s[0], cx, cy + statPad, statK);
-          draw(ctx, s[1], cx, cy + statPad + statKeyH + 6, Object.assign({ maxWidth: statW }, statV));
-          rule(ctx, cx, cy + statRowH - 1, statW, C.rule);
+          draw(ctx, s[1], cx, cy + statPad + statKeyH + 6, Object.assign({ maxWidth: cellW }, statV));
+          rule(ctx, cx, cy + statRowH - 1, cellW, C.rule);
         });
         y += statRows * statRowH + sectionGap;
 
@@ -782,7 +778,7 @@
       }
 
       function currentCard() {
-        return buildCard(state.report, currentPersona(), state.hideUsd);
+        return buildCard(state.report, currentPersona(), state.hideUsd, state.format);
       }
 
       function render() {

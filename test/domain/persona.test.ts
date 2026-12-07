@@ -25,7 +25,9 @@ interface Profile {
   readonly days: readonly number[];
   readonly sessionsPerDay?: number;
   readonly hour?: number | ((session: number) => number);
-  readonly durationMs?: number | ((session: number) => number);
+  readonly durationMs?: number | ((session: number) => number | undefined);
+  readonly messagePeakHour?: number;
+  readonly asOfLocalDay?: string;
   readonly providers?: readonly ProviderId[];
   readonly outputByProvider?: Readonly<Partial<Record<ProviderId, number>>>;
 }
@@ -63,7 +65,7 @@ function synthesize(profile: Profile): RecapReport {
         workspaceHash: null,
         startedAtUtc,
         endedAtUtc: startedAtUtc,
-        activeDurationMs: durationMs,
+        ...(durationMs === undefined ? {} : { activeDurationMs: durationMs }),
         localDay,
         primaryModel: `${provider}-model`,
         models: { [`${provider}-model`]: totals },
@@ -72,7 +74,9 @@ function synthesize(profile: Profile): RecapReport {
         costUsd: 1,
         cacheSavingsUsd: 0.5,
         pricingVersion: "test",
-        behavior: null,
+        behavior: profile.messagePeakHour === undefined
+          ? null
+          : { peakLocalHour: profile.messagePeakHour, messageCount: 10, toolCalls: {}, durationMs: 0 },
       });
     }
   }
@@ -80,6 +84,7 @@ function synthesize(profile: Profile): RecapReport {
     year: 2026,
     hostTimeZone: "UTC",
     generatedAtUtc: "2026-12-31T12:00:00.000Z",
+    asOfLocalDay: profile.asOfLocalDay,
     sessions,
   });
 }
@@ -103,7 +108,7 @@ const PROFILES: readonly {
   },
   { expected: "night-owl", evidence: "hours", profile: { days: everyOtherWeekday, hour: 23 } },
   { expected: "early-bird", evidence: "hours", profile: { days: everyOtherWeekday, hour: 7 } },
-  { expected: "relentless-shipper", evidence: "streak-grid", profile: { days: range(100, 90) } },
+  { expected: "relentless-shipper", evidence: "streak-grid", profile: { days: range(100, 60) } },
   { expected: "weekend-warrior", evidence: "weekdays", profile: { days: weekends } },
   {
     expected: "marathoner",
@@ -138,13 +143,13 @@ describe("personas over synthetic heavy-cache profiles", () => {
 
   it("offers the next highest score when at least three personas qualify", () => {
     const halfNight = synthesize({ days: everyOtherWeekday, hour: (n) => (n % 2 === 0 ? 23 : 14) });
-    expect(halfNight.persona.id).toBe("loyalist");
-    expect(halfNight.alternatePersona?.id).toBe("night-owl");
-    expect(halfNight.alternatePersona?.line).toContain("50%");
+    expect(halfNight.persona.id).toBe("night-owl");
+    expect(halfNight.persona.line).toContain("50%");
+    expect(halfNight.alternatePersona?.id).toBe("loyalist");
 
     const strongNight = synthesize({ days: range(0, 48), hour: 23 });
     expect(strongNight.persona.id).toBe("night-owl");
-    expect(strongNight.alternatePersona?.id).toBe("loyalist");
+    expect(strongNight.alternatePersona?.id).toBe("relentless-shipper");
   });
 
   it("breaks a tie between equally strong personas by table order", () => {
@@ -157,9 +162,60 @@ describe("personas over synthetic heavy-cache profiles", () => {
     const conductor = synthesize(PROFILES[0]!.profile);
     expect(conductor.alternatePersona).toBeNull();
 
-    const thin = synthesize({ days: [11, 12, 13], hour: 23, providers: ["claude", "codex"] });
-    expect(thin.persona.id).toBe("night-owl");
+    const thin = synthesize({ days: [2], sessionsPerDay: 1, hour: 23 });
+    expect(thin.persona.id).toBe("loyalist");
     expect(thin.alternatePersona).toBeNull();
+  });
+
+  it.each([
+    { name: "Night Owl on one busy day", profile: { days: [2], sessionsPerDay: 14, hour: 23 } },
+    { name: "Night Owl on fewer than 12 starts", profile: { days: everyOtherWeekday.slice(0, 11), sessionsPerDay: 1, hour: 23 } },
+    { name: "Early Bird on one busy day", profile: { days: [2], sessionsPerDay: 14, hour: 7 } },
+    { name: "Weekend Warrior on two busy days", profile: { days: [2, 3], sessionsPerDay: 14 } },
+    { name: "Conductor on three sessions", profile: { days: [0], sessionsPerDay: 3, providers: ["claude", "codex", "opencode"] } },
+    { name: "Marathoner on one measured session", profile: {
+      days: range(4, 20, 7).flatMap((mon) => [mon, mon + 1, mon + 2, mon + 3, mon + 4]),
+      sessionsPerDay: 1,
+      durationMs: (n: number) => n === 0 ? 270 * MINUTE : undefined,
+    } },
+    { name: "Sprinter on one measured session", profile: {
+      days: everyOtherWeekday, sessionsPerDay: 12, durationMs: (n: number) => n === 0 ? MINUTE : undefined,
+    } },
+  ] satisfies { name: string; profile: Profile }[])("does not award $name", ({ profile }) => {
+    const report = synthesize(profile);
+    expect(report.persona.id).toBe(profile.providers ? "daily-builder" : "loyalist");
+    expect(report.alternatePersona).toBeNull();
+  });
+
+  it("ranks a habit at its qualification threshold above Loyalist", () => {
+    const report = synthesize({ days: range(100, 30) });
+    expect(report.persona.id).toBe("relentless-shipper");
+    expect(report.alternatePersona?.id).toBe("loyalist");
+  });
+
+  it.each([
+    { start: 23, messagePeak: 22, id: "night-owl", window: "10 pm and 4 am" },
+    { start: 7, messagePeak: 5, id: "early-bird", window: "5 am and 9 am" },
+  ])("describes the start-hour bars for $id", ({ start, messagePeak, id, window }) => {
+    const report = synthesize({
+      days: everyOtherWeekday, hour: (n) => n % 2 === 0 ? start : 14, messagePeakHour: messagePeak,
+    });
+    expect(report.peakLocalHour).toBe(messagePeak);
+    expect(report.persona).toMatchObject({
+      id, line: `50% of your sessions started between ${window}.`, evidence: { kind: "hours" },
+    });
+    const evidence = report.persona.evidence;
+    if (evidence.kind !== "hours") throw new Error("Expected session start-hour evidence");
+    expect(evidence.sessionsByHour[start]).toBe(everyOtherWeekday.length);
+    expect(evidence.sessionsByHour[messagePeak]).toBe(0);
+  });
+
+  it.each([
+    { days: [10], expected: "day-grid" },
+    { days: range(0, 31), expected: "streak-grid" },
+  ])("draws recorded $expected days past the current local date", ({ days, expected }) => {
+    const report = synthesize({ days, providers: ["claude", "codex"], asOfLocalDay: dayString(9) });
+    expect(report.persona.evidence).toMatchObject({ kind: expected, lastDayIndex: days.at(-1) });
   });
 
   it("uses output share for Conductor qualification and its monthly evidence", () => {
@@ -197,5 +253,13 @@ describe("personas over synthetic heavy-cache profiles", () => {
     expect(synthesize(profile).persona.id).toBe("daily-builder");
     expect(synthesize({ ...profile, durationMs: (n) => (n === 0 ? 240 * MINUTE + 1 : 90 * MINUTE) }).persona.id)
       .toBe("marathoner");
+  });
+
+  it("describes the longest session in completed minutes", () => {
+    const report = synthesize({
+      days: everyOtherWeekday,
+      durationMs: (n) => n === 0 ? 360 * MINUTE - 1 : 90 * MINUTE,
+    });
+    expect(report.persona.line).toBe("Median session 1h 30m, and your longest ran 5h 59m.");
   });
 });

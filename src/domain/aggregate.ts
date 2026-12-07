@@ -633,7 +633,6 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     asOfLocalDay: effectiveAsOfDay,
     sessions: yearSessions,
     providers,
-    peakLocalHour,
   });
 
   return {

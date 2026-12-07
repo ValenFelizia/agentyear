@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { formatActiveDuration } from "../domain/duration.js";
 import type { RecapReport } from "../domain/types.js";
 
 const LOOPBACK_HOST = "127.0.0.1" as const;
@@ -59,7 +60,8 @@ function isEnoentError(error: unknown): boolean {
 export async function loadStudioTemplate(): Promise<string> {
   const templateUrl = new URL("./template.html", import.meta.url);
   try {
-    return await readFile(templateUrl, "utf8");
+    const template = await readFile(templateUrl, "utf8");
+    return template.replace("/*@duration*/", () => formatActiveDuration.toString());
   } catch (error) {
     if (isEnoentError(error)) {
       return FALLBACK_STUDIO_HTML;
