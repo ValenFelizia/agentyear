@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { startStudioServer } from "../dist/studio/server.js";
+import { createDemoReport } from "../test/fixtures/demo-history.mjs";
+
+const report = createDemoReport();
+assert.equal(report.hasPartialCoverage, false);
+for (const provider of report.coverage) {
+  assert.equal(provider.earliestDay, `${report.year}-01-01`);
+  assert.equal(provider.latestDay, `${report.year}-12-31`);
+}
+
+const browser = await chromium.launch({
+  channel: "chrome",
+  headless: true,
+  args: ["--disable-background-networking"],
+});
+let studio;
+try {
+  studio = await startStudioServer({ report });
+  const page = await browser.newPage();
+  const origin = studio.url;
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
+  );
+  await page.goto(origin);
+  const save = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download PNG" }).click();
+  const download = await save;
+  await mkdir(new URL("../docs/assets/", import.meta.url), { recursive: true });
+  await download.saveAs(fileURLToPath(new URL("../docs/assets/card.png", import.meta.url)));
+} finally {
+  await Promise.all([browser.close(), studio?.close()]);
+}

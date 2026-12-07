@@ -48,3 +48,5 @@ npm pack --dry-run
 ```
 
 Follow the testing and invariant rules in [AGENTS.md](./AGENTS.md).
+
+With Google Chrome installed, run `npm run build && node scripts/render-demo-card.mjs` to regenerate `docs/assets/card.png` from synthetic data.

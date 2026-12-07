@@ -1,0 +1,85 @@
+import { aggregateRecap } from "../../dist/domain/aggregate.js";
+import { priceSessionModels } from "../../dist/pricing/pricing.js";
+
+const YEAR = 2026;
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const AGENTS = [
+  { provider: "claude", models: ["claude-opus-5-5", "claude-sonnet-4-6"] },
+  { provider: "codex", models: ["gpt-6.2-sol", "gpt-6-luna"] },
+  { provider: "antigravity", models: ["gemini-4-neon", "gemini-4-argon"] },
+  { provider: "opencode", models: ["grok-4.7", "deepseek-v4.1-flash"] },
+];
+const NIGHT_HOURS = [22, 22, 22, 23, 23, 0, 1, 2, 3];
+const DAY_HOURS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 18, 19, 19, 20, 20, 21, 21, 21];
+
+export function createDemoReport() {
+  let seed = 2026;
+  function random(max) {
+    seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
+    return Math.floor(seed / 2 ** 32 * max);
+  }
+
+  const sessions = [];
+  for (let day = 0; day < 365; day += 1) {
+    const yearBoundary = day === 0 || day === 364;
+    const streak = day >= 172 && day < 208;
+    if (!yearBoundary && !streak && (day % 5 === 1 || day % 5 === 4)) continue;
+
+    const date = new Date(Date.UTC(YEAR, 0, 1) + day * DAY);
+    const localDay = date.toISOString().slice(0, 10);
+    const month = date.getUTCMonth();
+    const mixCutoffs = [49 - month, 76 - month, 95 - month, 100];
+    const sessionsToday = 4 + random(4);
+    for (let i = 0; i < sessionsToday; i += 1) {
+      const mix = random(100);
+      const agentIndex = yearBoundary && i < AGENTS.length
+        ? i
+        : mixCutoffs.findIndex((cutoff) => mix < cutoff);
+      const { provider, models: modelNames } = AGENTS[agentIndex];
+      const model = modelNames[random(6) === 0 ? 1 : 0];
+      const hours = random(100) < 40 ? NIGHT_HOURS : DAY_HOURS;
+      const hour = hours[random(hours.length)];
+      const start = date.valueOf() + hour * HOUR + random(60) * MINUTE;
+      const duration = (sessions.length === 21 ? 408 : 12 + random(24) * 2) * MINUTE;
+      const totals = {
+        uncachedInputTokens: 32_000 + random(6_000),
+        cachedInputTokens: 950_000 + random(90_000),
+        cacheCreationTokens: provider === "claude" ? 18_000 : 0,
+        outputTokens: 26_000 + random(8_000),
+        reasoningTokens: 400,
+      };
+      const models = { [model]: totals };
+      const { costUsd, cacheSavingsUsd, pricingVersion } = priceSessionModels(models);
+      sessions.push({
+        schemaVersion: 1,
+        hostId: "demo",
+        hostTimeZone: "UTC",
+        provider,
+        source: provider,
+        sessionId: `demo-${sessions.length}`,
+        workspaceHash: null,
+        startedAtUtc: new Date(start).toISOString(),
+        endedAtUtc: new Date(start + duration).toISOString(),
+        localDay,
+        activeDurationMs: duration,
+        primaryModel: model,
+        models,
+        totals,
+        tokenDefinitionApplied: provider === "codex" ? "openai-inclusive" : "anthropic-split",
+        costUsd,
+        cacheSavingsUsd,
+        pricingVersion,
+        behavior: { toolCalls: {}, peakLocalHour: hour, messageCount: 4, durationMs: duration },
+      });
+    }
+  }
+
+  return aggregateRecap({
+    year: YEAR,
+    sessions,
+    hostTimeZone: "UTC",
+    generatedAtUtc: `${YEAR}-12-31T23:59:59Z`,
+  });
+}

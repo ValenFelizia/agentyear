@@ -2,6 +2,8 @@
 
 Local-first year-in-review and retention ledger for AI coding agents. Zero accounts, zero cloud uploads, and honest coverage per provider.
 
+![Example agentyear recap card with synthetic data](docs/assets/card.png)
+
 > Status: `v0.1.0` implemented. Runs on Node 22.13+ across Windows, macOS, and Linux with zero native compilation.
 
 ## Usage
@@ -39,7 +41,7 @@ Coverage
   opencode  15.5%  179 sessions   2026-06-20..2026-11-28
 ```
 
-The studio runs locally and exports a persona recap as a 1200×675 horizontal PNG or a 1080×1920 story PNG. Use **Hide USD** to omit the estimated API value. If a second persona qualifies, select its name below the card to switch. Workspace paths are hashed before they reach the ledger, the JSON output, or the studio.
+The studio runs locally and exports a persona recap as a 1200×675 horizontal PNG or a 1080×1920 story PNG. Use **Hide USD** to omit the estimated API value and story cache savings. If a second persona qualifies, select its name below the card to switch. Workspace paths are hashed before they reach the ledger, the JSON output, or the studio.
 
 ## Why another usage tool
 
