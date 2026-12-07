@@ -187,11 +187,18 @@ export function renderTerminalSummary(
       ? `${report.topModel.model} (${formatPercent(report.topModel.share)})`
       : "—";
 
-  const breakdown = [
-    `Input ${formatTokens(report.totals.uncachedInputTokens)}`,
-    `Cache Read ${formatTokens(report.totals.cachedInputTokens)}`,
-    `Cache Write ${formatTokens(report.totals.cacheCreationTokens)}`,
-    `Output ${formatTokens(report.totals.outputTokens)}`,
+  const outputLabel =
+    report.totals.reasoningTokens > 0
+      ? `Output ${formatTokens(report.totals.outputTokens)} (incl. ${formatTokens(report.totals.reasoningTokens)} reasoning)`
+      : `Output ${formatTokens(report.totals.outputTokens)} (incl. reasoning)`;
+
+  const breakdownLine1 = [
+    `Uncached input ${formatTokens(report.totals.uncachedInputTokens)}`,
+    `Cache read ${formatTokens(report.totals.cachedInputTokens)}`,
+  ].join(" · ");
+  const breakdownLine2 = [
+    `Cache write ${formatTokens(report.totals.cacheCreationTokens)}`,
+    outputLabel,
   ].join(" · ");
 
   lines.push(
@@ -201,7 +208,10 @@ export function renderTerminalSummary(
     `${style.dim("Longest streak:")} ${style.bold(streakText)}   ${style.dim("Top model:")} ${style.bold(topModelText)}`,
   );
   lines.push(
-    `${style.dim("Total tokens:")}   ${style.bold(formatTokens(report.totalTokens))} ${style.dim(`(${breakdown})`)}`,
+    `${style.dim("Processed:")}      ${style.bold(formatTokens(report.totalTokens))}   ${style.dim(breakdownLine1)}`,
+  );
+  lines.push(
+    `                ${style.dim(breakdownLine2)}`,
   );
 
   if (report.costUsd !== null) {

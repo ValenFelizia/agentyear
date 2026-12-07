@@ -259,4 +259,298 @@ describe("studio loopback server E2E", () => {
       /Invalid studio URL/,
     );
   });
+
+  it("renders token breakdown below the card preview, respects Hide USD, and never double-counts reasoning", async () => {
+    interface FakeElement {
+      readonly tagName: string;
+      readonly id: string;
+      className: string;
+      hidden: boolean;
+      disabled: boolean;
+      open: boolean;
+      width: number;
+      height: number;
+      title: string;
+      type: string;
+      readonly dataset: Record<string, string>;
+      readonly attributes: Map<string, string>;
+      readonly styleProps: Map<string, string>;
+      readonly children: (FakeElement | string)[];
+      readonly listeners: Map<string, (() => void)[]>;
+      readonly style: { setProperty(name: string, value: string): void };
+      textContent: string;
+      setAttribute(name: string, value: string): void;
+      getAttribute(name: string): string | null;
+      append(...nodes: (FakeElement | string)[]): void;
+      addEventListener(event: string, listener: () => void): void;
+      click(): void;
+      focus(): void;
+      showModal(): void;
+      close(): void;
+      querySelector(selector: string): FakeElement | null;
+      getContext?(kind: string): Record<string, unknown>;
+    }
+
+    const collectText = (node: FakeElement | string): string => {
+      if (typeof node === "string") return node;
+      if (node.hidden) return "";
+      if (node.children.length === 0) return node.textContent;
+      return node.children.map(collectText).join("");
+    };
+
+    const runStudioPage = async (report: RecapReport) => {
+      const templateHtml = existsSync(builtTemplate)
+        ? await readFile(builtTemplate, "utf8")
+        : undefined;
+      const handle = await startStudioServer({ report, templateHtml });
+      handles.push(handle);
+
+      const htmlRes = await fetch(`${handle.url}/`);
+      expect(htmlRes.status).toBe(200);
+      const html = await htmlRes.text();
+
+      const drawnCanvasStrings: string[] = [];
+      const canvasCtx: Record<string, unknown> = {
+        fillStyle: "",
+        strokeStyle: "",
+        font: "",
+        letterSpacing: "0px",
+        textAlign: "left",
+        textBaseline: "alphabetic",
+        lineWidth: 1,
+        lineCap: "butt",
+        fillRect: () => {},
+        beginPath: () => {},
+        roundRect: () => {},
+        arc: () => {},
+        fill: () => {},
+        stroke: () => {},
+        measureText: (str: string) => ({
+          width: str.length * 7,
+          fontBoundingBoxAscent: 12,
+          fontBoundingBoxDescent: 3,
+        }),
+        fillText: (str: string) => {
+          drawnCanvasStrings.push(String(str));
+        },
+      };
+
+      const elementsById = new Map<string, FakeElement>();
+      const createElement = (tagName: string, id = "", hidden = false): FakeElement => {
+        let ownText = "";
+        const styleProps = new Map<string, string>();
+        const attributes = new Map<string, string>();
+        const children: (FakeElement | string)[] = [];
+        const listeners = new Map<string, (() => void)[]>();
+        const el: FakeElement = {
+          tagName: tagName.toLowerCase(),
+          id,
+          className: "",
+          hidden,
+          disabled: false,
+          open: false,
+          width: 0,
+          height: 0,
+          title: "",
+          type: "",
+          dataset: {},
+          attributes,
+          styleProps,
+          children,
+          listeners,
+          style: {
+            setProperty(name: string, value: string) {
+              styleProps.set(name, value);
+            },
+          },
+          get textContent() {
+            return children.length > 0 ? children.map(collectText).join("") : ownText;
+          },
+          set textContent(value: string) {
+            children.length = 0;
+            ownText = String(value);
+          },
+          setAttribute(name: string, value: string) {
+            attributes.set(name, String(value));
+          },
+          getAttribute(name: string) {
+            return attributes.get(name) ?? null;
+          },
+          append(...nodes: (FakeElement | string)[]) {
+            children.push(...nodes);
+          },
+          addEventListener(event: string, listener: () => void) {
+            const list = listeners.get(event) ?? [];
+            list.push(listener);
+            listeners.set(event, list);
+          },
+          click() {
+            for (const fn of listeners.get("click") ?? []) fn();
+          },
+          focus() {},
+          showModal() {
+            el.open = true;
+          },
+          close() {
+            el.open = false;
+          },
+          querySelector(selector: string) {
+            const target = selector.toLowerCase();
+            for (const child of children) {
+              if (typeof child !== "string") {
+                if (child.tagName === target) return child;
+                const nested = child.querySelector(selector);
+                if (nested) return nested;
+              }
+            }
+            return null;
+          },
+          ...(tagName.toLowerCase() === "canvas" ? { getContext: () => canvasCtx } : {}),
+        };
+        if (id) elementsById.set(id, el);
+        return el;
+      };
+
+      for (const match of html.matchAll(/<([a-z0-9-]+)\b([^>]*\bid="([^"]+)"[^>]*)>/gi)) {
+        const tag = match[1]!;
+        const attrs = match[2]!;
+        const id = match[3]!;
+        createElement(tag, id, /\bhidden\b/.test(attrs));
+      }
+
+      const fetchPromises: Promise<unknown>[] = [];
+      const context = {
+        document: {
+          title: "",
+          getElementById: (id: string) => {
+            const found = elementsById.get(id);
+            if (!found) throw new Error(`Missing element #${id} in studio template`);
+            return found;
+          },
+          createElement: (tag: string) => createElement(tag),
+          fonts: { add: () => {} },
+        },
+        fetch: (input: string, init?: RequestInit) => {
+          const p = fetch(`${handle.url}${input}`, init);
+          fetchPromises.push(p);
+          return p;
+        },
+        URL,
+        atob: globalThis.atob,
+        setTimeout,
+        clearTimeout,
+        navigator: {},
+      };
+
+      const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(
+        ([, code]) => code ?? "",
+      );
+      for (const code of scripts) {
+        new Script(code).runInNewContext(context);
+      }
+
+      await Promise.all(fetchPromises);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      return { elementsById, drawnCanvasStrings };
+    };
+
+    const base = createSampleReport();
+    const report: RecapReport = {
+      ...base,
+      totals: {
+        uncachedInputTokens: 1_200,
+        cachedInputTokens: 8_000,
+        cacheCreationTokens: 500,
+        outputTokens: 2_400,
+        reasoningTokens: 600,
+      },
+      // 1,200 + 8,000 + 500 + 2,400 = 12,100 (reasoningTokens is a subset of outputTokens).
+      totalTokens: 12_100,
+      cacheSavingsUsd: 0.18,
+    };
+
+    const { elementsById, drawnCanvasStrings } = await runStudioPage(report);
+
+    const breakdown = elementsById.get("token-breakdown")!;
+    const bar = elementsById.get("breakdown-bar")!;
+    const stats = elementsById.get("breakdown-stats")!;
+    const savings = elementsById.get("breakdown-savings")!;
+    const hideUsdBtn = elementsById.get("btn-hide-usd")!;
+
+    expect(breakdown.hidden).toBe(false);
+
+    const statsText = collectText(stats);
+    expect(statsText).toContain("Processed12.1K");
+    expect(statsText).not.toContain("12.7K");
+    expect(statsText).toContain("Uncached input1.2K");
+    expect(statsText).toContain("Cache read8.0K");
+    expect(statsText).toContain("Cache write500");
+    expect(statsText).toContain("Output2.4K (incl. 600 reasoning)");
+
+    // Segmented bar has 4 mutually exclusive segments (never a separate reasoning segment) summing to 1.
+    const segs = bar.children.filter((c): c is FakeElement => typeof c !== "string");
+    expect(segs.map((s) => s.getAttribute("data-bucket"))).toEqual([
+      "uncached-input",
+      "cache-read",
+      "cache-write",
+      "output",
+    ]);
+    const shareSum = segs.reduce(
+      (acc, s) => acc + Number(s.getAttribute("data-share")),
+      0,
+    );
+    expect(shareSum).toBeCloseTo(1, 5);
+
+    // Cache savings shown in USD when Hide USD is off.
+    expect(savings.hidden).toBe(false);
+    expect(collectText(savings)).toBe("Cache savings $0.18");
+
+    // Toggling Hide USD hides cache savings and removes every USD amount from the breakdown.
+    hideUsdBtn.click();
+    expect(savings.hidden).toBe(true);
+    expect(collectText(breakdown)).not.toContain("$");
+
+    // Toggling Hide USD back off restores cache savings.
+    hideUsdBtn.click();
+    expect(savings.hidden).toBe(false);
+    expect(collectText(savings)).toBe("Cache savings $0.18");
+
+    // The breakdown stays in studio chrome and is never drawn onto the card canvas / PNG.
+    const canvasText = drawnCanvasStrings.join("\n");
+    expect(canvasText).not.toContain("Token breakdown");
+    expect(canvasText).not.toContain("Uncached input");
+    expect(canvasText).not.toContain("Cache read");
+    expect(canvasText).not.toContain("Cache write");
+
+    // When cache savings are unavailable (null), show "—" while Hide USD is off and hide when on;
+    // zero-token buckets show 0 in stats and are omitted from the segmented bar.
+    const unpriced = await runStudioPage({
+      ...report,
+      totals: {
+        ...report.totals,
+        cacheCreationTokens: 0,
+        reasoningTokens: 0,
+      },
+      totalTokens: 11_600,
+      cacheSavingsUsd: null,
+    });
+    const unpricedSavings = unpriced.elementsById.get("breakdown-savings")!;
+    const unpricedStatsText = collectText(unpriced.elementsById.get("breakdown-stats")!);
+    const unpricedSegs = unpriced.elementsById
+      .get("breakdown-bar")!
+      .children.filter((c): c is FakeElement => typeof c !== "string");
+    expect(unpricedStatsText).toContain("Processed11.6K");
+    expect(unpricedStatsText).toContain("Cache write0");
+    expect(unpricedStatsText).toContain("Output2.4K (incl. reasoning)");
+    expect(unpricedSegs.map((s) => s.getAttribute("data-bucket"))).toEqual([
+      "uncached-input",
+      "cache-read",
+      "output",
+    ]);
+    expect(unpricedSavings.hidden).toBe(false);
+    expect(collectText(unpricedSavings)).toBe("Cache savings —");
+    unpriced.elementsById.get("btn-hide-usd")!.click();
+    expect(unpricedSavings.hidden).toBe(true);
+  });
 });

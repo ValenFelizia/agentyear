@@ -114,6 +114,9 @@ describe("agentyear CLI E2E", () => {
     expect(output).toContain("Daily Builder");
     expect(output).toContain("3 active days and 4 sessions in 2026.");
     expect(output).toContain("Output tokens");
+    expect(output).toContain("Processed:      113.3K   Uncached input 29.1K · Cache read 79.9K");
+    expect(output).toContain("Cache write 1.1K · Output 3.3K (incl. 890 reasoning)");
+    expect(output).not.toContain("114.2K");
     expect(output).toContain("Est. API value");
     expect(output).toMatch(/Top tools:\s+shell \(5\), edit \(3\), read \(3\)/);
     expect(output).toContain("Top model: gemini-4-neon-high (39.0%)");
