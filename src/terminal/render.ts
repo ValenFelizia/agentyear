@@ -1,8 +1,103 @@
+import type {
+  AdapterCandidatePath,
+  CheckedAdapterLocation,
+} from "../adapters/locations.js";
 import { formatActiveDuration } from "../domain/duration.js";
 import type { ProviderId, RecapReport } from "../domain/types.js";
 
+const QUOTED_PATH_PATTERN = /(["'`])[^"'`\r\n]*[\\/][^"'`\r\n]*\1/g;
+const ABSOLUTE_PATH_SOURCE = String.raw`(?:[A-Za-z]:[\\/]|\\\\|(?<![\w.:~-])\/)`;
+const ABSOLUTE_PATH_CHECK = new RegExp(ABSOLUTE_PATH_SOURCE);
+const BARE_PATH_PATTERN = new RegExp(
+  String.raw`(?:${ABSOLUTE_PATH_SOURCE}|~[\\/])[^\s"'` + "`" + String.raw`]*`,
+  "g",
+);
+
+function normalizeSlashes(value: string): string {
+  const unified = value.replaceAll("\\", "/");
+  const isUnc = unified.startsWith("//");
+  const collapsed = unified.replace(/\/+/g, "/");
+  const prefixed = isUnc ? `/${collapsed}` : collapsed;
+  if (prefixed.length > 1 && !/^[A-Za-z]:\/$/.test(prefixed)) {
+    return prefixed.replace(/\/+$/, "");
+  }
+  return prefixed;
+}
+
+function relativeIfInside(targetPath: string, baseDir: string): string | null {
+  const normBase = normalizeSlashes(baseDir);
+  if (normBase.length <= 1) {
+    return null;
+  }
+  const normTarget = normalizeSlashes(targetPath);
+  const caseInsensitive =
+    process.platform === "win32" || /^[A-Za-z]:\//.test(normBase);
+  const cmpBase = caseInsensitive ? normBase.toLowerCase() : normBase;
+  const cmpTarget = caseInsensitive ? normTarget.toLowerCase() : normTarget;
+
+  if (cmpTarget === cmpBase) {
+    return "";
+  }
+  if (cmpTarget.startsWith(`${cmpBase}/`)) {
+    return normTarget.slice(normBase.length + 1);
+  }
+  return null;
+}
+
+export function sanitizeWarning(warning: string, homeDir: string): string {
+  let text = warning;
+  if (homeDir.length > 1) {
+    for (const variant of new Set([homeDir, homeDir.replaceAll("\\", "/")])) {
+      text = text.split(variant).join("~");
+    }
+  }
+  return text
+    .replace(QUOTED_PATH_PATTERN, "$1<path>$1")
+    .replace(BARE_PATH_PATTERN, "<path>");
+}
+
+export function formatCheckedPath(
+  candidate: AdapterCandidatePath,
+  homeDir: string,
+  env: NodeJS.ProcessEnv,
+): string {
+  const homeRelative = relativeIfInside(candidate.path, homeDir);
+  if (homeRelative !== null) {
+    const display = homeRelative.length === 0 ? "~" : `~/${homeRelative}`;
+    if (!ABSOLUTE_PATH_CHECK.test(display)) {
+      return display;
+    }
+  }
+
+  if (candidate.envVar !== undefined) {
+    const rawEnvDir = env[candidate.envVar]?.trim();
+    if (rawEnvDir && rawEnvDir.length > 0) {
+      const envRelative = relativeIfInside(candidate.path, rawEnvDir);
+      if (envRelative !== null) {
+        const display =
+          envRelative.length === 0
+            ? `$${candidate.envVar}`
+            : `$${candidate.envVar}/${envRelative}`;
+        if (!ABSOLUTE_PATH_CHECK.test(display)) {
+          return display;
+        }
+      }
+    }
+  }
+
+  return "<path>";
+}
+
 export interface RenderTerminalOptions {
   readonly color?: boolean | undefined;
+}
+
+export interface RenderEmptyGuidanceOptions extends RenderTerminalOptions {
+  readonly year: number;
+  readonly locations: readonly CheckedAdapterLocation[];
+  readonly homeDir: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly availableYears?: readonly number[] | undefined;
 }
 
 interface Styler {
@@ -213,6 +308,61 @@ export function renderTerminalSummary(
       ),
     );
   }
+
+  return lines.join("\n");
+}
+
+export function renderEmptyGuidance(
+  options: RenderEmptyGuidanceOptions,
+): string {
+  const style = createStyler(options.color !== false);
+  const lines: string[] = [];
+
+  lines.push(
+    `${style.bold(style.cyan(`agentyear ${options.year}`))}  ${style.dim("No sessions found")}`,
+  );
+  lines.push("");
+
+  const otherYears = (options.availableYears ?? []).filter(
+    (year) => year !== options.year,
+  );
+  if (otherYears.length > 0) {
+    const suggestedYear = otherYears[otherYears.length - 1]!;
+    lines.push(
+      `No sessions found for ${options.year}. Found history for ${otherYears.join(", ")}.`,
+    );
+    lines.push(
+      `Run ${style.bold(`agentyear --year ${suggestedYear}`)} to view it.`,
+    );
+    lines.push("");
+    lines.push(style.dim("Checked these locations:"));
+  } else {
+    lines.push(`No sessions found for ${options.year}. Checked these locations:`);
+  }
+
+  lines.push("");
+  for (const location of options.locations) {
+    lines.push(
+      `  ${style.bold(location.label)}  ${style.dim(`(${location.envVar})`)}`,
+    );
+    const displayPaths = Array.from(
+      new Set(
+        location.candidates.map((candidate) =>
+          formatCheckedPath(candidate, options.homeDir, options.env),
+        ),
+      ),
+    );
+    for (const displayPath of displayPaths) {
+      lines.push(`    ${displayPath}`);
+    }
+  }
+
+  lines.push("");
+  lines.push(
+    style.dim(
+      "Store history elsewhere? Set the matching env var above and run agentyear again.",
+    ),
+  );
 
   return lines.join("\n");
 }

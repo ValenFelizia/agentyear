@@ -6,6 +6,15 @@ export type {
   ProviderScanOptions,
   ProviderScanResult,
 } from "./adapters/interface.js";
+export {
+  ADAPTER_LOCATION_SPECS,
+  detectAdapterRoots,
+  listCheckedAdapterLocations,
+  type AdapterCandidatePath,
+  type AdapterCandidateSet,
+  type AdapterLocationSpec,
+  type CheckedAdapterLocation,
+} from "./adapters/locations.js";
 export { opencodeAdapter } from "./adapters/opencode.js";
 export {
   DEFAULT_ADAPTERS,
@@ -117,6 +126,10 @@ export {
   type StudioServerOptions,
 } from "./studio/server.js";
 export {
+  formatCheckedPath,
+  renderEmptyGuidance,
   renderTerminalSummary,
+  sanitizeWarning,
+  type RenderEmptyGuidanceOptions,
   type RenderTerminalOptions,
 } from "./terminal/render.js";

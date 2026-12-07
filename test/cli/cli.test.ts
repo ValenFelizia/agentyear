@@ -499,4 +499,178 @@ describe("agentyear CLI E2E", () => {
       "claude: skipped malformed JSON line 3 in a.jsonl",
     );
   });
+
+  it("prints guidance with ~-relative locations and env overrides on an empty home without starting the studio", async () => {
+    const emptyHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-empty-home-"));
+    const externalDir = await mkdtemp(path.join(os.tmpdir(), "agentyear-external-dir-"));
+    tempDirs.push(emptyHome, externalDir);
+
+    const runEmpty = async (env: NodeJS.ProcessEnv) => {
+      const openedUrls: string[] = [];
+      let stdout = "";
+      let stderr = "";
+      const exitCode = await runCli(["--year", "2026"], {
+        env,
+        homeDir: emptyHome,
+        stdout: (text) => {
+          stdout += text;
+        },
+        stderr: (text) => {
+          stderr += text;
+        },
+        isTTY: false,
+        now: new Date("2026-12-06T12:00:00Z"),
+        hostTimeZone: "UTC",
+        openUrl: (url) => {
+          openedUrls.push(url);
+        },
+      });
+      return { exitCode, stdout, stderr, openedUrls };
+    };
+
+    const defaultRun = await runEmpty({});
+    expect(defaultRun.exitCode).toBe(0);
+    expect(defaultRun.stderr).toBe("");
+    expect(defaultRun.openedUrls).toEqual([]);
+    expect(defaultRun.stdout).not.toContain("Studio running at");
+    expect(defaultRun.stdout).not.toContain("Quiet Year");
+    expect(defaultRun.stdout).not.toContain("Output tokens");
+
+    for (const agent of [
+      "Claude Code",
+      "Codex",
+      "OpenCode",
+      "Antigravity",
+      "T3 Code scan cache",
+    ]) {
+      expect(defaultRun.stdout).toContain(agent);
+    }
+    for (const envVar of [
+      "CLAUDE_CONFIG_DIR",
+      "CODEX_HOME",
+      "OPENCODE_DATA_DIR",
+      "ANTIGRAVITY_DATA_DIR",
+      "T3_HOME",
+    ]) {
+      expect(defaultRun.stdout).toContain(envVar);
+    }
+    for (const tildePath of [
+      "~/.claude/projects",
+      "~/.codex/sessions",
+      "~/.codex/archived_sessions",
+      "~/.local/share/opencode",
+      "~/.gemini/antigravity/brain",
+      "~/.t3/userdata",
+    ]) {
+      expect(defaultRun.stdout).toContain(tildePath);
+    }
+
+    const assertNoRawAbsolutePaths = (text: string): void => {
+      expect(text).not.toContain(emptyHome);
+      expect(text).not.toContain(emptyHome.replaceAll("\\", "/"));
+      expect(text).not.toContain(externalDir);
+      expect(text).not.toContain(externalDir.replaceAll("\\", "/"));
+      expect(text).not.toMatch(/[A-Za-z]:[\\/]/);
+      expect(text).not.toMatch(/\\\\/);
+      expect(text).not.toMatch(/(?:^|[\s(])\/[^\s)]/);
+    };
+    assertNoRawAbsolutePaths(defaultRun.stdout);
+
+    const overrideRun = await runEmpty({
+      CLAUDE_CONFIG_DIR: path.join(externalDir, "claude"),
+      CODEX_HOME: path.join(externalDir, "codex"),
+      OPENCODE_DATA_DIR: path.join(externalDir, "opencode"),
+      ANTIGRAVITY_DATA_DIR: path.join(externalDir, "antigravity"),
+      T3_HOME: path.join(externalDir, "t3"),
+    });
+    expect(overrideRun.exitCode).toBe(0);
+    expect(overrideRun.openedUrls).toEqual([]);
+    assertNoRawAbsolutePaths(overrideRun.stdout);
+  });
+
+  it("hints at available years when history exists only in other years", async () => {
+    const openedUrls: string[] = [];
+    const ctx = await createFixtureIo({
+      openUrl: (url) => {
+        openedUrls.push(url);
+      },
+    });
+
+    const exitCode = await runCli(["--year", "2024"], ctx.io);
+    expect(exitCode).toBe(0);
+    expect(openedUrls).toEqual([]);
+
+    const output = ctx.getStdout();
+    expect(output).not.toContain("Quiet Year");
+    expect(output).not.toContain("Studio running at");
+    expect(output).toContain("2025");
+    expect(output).toContain("2026");
+    expect(output).toContain("--year 2026");
+    expect(output).not.toContain(ctx.fixturesRoot);
+    expect(output).not.toContain(ctx.io.homeDir);
+    expect(output).not.toMatch(/[A-Za-z]:[\\/]/);
+
+    const ledgerHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-ledger-year-"));
+    tempDirs.push(ledgerHome);
+    const agentyearHome = path.join(ledgerHome, "agentyear");
+    const snapExit = await runCli(["snapshot", "--quiet", "--year", "2026"], {
+      ...ctx.io,
+      homeDir: ledgerHome,
+      env: { ...ctx.io.env, AGENTYEAR_HOME: agentyearHome },
+    });
+    expect(snapExit).toBe(0);
+
+    let ledgerOut = "";
+    const ledgerOpened: string[] = [];
+    const ledgerExit = await runCli(["--year", "2024"], {
+      env: { AGENTYEAR_HOME: agentyearHome },
+      homeDir: ledgerHome,
+      stdout: (t) => {
+        ledgerOut += t;
+      },
+      stderr: () => {},
+      isTTY: false,
+      now: new Date("2026-12-06T12:00:00Z"),
+      hostTimeZone: "UTC",
+      openUrl: (url) => {
+        ledgerOpened.push(url);
+      },
+    });
+    expect(ledgerExit).toBe(0);
+    expect(ledgerOpened).toEqual([]);
+    expect(ledgerOut).toContain("2026");
+    expect(ledgerOut).toContain("--year 2026");
+    expect(ledgerOut).not.toContain(ledgerHome);
+  });
+
+  it("still returns a valid RecapReport JSON for --json on an empty home", async () => {
+    const emptyHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-empty-json-"));
+    tempDirs.push(emptyHome);
+
+    let stdout = "";
+    let stderr = "";
+    const exitCode = await runCli(["--json", "--year", "2026"], {
+      env: {},
+      homeDir: emptyHome,
+      stdout: (text) => {
+        stdout += text;
+      },
+      stderr: (text) => {
+        stderr += text;
+      },
+      isTTY: false,
+      now: new Date("2026-12-06T12:00:00Z"),
+      hostTimeZone: "UTC",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(stderr).toBe("");
+    const report = JSON.parse(stdout) as RecapReport;
+    expect(report.year).toBe(2026);
+    expect(report.sessionCount).toBe(0);
+    expect(report.totalTokens).toBe(0);
+    expect(report.providers).toEqual([]);
+    expect(report.coverage).toEqual([]);
+    expect(stdout).not.toContain(emptyHome);
+  });
 });
