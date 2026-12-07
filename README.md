@@ -1,73 +1,94 @@
-# agentyear
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
+    <img alt="agentyear" src="docs/assets/wordmark-light.svg" width="300">
+  </picture>
+</p>
 
-Local-first year-in-review and retention ledger for AI coding agents. Zero accounts, zero cloud uploads, and honest coverage per provider.
+<p align="center">
+  <a href="https://www.npmjs.com/package/agentyear"><img alt="npm" src="https://img.shields.io/npm/v/agentyear?color=e3b25a&label=npm"></a>
+  <a href="https://github.com/ValenFelizia/agentyear/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ValenFelizia/agentyear/ci.yml?branch=main&label=CI"></a>
+  <a href="./LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-3b3b3b"></a>
+  <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.13-3b3b3b">
+  <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity-3b3b3b">
+</p>
 
-![Example agentyear recap card with synthetic data](docs/assets/card.png)
+<h3 align="center">Your year with AI coding agents, wrapped.</h3>
 
-> Status: `v0.1.0` implemented. Runs on Node 22.13+ across Windows, macOS, and Linux with zero native compilation.
+<p align="center">
+  Like Spotify Wrapped for Claude Code, Codex, OpenCode and Antigravity.<br>
+  One command. Nothing leaves your machine.
+</p>
 
-## Usage
+<p align="center">
+  <img alt="An agentyear recap card for the Multi-Agent Conductor persona, generated from sample data" src="docs/assets/card.png" width="800">
+</p>
+
+## Get your recap
 
 ```bash
-npx agentyear                       # scan, print summary, open the local studio
-npx agentyear --year 2026           # recap a specific year (default: current year, previous year in January)
-npx agentyear --json                # print the RecapReport JSON and exit
-npx agentyear --no-open             # print the summary without starting the studio
-
-npx agentyear keep --dry-run        # show planned retention changes, touch nothing
-npx agentyear keep                  # raise retention settings (after confirmation) and snapshot the ledger
-npx agentyear keep --hook           # also install a reversible Claude Code SessionEnd hook
-npx agentyear keep --uninstall      # revert settings and remove the hook, keep the ledger
-
-npx agentyear snapshot --quiet      # incremental ledger snapshot (the hook runs `npx --yes agentyear snapshot --quiet`)
+npx agentyear
 ```
 
-Example terminal summary (synthetic data):
+agentyear reads the session history your agents already keep on disk, prints a summary in the terminal, and opens a local page where you can export your recap card as a PNG, in landscape or story format. Hide the dollar amounts with one click before you share it.
 
-```text
-agentyear 2026  2026-01-05..2026-12-04  Multi-Agent Conductor
-Three agents, and none wrote more than 55% of your output.
+You also get a persona for your year, picked from how you actually worked: Multi-Agent Conductor, Night Owl, Early Bird, Relentless Shipper, Weekend Warrior, Marathoner, Sprinter, Loyalist or Daily Builder. Each one comes with the number that earned it.
 
-Output tokens:  9.42M   Sessions: 1,412   Active days: 214
-Longest streak: 23 days (current: 6 days)   Top model: claude-sonnet-4-5 (41.2%)
-Total tokens:   691.33M (Input 48.21M · Cache Read 612.40M · Cache Write 21.30M · Output 9.42M)
-Est. API value: $1,284.37   Cache savings: $2,961.12   (4 unpriced)
-Peak hour: 22:00   Longest session: 4h 12m (claude/claude-opus-4-5)
-Top tools:      Bash (18,233), Read (14,902), Edit (9,877), Grep (4,410), apply_patch (3,105)
+## Keep next year's history
 
-Coverage
-  claude    54.8%  802 sessions   2026-01-05..2026-12-04
-  codex     29.7%  431 sessions   2026-02-11..2026-12-03
-  opencode  15.5%  179 sessions   2026-06-20..2026-11-28
+Claude Code deletes transcripts after 30 days by default, so a December recap only sees your last month. Run this once:
+
+```bash
+npx agentyear keep
 ```
 
-The studio runs locally and exports a persona recap as a 1200×675 horizontal PNG or a 1080×1920 story PNG. Use **Hide USD** to omit the estimated API value and story cache savings. If a second persona qualifies, select its name below the card to switch. Workspace paths are hashed before they reach the ledger, the JSON output, or the studio.
+It shows you a diff, then raises the retention settings (`cleanupPeriodDays` in Claude Code, `usageHistoryRetentionDays` in T3 Code) and snapshots your sessions into a local ledger in `~/.agentyear`. Add `--hook` to snapshot automatically when a Claude Code session ends. `npx agentyear keep --uninstall` reverts the settings and keeps the ledger.
 
-## Why another usage tool
+## Private by design
 
-Existing CLIs such as `tokscale` and `ccusage` already cover broad multi-agent token tables and leaderboards. `agentyear` focuses on three gaps:
+- No account, no telemetry, no upload. The studio runs on `127.0.0.1` and stops on Ctrl+C or after 10 idle minutes.
+- Workspace paths are hashed before they reach the ledger, the JSON output or the card.
+- Numbers are honest about coverage. The card leads with output tokens instead of cache-inflated totals, and lists the real date range found for each agent.
 
-1. **Honest coverage and metrics.** Total tokens inflated by 85%+ cache reads mislead across providers. `agentyear` leads with output tokens, sessions, active days, streaks, top models, and API-equivalent cost, and prints the real covered date span per provider.
-2. **Behavioral stats from transcripts.** Peak coding hour, longest session, and top tool calls.
-3. **Retention for next year.** Claude Code deletes transcripts after 30 days by default. `agentyear keep` raises native retention (`cleanupPeriodDays` in Claude Code, `usageHistoryRetentionDays` in T3 Code) after showing an explicit diff, and archives sessions into an idempotent local ledger, without a background daemon.
+## Supported agents
 
-## Providers
-
-| Provider | Default location | Override |
+| Agent | Default location | Override |
 | --- | --- | --- |
 | Claude Code | `~/.claude/projects` | `CLAUDE_CONFIG_DIR` |
 | Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` | `CODEX_HOME` |
-| OpenCode | `~/.local/share/opencode`, `$XDG_DATA_HOME/opencode`, `%LOCALAPPDATA%\opencode`, `%APPDATA%\opencode`, `~/Library/Application Support/opencode` | `OPENCODE_DATA_DIR` |
-| Antigravity | `~/.gemini/antigravity/brain`, `~/.t3/userdata/providers/antigravity`, `%APPDATA%\antigravity` | `ANTIGRAVITY_DATA_DIR` |
-| T3 Code scan cache | `~/.t3/userdata/usage-scan-cache-v*.json` (fallback for pruned sessions) | `T3_HOME` |
+| OpenCode | `~/.local/share/opencode` and platform equivalents | `OPENCODE_DATA_DIR` |
+| Antigravity | `~/.gemini/antigravity/brain` and platform equivalents | `ANTIGRAVITY_DATA_DIR` |
+| T3 Code scan cache | `~/.t3/userdata/usage-scan-cache-v*.json`, used to fill in pruned sessions | `T3_HOME` |
 
-The ledger lives in `~/.agentyear` (override with `AGENTYEAR_HOME`).
+The ledger lives in `~/.agentyear` (`AGENTYEAR_HOME` to move it).
 
-## Documentation
+## Commands
 
-- [ARCHITECTURE.md](./ARCHITECTURE.md): domain model, `ProviderAdapter` contract, token normalization, session ledger, and pricing versioning.
-- [CONTRIBUTING.md](./CONTRIBUTING.md): branch, commit, and verification workflow.
+```bash
+npx agentyear                   # summary + studio for the current year (previous year in January)
+npx agentyear --year 2026       # a specific year
+npx agentyear --json            # the full report as JSON
+npx agentyear --no-open         # terminal summary only
+
+npx agentyear keep --dry-run    # show planned retention changes, touch nothing
+npx agentyear keep              # raise retention and snapshot the ledger
+npx agentyear keep --hook       # also install a reversible Claude Code SessionEnd hook
+npx agentyear keep --uninstall  # revert settings and remove the hook, keep the ledger
+
+npx agentyear snapshot --quiet  # incremental ledger snapshot (what the hook runs)
+```
+
+Requires Node 22.13 or newer. No native compilation on Windows, macOS or Linux.
+
+## How it compares
+
+[ccusage](https://github.com/ccusage/ccusage) and [tokscale](https://github.com/junhoyeo/tokscale) are great for day-to-day token and cost tables. Several "Claude Code Wrapped" tools make a recap of one agent. agentyear covers every agent you use in one recap, measures sessions by active time, says which date ranges it could actually see, and keeps your history around for next year.
+
+## More
+
+- [ARCHITECTURE.md](./ARCHITECTURE.md): domain model, adapter contract, token normalization, ledger and pricing versioning.
+- [CONTRIBUTING.md](./CONTRIBUTING.md): branch, commit and verification workflow.
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE). Bundled fonts (Geist, Geist Mono, Instrument Serif) are under the SIL Open Font License.
