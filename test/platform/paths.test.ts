@@ -331,6 +331,7 @@ describe("npm package contents", () => {
       expect(packedFiles()).toEqual(
         expect.arrayContaining([
           ...entryPoints,
+          "dist/adapters/codexWorker.js",
           "dist/pricing/rates.snapshot.json",
           "dist/studio/template.html",
         ]),

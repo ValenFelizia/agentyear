@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { zstdCompressSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { codexAdapter } from "../../src/adapters/codex.js";
 import { hashWorkspacePath } from "../../src/domain/normalize.js";
@@ -12,6 +13,7 @@ const FIXTURE_ROOT = fileURLToPath(
 );
 const HOST_ID = "test-host-codex";
 const TIME_ZONE = "America/Argentina/Buenos_Aires";
+const BUILT_CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
 
 const tempDirs: string[] = [];
 
@@ -155,7 +157,7 @@ describe("codexAdapter", () => {
       );
     });
 
-    it("reads .jsonl and .jsonl.zst fixtures identically", async () => {
+    it.each([1, 2])("reads a rollout with %i zstd frame(s) like plain JSONL", async (frameCount) => {
       const sourceFixture = path.join(
         FIXTURE_ROOT,
         "sessions",
@@ -163,8 +165,13 @@ describe("codexAdapter", () => {
         "06",
         "rollout-2026-06-18-codex-001.jsonl",
       );
-      const rawBytes = await readFile(sourceFixture);
-      const compressedBytes = zstdCompressSync(rawBytes);
+      const rawFrame = await readFile(sourceFixture);
+      const compressedFrame = await readFile(new URL(
+        "../fixtures/codex-rollout.jsonl.zst",
+        import.meta.url,
+      ));
+      const rawBytes = Buffer.concat(Array.from({ length: frameCount }, () => rawFrame));
+      const compressedBytes = Buffer.concat(Array.from({ length: frameCount }, () => compressedFrame));
 
       const plainDir = await makeTempDir();
       const zstDir = await makeTempDir();
@@ -199,6 +206,59 @@ describe("codexAdapter", () => {
       expect(zstResult.coverage).toEqual(plainResult.coverage);
     });
 
+    it("skips an old rollout and keeps behavior and activity across the cutoff", async () => {
+      const root = await makeTempDir();
+      const sinceMs = Date.now() + 86_400_000;
+      const since = new Date(sinceMs).toISOString();
+      const old = new Date(sinceMs - 300_000).toISOString();
+      const end = new Date(sinceMs + 300_000).toISOString();
+      const longText = 'escaped quote: " and slash: \\ and newline: \n dólar 🚀'.repeat(180);
+      const oldPath = path.join(root, "rollout-2026-06-16-old.jsonl.zst");
+      const crossingPath = path.join(root, "rollout-2026-06-17-crossing.jsonl");
+      const atUntilPath = path.join(root, "rollout-2026-06-18-until.jsonl");
+      const entry = (timestamp: string, type: string, payload: unknown) =>
+        JSON.stringify({ timestamp, ordinal: 0, type, payload });
+      const call = { type: "custom_tool_call", name: "edición", call_id: "call-1", input: longText };
+      const usage = { type: "token_count", info: { last_token_usage: { output_tokens: 1 } } };
+      await writeFile(oldPath, "unreadable compressed frame");
+      await utimes(oldPath, new Date(old), new Date(old));
+      await writeFile(atUntilPath, entry(end, "event_msg", usage));
+      await utimes(atUntilPath, new Date(end), new Date(end));
+      await writeFile(crossingPath, [
+        entry(old, "response_item", call),
+        entry(since, "event_msg", usage),
+        entry(since, "response_item", call),
+        entry(since, "response_item", { type: "message", role: "user", content: [{ text: longText }] }),
+        JSON.stringify({ payload: { content: longText, role: "assistant", type: "message" }, timestamp: since, type: "response_item" }),
+        entry(since, "response_item", { type: "message", role: "tool", content: longText }),
+        entry(end, "response_item", { type: "custom_tool_call_output", call_id: "call-1", output: [{ text: longText }] }),
+        entry(new Date(sinceMs + 540_000).toISOString(), "event_msg", { type: "item_completed", item: longText }).slice(0, -1),
+      ].join("\r\n"));
+      await utimes(crossingPath, new Date(end), new Date(end));
+
+      const result = await codexAdapter.scan({
+        roots: [root],
+        sinceUtcMs: sinceMs,
+        untilUtcMs: Date.parse(end),
+        hostId: HOST_ID,
+        hostTimeZone: "UTC",
+      });
+      expect(result.warnings).toEqual([
+        "codex: skipped malformed JSON line 8 in rollout-2026-06-17-crossing.jsonl",
+      ]);
+      expect(result.sessions).toHaveLength(1);
+      expect(result.sessions[0]).toMatchObject({
+        startedAtUtc: old,
+        endedAtUtc: end,
+        activeDurationMs: 600_000,
+        behavior: {
+          toolCalls: { edición: 1 },
+          messageCount: 2,
+          peakLocalHour: new Date(sinceMs).getUTCHours(),
+        },
+      });
+    });
+
     it("filters sessions by time window across archived_sessions", async () => {
       const roots = await codexAdapter.detectRoots(
         { CODEX_HOME: FIXTURE_ROOT },
@@ -224,6 +284,62 @@ describe("codexAdapter", () => {
         outputTokens: 200,
         reasoningTokens: 50,
       });
+    });
+
+    it("reads an imported rollout whose preserved mtime predates the cutoff", async () => {
+      const root = await makeTempDir();
+      const sinceUtcMs = Date.now() - 86_400_000;
+      const transcript = path.join(root, "rollout-imported.jsonl");
+      await writeFile(transcript, JSON.stringify({
+        timestamp: new Date(sinceUtcMs + 1000).toISOString(),
+        type: "event_msg",
+        payload: { type: "token_count", info: { last_token_usage: { output_tokens: 1 } } },
+      }));
+      const oldMtime = new Date(sinceUtcMs - 1000);
+      await utimes(transcript, oldMtime, oldMtime);
+      const result = await codexAdapter.scan({
+        roots: [root],
+        sinceUtcMs,
+        untilUtcMs: Date.now(),
+        hostId: HOST_ID,
+        hostTimeZone: "UTC",
+      });
+      expect(result.sessions.map((session) => session.sessionId)).toEqual(["rollout-imported"]);
+    });
+
+    it.skipIf(!existsSync(BUILT_CLI))("keeps duplicate precedence across large CLI rollouts", async () => {
+      const home = await makeTempDir();
+      const timestamp = "2026-06-18T00:00:00.000Z";
+      const output = "x".repeat(9 * 1024 * 1024);
+      const entry = (type: string, payload: unknown) => JSON.stringify({ timestamp, type, payload });
+      for (const [index, name] of ["first_tool", "second_tool"].entries()) {
+        const transcript = [
+          entry("session_meta", { id: "same-session", model: "gpt-5-mini" }),
+          entry("response_item", { type: "function_call", name }),
+          entry("response_item", { type: "function_call_output", output }),
+          entry("event_msg", { type: "token_count", info: { last_token_usage: { output_tokens: 10 } } }),
+          ...(index === 1 ? ["{malformed"] : []),
+        ].join("\n");
+        await writeFile(path.join(home, `rollout-${index}.jsonl`), transcript);
+      }
+      const report = JSON.parse(execFileSync(process.execPath, [BUILT_CLI, "--json", "--year", "2026"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: home,
+          USERPROFILE: home,
+          AGENTYEAR_HOME: home,
+          CODEX_HOME: home,
+          CLAUDE_CONFIG_DIR: path.join(home, "missing-claude"),
+          OPENCODE_DATA_DIR: path.join(home, "missing-opencode"),
+          ANTIGRAVITY_DATA_DIR: path.join(home, "missing-antigravity"),
+          T3_HOME: path.join(home, "missing-t3"),
+        },
+      }));
+      expect(report.sessionCount).toBe(1);
+      expect(report.totals.outputTokens).toBe(10);
+      expect(report.topTools).toEqual([{ name: "first_tool", calls: 1 }]);
+      expect(report.coverage).toMatchObject([{ provider: "codex", partial: true }]);
     });
 
     it("handles corrupt .jsonl.zst and malformed .jsonl files gracefully via warnings", async () => {
