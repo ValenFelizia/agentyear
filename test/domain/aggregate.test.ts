@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   aggregateRecap,
   computeStreaks,
-  deriveArchetype,
 } from "../../src/domain/aggregate.js";
 import { EMPTY_TOKENS } from "../../src/domain/tokens.js";
 import type {
@@ -11,7 +10,6 @@ import type {
   NormalizedTokens,
   ProviderCoverage,
   ProviderId,
-  ProviderSummary,
   SourceId,
 } from "../../src/domain/types.js";
 
@@ -86,30 +84,6 @@ function makeSession(overrides: SessionOverrides = {}): NormalizedSessionRecord 
             peakLocalHour: 14,
           }
         : overrides.behavior,
-  };
-}
-
-function makeProviderSummary(
-  provider: ProviderId,
-  share: number,
-): ProviderSummary {
-  return {
-    provider,
-    tokens: EMPTY_TOKENS,
-    totalTokens: Math.round(share * 10_000),
-    share,
-    sessionCount: 1,
-    costUsd: null,
-    cacheSavingsUsd: null,
-    coverage: {
-      provider,
-      sources: [provider],
-      sessionCount: 1,
-      earliestDay: "2026-01-01",
-      latestDay: "2026-01-01",
-      partial: false,
-      partialReason: null,
-    },
   };
 }
 
@@ -189,200 +163,8 @@ describe("computeStreaks", () => {
   });
 });
 
-describe("deriveArchetype", () => {
-  it("returns empty-year when sessionCount is 0", () => {
-    expect(
-      deriveArchetype({
-        sessionCount: 0,
-        activeDays: 0,
-        longestStreakDays: 0,
-        totals: EMPTY_TOKENS,
-        providers: [],
-        peakLocalHour: null,
-      }),
-    ).toEqual({
-      id: "empty-year",
-      title: "Quiet Year",
-      note: "No sessions recorded",
-    });
-  });
-
-  it("returns cache-architect when cache hit rate >= 0.85 and takes priority over later rules", () => {
-    const archetype = deriveArchetype({
-      sessionCount: 50,
-      activeDays: 30,
-      longestStreakDays: 30,
-      totals: makeTokens({
-        uncachedInputTokens: 100,
-        cachedInputTokens: 850,
-        cacheCreationTokens: 50,
-        outputTokens: 500,
-      }),
-      providers: [
-        makeProviderSummary("claude", 0.4),
-        makeProviderSummary("codex", 0.35),
-        makeProviderSummary("opencode", 0.25),
-      ],
-      peakLocalHour: 23,
-    });
-
-    expect(archetype).toEqual({
-      id: "cache-architect",
-      title: "Cache Architect",
-      note: "85.0% cache hit rate",
-    });
-  });
-
-  it("skips cache-architect when total input is 0", () => {
-    const archetype = deriveArchetype({
-      sessionCount: 2,
-      activeDays: 2,
-      longestStreakDays: 2,
-      totals: makeTokens({ outputTokens: 500 }),
-      providers: [makeProviderSummary("claude", 1)],
-      peakLocalHour: 15,
-    });
-
-    expect(archetype.id).toBe("daily-builder");
-  });
-
-  it("returns multi-agent-conductor when >= 3 providers have share >= 0.15", () => {
-    const archetype = deriveArchetype({
-      sessionCount: 40,
-      activeDays: 25,
-      longestStreakDays: 25,
-      totals: makeTokens({ uncachedInputTokens: 1000, cachedInputTokens: 500 }),
-      providers: [
-        makeProviderSummary("claude", 0.5),
-        makeProviderSummary("codex", 0.35),
-        makeProviderSummary("opencode", 0.15),
-      ],
-      peakLocalHour: 1,
-    });
-
-    expect(archetype).toEqual({
-      id: "multi-agent-conductor",
-      title: "Multi-Agent Conductor",
-      note: "3 core providers",
-    });
-  });
-
-  it("does not trigger multi-agent-conductor when fewer than 3 providers reach 0.15 share", () => {
-    const archetype = deriveArchetype({
-      sessionCount: 10,
-      activeDays: 5,
-      longestStreakDays: 5,
-      totals: makeTokens({ uncachedInputTokens: 1000 }),
-      providers: [
-        makeProviderSummary("claude", 0.7),
-        makeProviderSummary("codex", 0.2),
-        makeProviderSummary("opencode", 0.1),
-      ],
-      peakLocalHour: 14,
-    });
-
-    expect(archetype.id).toBe("daily-builder");
-  });
-
-  it("returns relentless-shipper when longestStreakDays >= 21", () => {
-    const archetype = deriveArchetype({
-      sessionCount: 30,
-      activeDays: 21,
-      longestStreakDays: 21,
-      totals: makeTokens({ uncachedInputTokens: 1000, cachedInputTokens: 200 }),
-      providers: [makeProviderSummary("claude", 1)],
-      peakLocalHour: 23,
-    });
-
-    expect(archetype).toEqual({
-      id: "relentless-shipper",
-      title: "Relentless Shipper",
-      note: "21-day streak",
-    });
-  });
-
-  it("returns night-owl when peakLocalHour is 22..23 or 0..3 with zero-padded hour", () => {
-    expect(
-      deriveArchetype({
-        sessionCount: 5,
-        activeDays: 4,
-        longestStreakDays: 2,
-        totals: makeTokens({ uncachedInputTokens: 500 }),
-        providers: [makeProviderSummary("codex", 1)],
-        peakLocalHour: 22,
-      }),
-    ).toEqual({
-      id: "night-owl",
-      title: "Night Owl",
-      note: "Peak coding at 22:00",
-    });
-
-    expect(
-      deriveArchetype({
-        sessionCount: 5,
-        activeDays: 4,
-        longestStreakDays: 2,
-        totals: makeTokens({ uncachedInputTokens: 500 }),
-        providers: [makeProviderSummary("codex", 1)],
-        peakLocalHour: 3,
-      }),
-    ).toEqual({
-      id: "night-owl",
-      title: "Night Owl",
-      note: "Peak coding at 03:00",
-    });
-
-    expect(
-      deriveArchetype({
-        sessionCount: 5,
-        activeDays: 4,
-        longestStreakDays: 2,
-        totals: makeTokens({ uncachedInputTokens: 500 }),
-        providers: [makeProviderSummary("codex", 1)],
-        peakLocalHour: 0,
-      }),
-    ).toEqual({
-      id: "night-owl",
-      title: "Night Owl",
-      note: "Peak coding at 00:00",
-    });
-  });
-
-  it("falls back to daily-builder for daytime hours or null peakLocalHour", () => {
-    expect(
-      deriveArchetype({
-        sessionCount: 8,
-        activeDays: 6,
-        longestStreakDays: 3,
-        totals: makeTokens({ uncachedInputTokens: 1000 }),
-        providers: [makeProviderSummary("claude", 1)],
-        peakLocalHour: 4,
-      }),
-    ).toEqual({
-      id: "daily-builder",
-      title: "Daily Builder",
-      note: "6 active days",
-    });
-
-    expect(
-      deriveArchetype({
-        sessionCount: 8,
-        activeDays: 6,
-        longestStreakDays: 3,
-        totals: makeTokens({ uncachedInputTokens: 1000 }),
-        providers: [makeProviderSummary("claude", 1)],
-        peakLocalHour: null,
-      }),
-    ).toEqual({
-      id: "daily-builder",
-      title: "Daily Builder",
-      note: "6 active days",
-    });
-  });
-});
-
 describe("aggregateRecap", () => {
-  it("produces an empty year report with all nulls, zeros, and empty-year archetype", () => {
+  it("produces an empty year report with all nulls, zeros, and the fallback persona", () => {
     const report = aggregateRecap({
       year: 2026,
       hostTimeZone: "UTC",
@@ -390,7 +172,13 @@ describe("aggregateRecap", () => {
       generatedAtUtc: "2026-12-06T20:00:00.000Z",
     });
 
-    expect(report).toEqual({
+    const { persona, ...rest } = report;
+    expect(persona).toMatchObject({
+      id: "daily-builder",
+      line: "No sessions recorded in 2026 yet.",
+      evidence: { kind: "day-grid", lastDayIndex: 339 },
+    });
+    expect(rest).toEqual({
       year: 2026,
       generatedAtUtc: "2026-12-06T20:00:00.000Z",
       hostTimeZone: "UTC",
@@ -416,11 +204,7 @@ describe("aggregateRecap", () => {
       models: [],
       providers: [],
       coverage: [],
-      archetype: {
-        id: "empty-year",
-        title: "Quiet Year",
-        note: "No sessions recorded",
-      },
+      alternatePersona: null,
       hasPartialCoverage: false,
     });
   });

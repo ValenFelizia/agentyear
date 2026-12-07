@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif&display=swap" rel="stylesheet">
+<style>
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .frame { width: 100%; aspect-ratio: 1080 / 1920; position: relative; overflow: hidden; border-radius: 10px; }
+  .card { position: absolute; inset: 0 auto auto 0; width: 1080px; height: 1920px; transform-origin: 0 0; box-sizing: border-box; overflow: hidden;
+          font-family: 'Geist', system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+          background: #0b0b0c; color: #ecebe6; padding: 72px 84px 64px; display: flex; flex-direction: column; }
+  .card * { box-sizing: border-box; margin: 0; }
+  .mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+  .num { font-variant-numeric: tabular-nums; }
+  .top { display: flex; justify-content: space-between; font-size: 24px; letter-spacing: .1em; color: #7d7a74; text-transform: uppercase; }
+  .top b { color: #ecebe6; font-weight: 500; }
+  .eyebrow { font-size: 22px; letter-spacing: .14em; text-transform: uppercase; color: var(--acc); margin-top: 64px; }
+  h1 { font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 124px; line-height: .92; letter-spacing: -.01em; margin-top: 18px; }
+  .line { font-size: 32px; line-height: 1.3; color: #9a978f; margin-top: 26px; }
+  .hero { font-size: 212px; line-height: .85; font-weight: 600; letter-spacing: -.055em; margin-top: 52px; }
+  .hero-l { font-size: 28px; color: #9a978f; margin-top: 18px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; margin-top: 48px; border-top: 1px solid #26252a; }
+  .stat { padding: 17px 0; border-bottom: 1px solid #26252a; }
+  .stat .k { font-size: 20px; color: #8a877f; }
+  .stat .v { font-size: 40px; font-weight: 500; margin-top: 6px; letter-spacing: -.02em; }
+  .kk { font-size: 20px; letter-spacing: .12em; text-transform: uppercase; color: #7d7a74; }
+  .block { margin-top: 46px; }
+  .ev { display: flex; align-items: flex-end; gap: 8px; height: 170px; margin-top: 18px; }
+  .ev .col { flex: 1; display: flex; flex-direction: column-reverse; gap: 4px; height: 100%; }
+  .ev .col i { border-radius: 3px; }
+  .ev .h { flex: 1; border-radius: 4px; }
+  .axis { display: flex; justify-content: space-between; font-size: 18px; color: #5f5d58; margin-top: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 14px; font-size: 22px; color: #9a978f; }
+  .legend b { color: #ecebe6; font-weight: 500; }
+  .mixrow { display: flex; align-items: center; gap: 44px; margin-top: 22px; }
+  .mixl { flex: 1; display: grid; gap: 8px; font-size: 26px; color: #9a978f; }
+  .mixl div { display: flex; justify-content: space-between; }
+  .mixl b { color: #ecebe6; font-weight: 500; }
+  .foot { margin-top: auto; padding-top: 26px; border-top: 1px solid #1d1c20; display: flex; justify-content: space-between; align-items: flex-end; gap: 40px; font-size: 18px; color: #64625d; line-height: 1.5; }
+  .foot .cmd { font-size: 26px; color: #ecebe6; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="pair" id="root"></div>
+<script>
+const base = {
+  year: 2026, output: '38.6M', sessions: '1,284', activeDays: 231, streak: 41, peakHour: '22:00', longest: '6h 48m',
+  topModel: 'claude-opus-5-5', usd: '$2,914', span: 'Jan 3 to Dec 6',
+  mix: [
+    { n: 'Claude Code', p: 41, c: '#d4a27f' }, { n: 'Codex', p: 31, c: '#e9e7e1' },
+    { n: 'OpenCode', p: 17, c: '#86a9b8' }, { n: 'Antigravity', p: 11, c: '#a397d6' },
+  ],
+  coverage: 'Coverage: Claude Code Jan 3 to Dec 6 · Codex Feb 11 to Dec 5 · OpenCode Jun 20 to Dec 6 · Antigravity Oct 18 to Dec 6',
+};
+const personas = [
+  { ev: 'months', title: 'Multi-Agent Conductor', line: 'Four agents, and none wrote more than 41% of your output.', acc: '#e3b25a' },
+  { ev: 'hours', title: 'Night Owl', line: 'Peak hour 22:00. 38% of your sessions started after 10 pm.', acc: '#8fa8e0' },
+];
+const months = [[2,1,0,0],[3,2,0,0],[4,2,0,0],[4,3,0,0],[5,3,0,0],[5,4,1,0],[6,4,2,0],[6,5,3,0],[7,5,3,0],[7,6,4,2],[8,6,4,4],[7,5,3,3]];
+const hours = [5,3,2,1,0,0,0,0,1,2,3,4,4,3,4,5,5,5,4,5,7,10,14,11];
+const donut = () => { const r = 38, C = 2 * Math.PI * r, gap = 3; let off = 0;
+  const segs = base.mix.map(m => { const len = C * m.p / 100; const el = `<circle r="${r}" cx="50" cy="50" fill="none" stroke="${m.c}" stroke-width="11" stroke-dasharray="${len - gap} ${C - len + gap}" stroke-dashoffset="${-off}" transform="rotate(-90 50 50)"/>`; off += len; return el; }).join('');
+  return `<svg width="186" height="186" viewBox="0 0 100 100">${segs}<text x="50" y="50" text-anchor="middle" fill="#ecebe6" font-family="Geist" font-size="19" font-weight="600">4</text><text x="50" y="63" text-anchor="middle" fill="#7d7a74" font-family="Geist Mono" font-size="7" letter-spacing="1">AGENTS</text></svg>`; };
+const evidence = (p) => p.ev === 'months'
+  ? `<div class="block"><div class="kk mono">Agent mix by month</div>
+      <div class="ev">${months.map(m => `<div class="col">${m.map((v, j) => v ? `<i style="height:${v * 6.6}px;background:${base.mix[j].c}"></i>` : '').join('')}</div>`).join('')}</div>
+      <div class="axis mono">${'JFMAMJJASOND'.split('').map(x => `<span style="flex:1;text-align:center">${x}</span>`).join('')}</div>
+      <div class="legend">${base.mix.map(m => `<span><span style="color:${m.c}">●</span> ${m.n} <b>${m.p}%</b></span>`).join('')}</div></div>`
+  : `<div class="block"><div class="kk mono">Sessions by hour of day</div>
+      <div class="ev">${hours.map((h, i) => `<i class="h" style="height:${4 + h * 6}%;background:${i >= 22 || i < 4 ? p.acc : '#2e2e33'}"></i>`).join('')}</div>
+      <div class="axis mono"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div></div>`;
+const side = (p) => p.ev === 'months'
+  ? `<div class="block"><div class="kk mono">Top models</div><div class="mixl" style="margin-top:22px">${[['claude-opus-5-5', 34], ['gpt-6.2-sol', 27], ['gemini-4-neon', 14]].map(([m, v], i) => `<div><span><span style="color:#5f5d58">${i + 1}</span>&nbsp; <span class="mono" style="color:#ecebe6">${m}</span></span><b class="num">${v}%</b></div>`).join('')}</div></div>`
+  : `<div class="block"><div class="kk mono">Agent mix</div><div class="mixrow">${donut()}<div class="mixl">${base.mix.map(m => `<div><span><span style="color:${m.c}">●</span>&nbsp; ${m.n}</span><b class="num">${m.p}%</b></div>`).join('')}</div></div></div>`;
+const card = (p) => `
+  <div class="top"><span><b>agentyear</b> &nbsp;/&nbsp; ${base.year}</span><span>${base.span}</span></div>
+  <div class="eyebrow mono">Your ${base.year} persona</div>
+  <h1>${p.title}</h1>
+  <div class="line">${p.line}</div>
+  <div class="hero num">${base.output}</div>
+  <div class="hero-l">output tokens written by your agents</div>
+  <div class="stats">${[['Sessions', base.sessions], ['Active days', base.activeDays], ['Best streak', base.streak + ' days'], ['Peak hour', base.peakHour], ['Longest session', base.longest], ['Est. API value', base.usd]]
+    .map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v num">${v}</div></div>`).join('')}</div>
+  ${evidence(p)}
+  ${side(p)}
+  <div class="foot mono"><span>${base.coverage}</span><span class="cmd">npx agentyear</span></div>`;
+document.getElementById('root').innerHTML = personas.map(p => `<div class="frame"><div class="card" style="--acc:${p.acc}">${card(p)}</div></div>`).join('');
+const fit = () => document.querySelectorAll('.frame').forEach(f => { f.firstElementChild.style.transform = `scale(${f.clientWidth / 1080})`; });
+fit(); addEventListener('resize', fit);
+</script>
+</body>
+</html>

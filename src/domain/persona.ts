@@ -26,6 +26,8 @@ const PROVIDER_LABELS: Readonly<Record<ProviderId, string>> = {
 
 export interface DerivePersonasInput {
   readonly year: number;
+  /** Last day the day grids can show as active or idle; later days are drawn as not yet happened. */
+  readonly asOfLocalDay: string;
   /** Sessions already filtered to `year`. */
   readonly sessions: readonly NormalizedSessionRecord[];
   /** Sorted by output share, descending. */
@@ -49,18 +51,23 @@ interface PersonaSignals {
   readonly activeDaysByWeekday: readonly number[];
   readonly dailyOutputTokens: readonly number[];
   readonly dailySessions: readonly number[];
+  readonly lastDayIndex: number;
   readonly streak: { readonly length: number; readonly start: number; readonly end: number };
-  /** Active durations, longest first, with their provider. */
-  readonly durations: readonly { readonly provider: ProviderId; readonly durationMs: number }[];
+  /** Active durations, longest first. */
+  readonly durationsMs: readonly number[];
   readonly medianDurationMs: number | null;
   readonly providerMonthlyOutput: ReadonlyMap<ProviderId, readonly number[]>;
   readonly modelOutputByProvider: ReadonlyMap<ProviderId, ReadonlyMap<string, number>>;
 }
 
-/** `value` must reach `threshold`; the score is how far past it, relative to it. */
+/**
+ * `value` must reach `threshold` to qualify. The score runs from 0 at `threshold`
+ * to 1 at `full`, so personas measured in different units compete on one scale.
+ */
 interface Measurement {
   readonly value: number;
   readonly threshold: number;
+  readonly full: number;
 }
 
 interface PersonaRule {
@@ -102,7 +109,7 @@ function weekendShare(s: PersonaSignals): number {
 }
 
 function maxDurationMs(s: PersonaSignals): number {
-  return s.durations[0]?.durationMs ?? 0;
+  return s.durationsMs[0] ?? 0;
 }
 
 const MARATHON_SESSION_MS = 4 * 60 * MS_PER_MINUTE;
@@ -114,7 +121,7 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     id: "multi-agent-conductor",
     title: "Multi-Agent Conductor",
     accent: "#e3b25a",
-    measure: (s) => ({ value: s.providers[2]?.share ?? 0, threshold: 0.15 }),
+    measure: (s) => ({ value: s.providers[2]?.share ?? 0, threshold: 0.15, full: 0.3 }),
     line: (s) => {
       const agents = s.providers.filter((p) => p.tokens.outputTokens > 0).length;
       return `${NUMBER_WORDS[agents] ?? count(agents)} agents, and none wrote more than ${pct(s.providers[0]?.share ?? 0)} of your output.`;
@@ -134,7 +141,7 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     id: "night-owl",
     title: "Night Owl",
     accent: "#8fa8e0",
-    measure: (s) => ({ value: hourShare(s, NIGHT_HOURS), threshold: 0.35 }),
+    measure: (s) => ({ value: hourShare(s, NIGHT_HOURS), threshold: 0.35, full: 0.7 }),
     line: (s) => {
       const peak =
         s.peakLocalHour !== null && (NIGHT_HOURS as readonly number[]).includes(s.peakLocalHour)
@@ -152,7 +159,7 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     id: "early-bird",
     title: "Early Bird",
     accent: "#f0b48a",
-    measure: (s) => ({ value: hourShare(s, MORNING_HOURS), threshold: 0.35 }),
+    measure: (s) => ({ value: hourShare(s, MORNING_HOURS), threshold: 0.35, full: 0.7 }),
     line: (s) =>
       `${pct(hourShare(s, MORNING_HOURS))} of your sessions started between 5 and 9 am.`,
     evidence: (s) => ({
@@ -165,13 +172,14 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     id: "relentless-shipper",
     title: "Relentless Shipper",
     accent: "#93c08a",
-    measure: (s) => ({ value: s.streak.length, threshold: 30 }),
+    measure: (s) => ({ value: s.streak.length, threshold: 30, full: 120 }),
     line: (s) =>
       `A ${s.streak.length}-day streak, and ${count(s.activeDays)} active days out of ${count(s.spanDays)}.`,
     evidence: (s) => ({
       kind: "streak-grid",
       year: s.year,
       dailyOutputTokens: s.dailyOutputTokens,
+      lastDayIndex: s.lastDayIndex,
       streakStartIndex: s.streak.start,
       streakEndIndex: s.streak.end,
     }),
@@ -180,7 +188,7 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     id: "weekend-warrior",
     title: "Weekend Warrior",
     accent: "#e8836f",
-    measure: (s) => ({ value: weekendShare(s), threshold: 0.4 }),
+    measure: (s) => ({ value: weekendShare(s), threshold: 0.4, full: 0.7 }),
     line: (s) => `${pct(weekendShare(s))} of your active days fell on a weekend.`,
     evidence: (s) => ({
       kind: "weekdays",
@@ -193,13 +201,13 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     accent: "#b39ddb",
     measure: (s) =>
       s.medianDurationMs !== null && maxDurationMs(s) >= MARATHON_SESSION_MS
-        ? { value: s.medianDurationMs, threshold: 45 * MS_PER_MINUTE }
+        ? { value: s.medianDurationMs, threshold: 45 * MS_PER_MINUTE, full: 120 * MS_PER_MINUTE }
         : null,
     line: (s) =>
       `Median session ${duration(s.medianDurationMs ?? 0)}, and your longest ran ${duration(maxDurationMs(s))}.`,
     evidence: (s) => ({
       kind: "longest-sessions",
-      sessions: s.durations.slice(0, LONGEST_SESSIONS_SHOWN),
+      durationsMs: s.durationsMs.slice(0, LONGEST_SESSIONS_SHOWN),
       highlightFromMs: MARATHON_SESSION_MS,
     }),
   },
@@ -209,7 +217,7 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     accent: "#6cc4b8",
     measure: (s) =>
       s.medianDurationMs !== null && s.medianDurationMs < SPRINT_MEDIAN_MS
-        ? { value: s.sessionCount / Math.max(1, s.activeDays), threshold: 8 }
+        ? { value: s.sessionCount / Math.max(1, s.activeDays), threshold: 8, full: 24 }
         : null,
     line: (s) =>
       `${(s.sessionCount / Math.max(1, s.activeDays)).toFixed(1)} sessions per active day, with a median of ${duration(s.medianDurationMs ?? 0)} each.`,
@@ -228,7 +236,9 @@ const PERSONA_RULES: readonly PersonaRule[] = [
     id: "loyalist",
     title: "Loyalist",
     accent: "#c9906f",
-    measure: (s) => ({ value: s.providers[0]?.share ?? 0, threshold: 0.85 }),
+    // Most single-agent users clear 85% without trying, so loyalty tops out at half
+    // strength (full is out of reach) and yields to any habit that is strongly present.
+    measure: (s) => ({ value: s.providers[0]?.share ?? 0, threshold: 0.85, full: 1.15 }),
     line: (s) => {
       const top = s.providers[0];
       return top ? `${PROVIDER_LABELS[top.provider]} wrote ${pct(top.share)} of your output.` : "";
@@ -257,7 +267,12 @@ const DAILY_BUILDER: Omit<PersonaRule, "measure"> = {
     s.sessionCount === 0
       ? `No sessions recorded in ${s.year} yet.`
       : `${count(s.activeDays)} active ${s.activeDays === 1 ? "day" : "days"} and ${count(s.sessionCount)} ${s.sessionCount === 1 ? "session" : "sessions"} in ${s.year}.`,
-  evidence: (s) => ({ kind: "day-grid", year: s.year, dailyOutputTokens: s.dailyOutputTokens }),
+  evidence: (s) => ({
+    kind: "day-grid",
+    year: s.year,
+    dailyOutputTokens: s.dailyOutputTokens,
+    lastDayIndex: s.lastDayIndex,
+  }),
 };
 
 function toResult(rule: Omit<PersonaRule, "measure">, s: PersonaSignals): PersonaResult {
@@ -272,6 +287,11 @@ function toResult(rule: Omit<PersonaRule, "measure">, s: PersonaSignals): Person
 
 function utcDayMs(day: string): number {
   return Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)));
+}
+
+function lastDayIndex(asOfLocalDay: string, yearStartMs: number, daysInYear: number): number {
+  const index = Math.round((utcDayMs(asOfLocalDay) - yearStartMs) / MS_PER_DAY);
+  return Number.isFinite(index) ? Math.min(daysInYear - 1, index) : daysInYear - 1;
 }
 
 function longestRun(dailySessions: readonly number[]): PersonaSignals["streak"] {
@@ -293,7 +313,7 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
   const sessionsByHour = new Array<number>(24).fill(0);
   const dailyOutputTokens = new Array<number>(daysInYear).fill(0);
   const dailySessions = new Array<number>(daysInYear).fill(0);
-  const durations: { provider: ProviderId; durationMs: number }[] = [];
+  const durationsMs: number[] = [];
   const providerMonthlyOutput = new Map<ProviderId, number[]>();
   const modelOutputByProvider = new Map<ProviderId, Map<string, number>>();
 
@@ -313,7 +333,7 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
 
     const ms = session.activeDurationMs;
     if (ms !== undefined && Number.isFinite(ms) && ms > 0) {
-      durations.push({ provider: session.provider, durationMs: ms });
+      durationsMs.push(ms);
     }
 
     const month = Number(session.localDay.slice(5, 7)) - 1;
@@ -336,8 +356,8 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
     }
   }
 
-  durations.sort((a, b) => b.durationMs - a.durationMs);
-  const ascending = durations.map((d) => d.durationMs).reverse();
+  durationsMs.sort((a, b) => b - a);
+  const ascending = durationsMs.slice().reverse();
   const mid = Math.floor(ascending.length / 2);
   const medianDurationMs =
     ascending.length === 0
@@ -366,12 +386,13 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
     spanDays: firstDay < 0 ? 0 : lastDay - firstDay + 1,
     providers: input.providers,
     peakLocalHour: input.peakLocalHour,
+    lastDayIndex: lastDayIndex(input.asOfLocalDay, yearStartMs, daysInYear),
     sessionsByHour,
     activeDaysByWeekday,
     dailyOutputTokens,
     dailySessions,
     streak: longestRun(dailySessions),
-    durations,
+    durationsMs,
     medianDurationMs,
     providerMonthlyOutput,
     modelOutputByProvider,
@@ -386,8 +407,8 @@ export function derivePersonas(input: DerivePersonasInput): DerivedPersonas {
 
   const ranked = PERSONA_RULES.flatMap((rule, order) => {
     const m = rule.measure(signals);
-    return m !== null && m.threshold > 0 && m.value >= m.threshold
-      ? [{ rule, order, score: m.value / m.threshold - 1 }]
+    return m !== null && m.value >= m.threshold
+      ? [{ rule, order, score: Math.min(1, (m.value - m.threshold) / (m.full - m.threshold)) }]
       : [];
   }).sort((a, b) => b.score - a.score || a.order - b.order);
 

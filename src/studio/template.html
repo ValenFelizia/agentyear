@@ -3,2755 +3,948 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <title>agentyear · Local Recap Studio</title>
+  <meta name="color-scheme" content="dark" />
+  <title>agentyear Studio</title>
   <style>
     :root {
-      color-scheme: light dark;
-
-      --ui-bg-light: #f4f4f6;
-      --ui-bg-dark: #070709;
-      --ui-surface-light: #ffffff;
-      --ui-surface-dark: #111114;
-      --ui-surface-2-light: #ececf0;
-      --ui-surface-2-dark: #18181d;
-      --ui-fg-light: #18181b;
-      --ui-fg-dark: #f4f4f6;
-      --ui-muted-light: #52525b;
-      --ui-muted-dark: #a1a1aa;
-      --ui-border-light: rgba(24, 24, 27, 0.12);
-      --ui-border-dark: rgba(255, 255, 255, 0.11);
-      --ui-border-strong-light: rgba(24, 24, 27, 0.2);
-      --ui-border-strong-dark: rgba(255, 255, 255, 0.2);
-      --ui-success-light: #15803d;
-      --ui-success-dark: #4ade80;
-      --ui-warn-light: #b45309;
-      --ui-warn-dark: #fbbf24;
-
-      --ui-bg: var(--ui-bg-light);
-      --ui-surface: var(--ui-surface-light);
-      --ui-surface-2: var(--ui-surface-2-light);
-      --ui-fg: var(--ui-fg-light);
-      --ui-muted: var(--ui-muted-light);
-      --ui-border: var(--ui-border-light);
-      --ui-border-strong: var(--ui-border-strong-light);
-      --ui-success: var(--ui-success-light);
-      --ui-warn: var(--ui-warn-light);
-
-      --ui-radius: 10px;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
-      --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --ui-bg: var(--ui-bg-dark);
-        --ui-surface: var(--ui-surface-dark);
-        --ui-surface-2: var(--ui-surface-2-dark);
-        --ui-fg: var(--ui-fg-dark);
-        --ui-muted: var(--ui-muted-dark);
-        --ui-border: var(--ui-border-dark);
-        --ui-border-strong: var(--ui-border-strong-dark);
-        --ui-success: var(--ui-success-dark);
-        --ui-warn: var(--ui-warn-dark);
-      }
-    }
-
-    @supports (color: light-dark(white, black)) {
-      :root {
-        --ui-bg: light-dark(var(--ui-bg-light), var(--ui-bg-dark));
-        --ui-surface: light-dark(var(--ui-surface-light), var(--ui-surface-dark));
-        --ui-surface-2: light-dark(var(--ui-surface-2-light), var(--ui-surface-2-dark));
-        --ui-fg: light-dark(var(--ui-fg-light), var(--ui-fg-dark));
-        --ui-muted: light-dark(var(--ui-muted-light), var(--ui-muted-dark));
-        --ui-border: light-dark(var(--ui-border-light), var(--ui-border-dark));
-        --ui-border-strong: light-dark(var(--ui-border-strong-light), var(--ui-border-strong-dark));
-        --ui-success: light-dark(var(--ui-success-light), var(--ui-success-dark));
-        --ui-warn: light-dark(var(--ui-warn-light), var(--ui-warn-dark));
-      }
-    }
-
-    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
-      color-scheme: dark;
-    }
-
-    :root:has(> head > meta[name="color-scheme"][content="light"]) {
-      color-scheme: light;
-    }
-
-    :root[data-ui-theme="dark"] {
-      color-scheme: dark;
-      --ui-bg: var(--ui-bg-dark);
-      --ui-surface: var(--ui-surface-dark);
-      --ui-surface-2: var(--ui-surface-2-dark);
-      --ui-fg: var(--ui-fg-dark);
-      --ui-muted: var(--ui-muted-dark);
-      --ui-border: var(--ui-border-dark);
-      --ui-border-strong: var(--ui-border-strong-dark);
-      --ui-success: var(--ui-success-dark);
-      --ui-warn: var(--ui-warn-dark);
-    }
-
-    :root[data-ui-theme="light"] {
-      color-scheme: light;
-      --ui-bg: var(--ui-bg-light);
-      --ui-surface: var(--ui-surface-light);
-      --ui-surface-2: var(--ui-surface-2-light);
-      --ui-fg: var(--ui-fg-light);
-      --ui-muted: var(--ui-muted-light);
-      --ui-border: var(--ui-border-light);
-      --ui-border-strong: var(--ui-border-strong-light);
-      --ui-success: var(--ui-success-light);
-      --ui-warn: var(--ui-warn-light);
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      min-height: 100%;
-      background: var(--ui-bg);
-      color: var(--ui-fg);
-      font-family: var(--font-sans);
-      -webkit-font-smoothing: antialiased;
-      text-rendering: optimizeLegibility;
-    }
-
-    body {
-      display: flex;
-      justify-content: center;
-      padding: 20px 20px 32px;
-    }
-
-    .studio-shell {
-      width: 100%;
-      max-width: 1200px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    /* Controls toolbar (outside exported PNG) */
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 9px 12px;
-      border: 1px solid var(--ui-border);
-      border-radius: var(--ui-radius);
-      background: var(--ui-surface);
-      font-size: 12px;
-    }
-
-    .toolbar-group {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 7px;
-    }
-
-    .toolbar-brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      margin-right: 4px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 650;
-      letter-spacing: -0.02em;
-      color: var(--ui-fg);
-    }
-
-    .toolbar-brand-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--ui-success);
-      flex-shrink: 0;
-    }
-
-    .seg {
-      display: inline-flex;
-      padding: 2px;
-      border-radius: 7px;
-      border: 1px solid var(--ui-border);
-      background: var(--ui-surface-2);
-    }
-
-    .seg button,
-    .btn {
-      appearance: none;
-      border: 0;
-      background: transparent;
-      color: var(--ui-muted);
-      font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 500;
-      padding: 5px 10px;
-      border-radius: 5px;
-      cursor: pointer;
-      transition: background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
-      line-height: 1.3;
-      white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .seg button:hover,
-    .btn:hover:not(:disabled) {
-      color: var(--ui-fg);
-    }
-
-    .seg button:focus-visible,
-    .btn:focus-visible {
-      outline: 2px solid var(--ui-fg);
-      outline-offset: 2px;
-    }
-
-    .seg button[aria-pressed="true"] {
-      background: var(--ui-surface);
-      color: var(--ui-fg);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
-    }
-
-    .btn {
-      border: 1px solid var(--ui-border);
-      color: var(--ui-fg);
-      background: var(--ui-surface-2);
-      border-radius: 7px;
-    }
-
-    .btn:hover:not(:disabled) {
-      border-color: var(--ui-border-strong);
-    }
-
-    .btn[aria-pressed="true"] {
-      border-color: var(--ui-fg);
-      background: color-mix(in srgb, var(--ui-fg) 12%, var(--ui-surface));
-      color: var(--ui-fg);
-    }
-
-    .btn-indicator {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--ui-muted);
-      opacity: 0.45;
-      transition: background 120ms ease, opacity 120ms ease;
-    }
-
-    .btn[aria-pressed="true"] .btn-indicator {
-      background: var(--ui-success);
-      opacity: 1;
-    }
-
-    .btn-primary {
-      background: var(--ui-fg);
-      color: var(--ui-bg);
-      border-color: transparent;
-      font-weight: 600;
-    }
-
-    .btn-primary:hover:not(:disabled) {
-      opacity: 0.9;
-      color: var(--ui-bg);
-    }
-
-    .btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    /* Exportable 1200x675 card stage */
-    .card-stage {
-      width: 100%;
-    }
-
-    .recap-card {
-      --c-bg: #050507;
-      --c-surface: #0c0c0f;
-      --c-surface-2: #141418;
-      --c-fg: #f4f4f6;
-      --c-muted: #a1a1aa;
-      --c-subtle: #71717a;
-      --c-border: rgba(255, 255, 255, 0.085);
-      --c-border-strong: rgba(255, 255, 255, 0.16);
-      --c-success: #4ade80;
-      --c-success-bg: rgba(74, 222, 128, 0.11);
-      --c-bar-total: rgba(244, 244, 246, 0.14);
-      --c-bar-out: rgba(244, 244, 246, 0.42);
-      --top-provider-color: #d97757;
-
-      color-scheme: only dark;
-      position: relative;
-      width: 100%;
-      aspect-ratio: 16 / 9;
-      min-height: 420px;
-      background: var(--c-bg);
-      color: var(--c-fg);
-      border: 1px solid var(--c-border-strong);
-      border-radius: 14px;
-      padding: 24px 28px 18px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      overflow: hidden;
-      font-variant-numeric: tabular-nums;
-      box-shadow: 0 22px 48px -28px rgba(0, 0, 0, 0.72);
-    }
-
-    .recap-card[data-theme="light"] {
-      --c-bg: #fafafa;
-      --c-surface: #ffffff;
-      --c-surface-2: #f4f4f5;
-      --c-fg: #18181b;
-      --c-muted: #52525b;
-      --c-subtle: #71717a;
-      --c-border: #e4e4e7;
-      --c-border-strong: #d4d4d8;
-      --c-success: #15803d;
-      --c-success-bg: rgba(21, 128, 61, 0.09);
-      --c-bar-total: rgba(24, 24, 27, 0.10);
-      --c-bar-out: rgba(24, 24, 27, 0.34);
-
-      color-scheme: only light;
-      background: var(--c-bg);
-      color: var(--c-fg);
-      box-shadow: 0 18px 36px -22px rgba(0, 0, 0, 0.14);
-    }
-
-    .card-glow {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      opacity: 0.12;
-      background: radial-gradient(60% 72% at 88% 8%, var(--top-provider-color), transparent 72%);
-    }
-
-    .recap-card[data-theme="light"] .card-glow {
-      opacity: 0.07;
-    }
-
-    /* Card state placeholders (loading / error) */
-    .state-screen {
-      position: relative;
-      z-index: 1;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      gap: 10px;
-      padding: 24px;
-    }
-
-    .state-title {
-      font-size: 17px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      color: var(--c-fg);
-    }
-
-    .state-desc {
-      max-width: 460px;
-      font-size: 13px;
-      line-height: 1.5;
-      color: var(--c-muted);
-      font-family: var(--font-mono);
-    }
-
-    /* Card header */
-    .card-header {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
-      border: 1px solid var(--c-border-strong);
-      background: var(--c-surface-2);
-      display: grid;
-      place-items: center;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: -0.04em;
-      color: var(--c-fg);
-      flex-shrink: 0;
-    }
-
-    .brand-title {
-      font-size: 17px;
-      font-weight: 650;
-      letter-spacing: -0.02em;
-      color: var(--c-fg);
-    }
-
-    .brand-sub {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--c-muted);
-      margin-left: 7px;
-      font-weight: 400;
-    }
-
-    .header-meta {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-shrink: 0;
-    }
-
-    .range-label {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--c-muted);
-    }
-
-    .archetype-pill {
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      font-weight: 500;
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--c-border-strong);
-      background: var(--c-surface);
-      color: var(--c-fg);
-      white-space: nowrap;
-    }
-
-    /* Layouts */
-    .layout-bento {
-      position: relative;
-      z-index: 1;
-      display: grid;
-      grid-template-columns: 1.28fr 1fr;
-      grid-template-rows: 1.12fr 1fr;
-      gap: 14px;
-      margin: 14px 0 12px;
-      flex: 1;
-      min-height: 0;
-    }
-
-    .layout-editorial {
-      position: relative;
-      z-index: 1;
-      display: grid;
-      grid-template-columns: 0.92fr 1.08fr;
-      gap: 14px;
-      margin: 14px 0 12px;
-      flex: 1;
-      min-height: 0;
-    }
-
-    .ed-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      min-width: 0;
-      min-height: 0;
-    }
-
-    .panel {
-      background: var(--c-surface);
-      border: 1px solid var(--c-border);
-      border-radius: 12px;
-      padding: 15px 18px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-width: 0;
-      min-height: 0;
-    }
-
-    .panel-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .kicker {
-      font-size: 10.5px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.065em;
-      color: var(--c-muted);
-      white-space: nowrap;
-    }
-
-    .panel-meta {
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--c-muted);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .panel-meta strong {
-      color: var(--c-fg);
-      font-weight: 600;
-    }
-
-    /* Hero metric */
-    .hero-wrap {
-      margin-top: 6px;
-    }
-
-    .hero-number {
-      font-family: var(--font-mono);
-      font-size: clamp(32px, 4.2vw, 48px);
-      font-weight: 700;
-      letter-spacing: -0.04em;
-      line-height: 1.03;
-      color: var(--c-fg);
-    }
-
-    .hero-unit {
-      font-family: var(--font-sans);
-      font-size: 15px;
-      font-weight: 500;
-      color: var(--c-muted);
-      margin-left: 7px;
-      letter-spacing: -0.01em;
-    }
-
-    .hero-sub {
-      font-size: 13px;
-      color: var(--c-muted);
-      margin-top: 4px;
-    }
-
-    /* 4-category normalized token breakdown */
-    .token-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 7px;
-      margin-top: 12px;
-    }
-
-    .token-grid.is-2x2 {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-      margin-top: 14px;
-    }
-
-    .token-cell {
-      background: var(--c-surface-2);
-      border: 1px solid var(--c-border);
-      border-radius: 8px;
-      padding: 7px 9px;
-      min-width: 0;
-    }
-
-    .token-grid.is-2x2 .token-cell {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 9px 11px;
-    }
-
-    .token-cell-val {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 650;
-      color: var(--c-fg);
-      white-space: nowrap;
-    }
-
-    .token-cell-lbl {
-      font-size: 10px;
-      color: var(--c-muted);
-      margin-top: 2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .token-grid.is-2x2 .token-cell-lbl {
-      margin-top: 0;
-      font-size: 11px;
-    }
-
-    /* Cost / Cache strip */
-    .cost-strip {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px 10px;
-      margin-top: 12px;
-      padding-top: 10px;
-      border-top: 1px solid var(--c-border);
-      font-size: 12px;
-    }
-
-    .cost-main {
-      font-family: var(--font-mono);
-      color: var(--c-fg);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    .cost-muted {
-      color: var(--c-muted);
-      font-weight: 400;
-    }
-
-    .savings-badge {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--c-success);
-      background: var(--c-success-bg);
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-weight: 500;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-
-    /* Providers & share bar */
-    .share-bar {
-      display: flex;
-      height: 8px;
-      width: 100%;
-      border-radius: 999px;
-      overflow: hidden;
-      gap: 2px;
-      margin: 10px 0 11px;
-      background: var(--c-surface-2);
-    }
-
-    .share-seg {
-      height: 100%;
-      border-radius: 999px;
-    }
-
-    .provider-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .provider-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12.5px;
-      gap: 10px;
-    }
-
-    .provider-name {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: var(--c-fg);
-    }
-
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-
-    .provider-pct {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--c-muted);
-      flex-shrink: 0;
-    }
-
-    .top-model-line {
-      margin-top: 10px;
-      padding-top: 9px;
-      border-top: 1px solid var(--c-border);
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 10px;
-      font-size: 12px;
-    }
-
-    .model-id {
-      font-family: var(--font-mono);
-      font-weight: 650;
-      color: var(--c-fg);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    /* 12-month dual-layer sparkline */
-    .spark-wrap {
-      display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-      align-items: end;
-      gap: 6px;
-      height: 82px;
-      margin: 10px 0 6px;
-    }
-
-    .spark-col {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-end;
-      height: 100%;
-      gap: 4px;
-    }
-
-    .spark-track {
-      position: relative;
-      width: 100%;
-      flex: 1;
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-    }
-
-    .spark-bar-total {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      border-radius: 3px;
-      background: var(--c-bar-total);
-      min-height: 2px;
-    }
-
-    .spark-bar-out {
-      position: relative;
-      z-index: 1;
-      width: 100%;
-      border-radius: 3px;
-      background: var(--c-bar-out);
-      min-height: 2px;
-    }
-
-    .spark-bar-out.is-peak {
-      background: var(--top-provider-color);
-    }
-
-    .spark-lbl {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      color: var(--c-subtle);
-      line-height: 1;
-    }
-
-    .peak-meta {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 10px;
-      font-size: 11.5px;
-    }
-
-    .peak-meta strong {
-      font-family: var(--font-mono);
-      color: var(--c-fg);
-      font-weight: 600;
-    }
-
-    .peak-meta span {
-      color: var(--c-muted);
-    }
-
-    /* KPI triple */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-    }
-
-    .kpi-cell {
-      background: var(--c-surface-2);
-      border: 1px solid var(--c-border);
-      border-radius: 9px;
-      padding: 10px 11px;
-      min-width: 0;
-    }
-
-    .kpi-val {
-      font-family: var(--font-mono);
-      font-size: 20px;
-      font-weight: 700;
-      color: var(--c-fg);
-      letter-spacing: -0.03em;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .kpi-lbl {
-      font-size: 10.5px;
-      color: var(--c-muted);
-      margin-top: 3px;
-      white-space: nowrap;
-    }
-
-    /* Behavioral signals */
-    .behavior-box {
-      margin-top: 10px;
-      background: var(--c-surface-2);
-      border: 1px solid var(--c-border);
-      border-radius: 9px;
-      padding: 8px 11px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      font-size: 11.5px;
-    }
-
-    .behavior-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px 12px;
-    }
-
-    .behavior-item {
-      display: inline-flex;
-      align-items: baseline;
-      gap: 5px;
-      min-width: 0;
-    }
-
-    .behavior-key {
-      color: var(--c-muted);
-      font-size: 10.5px;
-    }
-
-    .behavior-val {
-      font-family: var(--font-mono);
-      font-weight: 600;
-      color: var(--c-fg);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .behavior-strip-panel {
-      background: var(--c-surface);
-      border: 1px solid var(--c-border);
-      border-radius: 12px;
-      padding: 10px 16px;
-      display: grid;
-      grid-auto-flow: column;
-      grid-auto-columns: minmax(0, 1fr);
-      gap: 12px;
-      align-items: center;
-    }
-
-    .behavior-slot {
-      min-width: 0;
-    }
-
-    .behavior-slot + .behavior-slot {
-      border-left: 1px solid var(--c-border);
-      padding-left: 12px;
-    }
-
-    .behavior-slot-lbl {
-      font-size: 9.5px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--c-muted);
-    }
-
-    .behavior-slot-val {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 650;
-      color: var(--c-fg);
-      margin-top: 3px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    /* Coverage footer inside PNG */
-    .card-footer {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      padding-top: 9px;
-      border-top: 1px solid var(--c-border);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--c-subtle);
-    }
-
-    .coverage-text {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      min-width: 0;
-    }
-
-    .coverage-text strong {
-      color: var(--c-muted);
-      font-weight: 600;
-    }
-
-    .footer-brand {
-      color: var(--c-muted);
-      font-weight: 500;
-      flex-shrink: 0;
-    }
-
-    /* Studio note bar (outside exported PNG) */
-    .studio-footer {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 10px 14px;
-      border-radius: var(--ui-radius);
-      border: 1px solid var(--ui-border);
-      background: var(--ui-surface);
-      font-size: 12px;
-      color: var(--ui-muted);
-      line-height: 1.45;
-    }
-
-    .studio-footer code {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--ui-fg);
-      background: var(--ui-surface-2);
-      border: 1px solid var(--ui-border);
-      padding: 1px 5px;
-      border-radius: 4px;
-    }
-
-    .toast {
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--ui-success);
-      min-height: 16px;
-    }
-
-    /* Native modal dialog for "What's on this card" */
-    dialog.privacy-dialog {
-      max-width: 680px;
-      width: calc(100% - 32px);
-      max-height: min(84vh, 720px);
-      margin: auto;
-      padding: 0;
-      border: 1px solid var(--ui-border-strong);
-      border-radius: 14px;
-      background: var(--ui-surface);
-      color: var(--ui-fg);
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
-      overflow: hidden;
-    }
-
-    dialog.privacy-dialog::backdrop {
-      background: rgba(0, 0, 0, 0.58);
-      backdrop-filter: blur(3px);
-    }
-
-    .dialog-shell {
-      display: flex;
-      flex-direction: column;
-      max-height: min(84vh, 720px);
-    }
-
-    .dialog-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--ui-border);
-    }
-
-    .dialog-title {
-      margin: 0;
-      font-size: 15px;
-      font-weight: 650;
-      letter-spacing: -0.015em;
-    }
-
-    .dialog-body {
-      padding: 16px 18px 18px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      font-size: 12.5px;
-    }
-
-    .privacy-banner {
-      padding: 10px 12px;
-      border-radius: 9px;
-      border: 1px solid color-mix(in srgb, var(--ui-success) 35%, var(--ui-border));
-      background: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
-      color: var(--ui-fg);
-      line-height: 1.5;
-    }
-
-    .privacy-banner strong {
-      color: var(--ui-success);
-    }
-
-    .audit-section-title {
-      font-size: 10.5px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--ui-muted);
-      margin: 0 0 6px;
-    }
-
-    .audit-list {
-      margin: 0;
-      border: 1px solid var(--ui-border);
-      border-radius: 9px;
-      background: var(--ui-surface-2);
-      overflow: hidden;
-    }
-
-    .audit-row {
-      display: grid;
-      grid-template-columns: 170px minmax(0, 1fr);
-      gap: 10px;
-      padding: 7px 11px;
-      border-bottom: 1px solid var(--ui-border);
-      align-items: baseline;
-    }
-
-    .audit-row:last-child {
-      border-bottom: 0;
-    }
-
-    .audit-k {
-      color: var(--ui-muted);
-      font-size: 11.5px;
-    }
-
-    .audit-v {
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--ui-fg);
-      word-break: break-word;
-    }
-
-    @media (max-width: 820px) {
-      .recap-card {
-        aspect-ratio: auto;
-        padding: 18px;
-      }
-
-      .layout-bento,
-      .layout-editorial {
-        grid-template-columns: 1fr;
-        grid-template-rows: auto;
-      }
-
-      .token-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
-      .behavior-strip-panel {
-        grid-auto-flow: row;
-      }
-
-      .behavior-slot + .behavior-slot {
-        border-left: 0;
-        border-top: 1px solid var(--c-border);
-        padding-left: 0;
-        padding-top: 8px;
-      }
-
-      .audit-row {
-        grid-template-columns: 1fr;
-        gap: 2px;
-      }
-    }
+      --bg: #0b0b0c;
+      --panel: #131315;
+      --line: #26252a;
+      --text: #ecebe6;
+      --muted: #9a978f;
+      --faint: #64625d;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; }
+    .shell { display: flex; flex-direction: column; min-height: 100vh; padding: 16px 24px 20px; gap: 16px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .brand { font-weight: 600; letter-spacing: .02em; margin-right: 8px; }
+    button {
+      font: inherit; font-size: 13px; color: var(--text); background: var(--panel);
+      border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: #3a3940; }
+    button:disabled { opacity: .45; cursor: default; }
+    button:focus-visible { outline: 2px solid #8fa8e0; outline-offset: 2px; }
+    button[aria-pressed="true"] { background: #232327; border-color: #3a3940; }
+    .primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .primary:hover:not(:disabled) { background: #ffffff; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .seg button { border: 0; border-radius: 0; }
+    .seg button + button { border-left: 1px solid var(--line); }
+    .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 0; }
+    #card { display: block; border-radius: 10px; box-shadow: 0 0 0 1px #1d1c20, 0 24px 60px rgba(0, 0, 0, .45); }
+    #card[data-format="horizontal"] { width: min(100%, 1200px); height: auto; }
+    #card[data-format="story"] { height: min(calc(100vh - 170px), 1920px); width: auto; max-width: 100%; }
+    .alt { margin: 0; min-height: 20px; font-size: 14px; color: var(--muted); }
+    .alt button {
+      font-size: inherit; padding: 0; border: 0; background: none; color: var(--text); border-radius: 2px;
+      text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px;
+    }
+    .status { color: var(--muted); font-size: 14px; }
+    .foot { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: var(--faint); }
+    .foot code { color: var(--muted); }
+    dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(640px, calc(100vw - 32px)); }
+    dialog::backdrop { background: rgba(0, 0, 0, .6); }
+    .dialog-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+    .dialog-head h2 { margin: 0; font-size: 15px; }
+    .dialog-body { padding: 14px 18px 18px; font-size: 13px; color: var(--muted); }
+    .row { display: grid; grid-template-columns: 160px 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid #1d1c20; }
+    .row div:last-child { color: var(--text); overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
-  <div class="studio-shell">
-    <header class="toolbar" aria-label="Recap card studio controls">
-      <div class="toolbar-group">
-        <span class="toolbar-brand">
-          <span class="toolbar-brand-dot" aria-hidden="true"></span>
-          <span>agentyear</span>
-        </span>
-        <div class="seg" role="group" aria-label="Card layout">
-          <button id="btn-bento" type="button" aria-pressed="true">Bento</button>
-          <button id="btn-editorial" type="button" aria-pressed="false">Editorial</button>
+  <div class="shell">
+    <header class="toolbar" aria-label="Recap card controls">
+      <div class="group">
+        <span class="brand">agentyear</span>
+        <div class="seg" role="group" aria-label="Card format">
+          <button id="btn-horizontal" type="button" aria-pressed="true">Horizontal</button>
+          <button id="btn-story" type="button" aria-pressed="false">Story</button>
         </div>
-        <div class="seg" role="group" aria-label="Card theme">
-          <button id="btn-dark" type="button" aria-pressed="true">Dark</button>
-          <button id="btn-light" type="button" aria-pressed="false">Light</button>
-        </div>
-        <button id="btn-hide-usd" class="btn" type="button" aria-pressed="false">
-          <span class="btn-indicator" aria-hidden="true"></span>
-          <span>Hide USD</span>
-        </button>
+        <button id="btn-hide-usd" type="button" aria-pressed="false">Hide USD</button>
       </div>
-
-      <div class="toolbar-group">
-        <button id="btn-whats-on-card" class="btn" type="button" disabled>What's on this card</button>
-        <button id="btn-copy-png" class="btn" type="button" disabled>Copy PNG</button>
-        <button id="btn-download-png" class="btn btn-primary" type="button" disabled>Download PNG</button>
+      <div class="group">
+        <button id="btn-whats-on-card" type="button" disabled>What's on this card</button>
+        <button id="btn-copy-png" type="button" disabled>Copy PNG</button>
+        <button id="btn-download-png" class="primary" type="button" disabled>Download PNG</button>
       </div>
     </header>
 
-    <main class="card-stage">
-      <div id="recap-card" class="recap-card" data-theme="dark" aria-live="polite">
-        <div class="card-glow"></div>
-        <div class="state-screen">
-          <div class="state-title">Loading local recap…</div>
-          <div class="state-desc">Fetching /api/recap.json from 127.0.0.1</div>
-        </div>
-      </div>
+    <main class="stage">
+      <p id="status" class="status">Loading local recap…</p>
+      <canvas id="card" data-format="horizontal" role="img" aria-label="Recap card" hidden></canvas>
+      <p id="alt" class="alt"></p>
     </main>
 
-    <footer class="studio-footer">
-      <div id="studio-note">
-        100% local studio · Served from <code>127.0.0.1</code> · 2x retina Canvas2D PNG export (2400×1350).
-      </div>
-      <span id="export-toast" class="toast" role="status" aria-live="polite"></span>
+    <footer class="foot">
+      <span id="note">100% local studio. Served from <code>127.0.0.1</code>; nothing leaves this machine.</span>
+      <span id="toast" role="status" aria-live="polite"></span>
     </footer>
   </div>
 
-  <dialog id="privacy-dialog" class="privacy-dialog" closedby="any" aria-labelledby="privacy-dialog-title">
-    <div class="dialog-shell">
-      <div class="dialog-header">
-        <h2 id="privacy-dialog-title" class="dialog-title">What's on this card</h2>
-        <button id="btn-close-privacy" class="btn" type="button">Close</button>
-      </div>
-      <div id="privacy-dialog-body" class="dialog-body"></div>
+  <dialog id="privacy-dialog" closedby="any" aria-labelledby="privacy-title">
+    <div class="dialog-head">
+      <h2 id="privacy-title">What's on this card</h2>
+      <button id="btn-close-privacy" type="button">Close</button>
     </div>
+    <div id="privacy-body" class="dialog-body"></div>
   </dialog>
 
   <script>
     (function () {
       "use strict";
 
-      const PROVIDER_META = {
-        claude:      { label: "Claude Code", colorDark: "#d97757", colorLight: "#c86240" },
-        codex:       { label: "Codex",       colorDark: "#e4e4e7", colorLight: "#18181b" },
-        opencode:    { label: "OpenCode",    colorDark: "#5b9bbd", colorLight: "#2e769b" },
-        antigravity: { label: "Antigravity", colorDark: "#9b87f5", colorLight: "#6d56c9" },
-      };
+      // scripts/build.mjs replaces this marker with the embedded woff2 fonts.
+      const EMBEDDED_FONTS = /*@fonts*/[]/*@end*/;
 
+      const FORMATS = {
+        horizontal: { width: 1200, height: 675, file: "" },
+        story: { width: 1080, height: 1920, file: "-story" },
+      };
+      const EXPORT_SCALE = 2;
+      const C = {
+        bg: "#0b0b0c",
+        text: "#ecebe6",
+        muted: "#9a978f",
+        label: "#7d7a74",
+        statKey: "#8a877f",
+        axis: "#5f5d58",
+        foot: "#64625d",
+        rule: "#26252a",
+        footRule: "#1d1c20",
+        bar: "#2e2e33",
+        cellIdle: "#1a1a1d",
+        cellBase: "#17171a",
+      };
+      const FAMILY = {
+        sans: '"Geist", system-ui, sans-serif',
+        mono: '"Geist Mono", ui-monospace, monospace',
+        serif: '"Instrument Serif", Georgia, serif',
+      };
+      const PROVIDERS = {
+        claude: { label: "Claude Code", color: "#d4a27f" },
+        codex: { label: "Codex", color: "#e9e7e1" },
+        opencode: { label: "OpenCode", color: "#86a9b8" },
+        antigravity: { label: "Antigravity", color: "#a397d6" },
+      };
       const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const MS_PER_DAY = 86400000;
 
-      const initialTheme =
-        window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
-          ? "light"
-          : "dark";
+      const state = { report: null, format: "horizontal", hideUsd: false, showAlternate: false };
 
-      const state = {
-        layout: "bento",
-        theme: initialTheme,
-        hideUsd: false,
-        report: null,
-        loading: true,
-        error: null,
-      };
+      // ---------- formatting ----------
 
-      function escapeHtml(value) {
-        return String(value === null || value === undefined ? "" : value)
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#39;");
-      }
-
-      function safeNum(n) {
+      function num(n) {
         return typeof n === "number" && Number.isFinite(n) ? n : 0;
       }
-
-      function fmtTokens(n) {
-        const val = safeNum(n);
-        if (val >= 1e9) return (val / 1e9).toFixed(2) + "B";
-        if (val >= 1e6) return (val / 1e6).toFixed(val >= 100e6 ? 0 : 1) + "M";
-        if (val >= 1e3) return (val / 1e3).toFixed(val >= 100e3 ? 0 : 1) + "K";
-        return Math.round(val).toLocaleString("en-US");
+      function fmtCount(n) {
+        return Math.round(num(n)).toLocaleString("en-US");
       }
-
+      function fmtTokens(n) {
+        const v = num(n);
+        if (v >= 1e9) return (v / 1e9).toFixed(2) + "B";
+        if (v >= 1e6) return (v / 1e6).toFixed(v >= 100e6 ? 0 : 1) + "M";
+        if (v >= 1e3) return (v / 1e3).toFixed(v >= 100e3 ? 0 : 1) + "K";
+        return fmtCount(v);
+      }
       function fmtUsd(n) {
         if (typeof n !== "number" || !Number.isFinite(n)) return null;
-        if (n <= 0) return "$0.00";
-        if (n < 0.01) return "<$0.01";
-        if (n >= 1000) return "$" + Math.round(n).toLocaleString("en-US");
+        if (n >= 100) return "$" + Math.round(n).toLocaleString("en-US");
         return "$" + n.toFixed(2);
       }
-
       function fmtPct(ratio) {
-        const val = safeNum(ratio);
-        if (val <= 0) return "0%";
-        if (val >= 0.1) return (val * 100).toFixed(0) + "%";
-        if (val >= 0.01) return (val * 100).toFixed(1) + "%";
-        return "<1%";
+        const v = num(ratio);
+        if (v > 0 && v < 0.005) return "<1%";
+        return Math.round(v * 100) + "%";
       }
-
-      function fmtShortDay(isoDay) {
-        if (typeof isoDay !== "string") return "";
-        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
-        if (!match) return isoDay;
-        const mIdx = Number(match[2]) - 1;
-        const day = Number(match[3]);
-        if (mIdx < 0 || mIdx > 11 || !Number.isFinite(day)) return isoDay;
-        return MONTHS[mIdx] + " " + day;
-      }
-
-      function fmtDateSpan(dateSpan, year) {
-        const start = dateSpan && dateSpan.earliestDay ? fmtShortDay(dateSpan.earliestDay) : "";
-        const end = dateSpan && dateSpan.latestDay ? fmtShortDay(dateSpan.latestDay) : "";
-        if (!start && !end) return "No sessions in " + year;
-        if (start && (!end || start === end)) return start + ", " + year;
-        return start + " – " + end + ", " + year;
-      }
-
-      function fmtLocalHour(hour) {
-        if (typeof hour !== "number" || !Number.isInteger(hour) || hour < 0 || hour > 23) {
-          return null;
-        }
-        return String(hour).padStart(2, "0") + ":00";
-      }
-
       function fmtDuration(ms) {
         if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return null;
-        const totalSec = Math.round(ms / 1000);
-        if (totalSec < 60) return totalSec + "s";
-        const totalMin = Math.round(ms / 60000);
-        if (totalMin < 60) return totalMin + "m";
-        const hours = Math.floor(totalMin / 60);
-        const mins = totalMin % 60;
-        return mins > 0 ? hours + "h " + mins + "m" : hours + "h";
+        const minutes = Math.round(ms / 60000);
+        if (minutes < 1) return Math.max(1, Math.round(ms / 1000)) + "s";
+        if (minutes < 60) return minutes + "m";
+        const rest = minutes % 60;
+        return Math.floor(minutes / 60) + "h" + (rest > 0 ? " " + rest + "m" : "");
+      }
+      function fmtHour(hour) {
+        return Number.isInteger(hour) && hour >= 0 && hour < 24 ? String(hour).padStart(2, "0") + ":00" : null;
+      }
+      function fmtDay(isoDay) {
+        const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(isoDay || "");
+        return m ? MONTHS[Number(m[1]) - 1] + " " + Number(m[2]) : "";
+      }
+      function fmtSpan(earliest, latest) {
+        const a = fmtDay(earliest);
+        const b = fmtDay(latest);
+        if (!a && !b) return "";
+        return !b || a === b ? a || b : a + " to " + b;
+      }
+      function providerLabel(id) {
+        return PROVIDERS[id] ? PROVIDERS[id].label : String(id);
+      }
+      function providerColor(id) {
+        return PROVIDERS[id] ? PROVIDERS[id].color : C.muted;
+      }
+      function article(title) {
+        return /^[aeiou]/i.test(title) ? "an" : "a";
       }
 
-      function providerColor(providerId, theme) {
-        const meta = PROVIDER_META[providerId];
-        if (!meta) return theme === "light" ? "#71717a" : "#a1a1aa";
-        return theme === "light" ? meta.colorLight : meta.colorDark;
-      }
+      // ---------- card model: every string and series the card draws ----------
 
-      function providerLabel(providerId) {
-        const meta = PROVIDER_META[providerId];
-        return meta ? meta.label : String(providerId || "unknown");
-      }
-
-      function computeCacheHitRate(totals) {
-        const t = totals || {};
-        const totalInput =
-          safeNum(t.uncachedInputTokens) +
-          safeNum(t.cachedInputTokens) +
-          safeNum(t.cacheCreationTokens);
-        return totalInput > 0 ? safeNum(t.cachedInputTokens) / totalInput : 0;
-      }
-
-      function buildCoverageString(report) {
-        const entries = Array.isArray(report.coverage) ? report.coverage : [];
-        if (entries.length === 0) {
-          return "No provider history found for " + report.year;
-        }
-        return entries
-          .map(function (c) {
-            const label = providerLabel(c.provider);
-            const start = c.earliestDay ? fmtShortDay(c.earliestDay) : "";
-            const end = c.latestDay ? fmtShortDay(c.latestDay) : "";
-            let span = "no sessions";
-            if (start && end) {
-              span = start === end ? start : start + "–" + end;
-            } else if (start) {
-              span = start;
-            } else if (end) {
-              span = end;
-            }
-            const suffix = c.partial === true ? " (partial)" : "";
-            return label + " " + span + suffix;
-          })
-          .join(" · ");
-      }
-
-      function extractBehavioralSignals(report) {
-        const peakHour = fmtLocalHour(report.peakLocalHour);
-        const longestDur =
-          report.longestSession && typeof report.longestSession.durationMs === "number"
-            ? fmtDuration(report.longestSession.durationMs)
-            : null;
-        const tools = Array.isArray(report.topTools)
-          ? report.topTools
-              .filter(function (t) {
-                return t && typeof t.name === "string" && t.name.length > 0;
-              })
-              .slice(0, 3)
-          : [];
+      function buildCard(report, persona, hideUsd) {
+        const providers = Array.isArray(report.providers) ? report.providers.filter(function (p) { return num(p.share) > 0; }) : [];
+        const usd = hideUsd ? null : fmtUsd(report.costUsd);
+        const stats = [
+          ["Sessions", fmtCount(report.sessionCount)],
+          ["Active days", fmtCount(report.activeDays)],
+          ["Best streak", fmtCount(report.longestStreakDays) + (report.longestStreakDays === 1 ? " day" : " days")],
+          ["Peak hour", fmtHour(report.peakLocalHour)],
+          ["Longest session", report.longestSession ? fmtDuration(report.longestSession.durationMs) : null],
+          ["Top model", report.topModel ? report.topModel.model : null],
+          ["Est. API value", usd],
+        ].filter(function (s) { return s[1]; });
+        const coverage = (Array.isArray(report.coverage) ? report.coverage : []).map(function (c) {
+          return providerLabel(c.provider) + " " + (fmtSpan(c.earliestDay, c.latestDay) || "none") + (c.partial ? " (partial)" : "");
+        });
         return {
-          peakHour: peakHour,
-          longestDur: longestDur,
-          tools: tools,
-          hasAny: Boolean(peakHour || longestDur || tools.length > 0),
+          year: report.year,
+          span: fmtSpan(report.dateSpan && report.dateSpan.earliestDay, report.dateSpan && report.dateSpan.latestDay) || "No sessions yet",
+          persona: persona,
+          hero: fmtTokens(report.totals && report.totals.outputTokens),
+          stats: stats,
+          mix: providers.slice(0, 4).map(function (p) {
+            return { id: p.provider, label: providerLabel(p.provider), color: providerColor(p.provider), share: num(p.share) };
+          }),
+          agentCount: providers.length,
+          topModels: (Array.isArray(report.models) ? report.models : []).slice(0, 3).map(function (m) {
+            return { model: m.model, share: num(m.share) };
+          }),
+          coverage: coverage.length > 0 ? "Coverage: " + coverage.join(" · ") : "Coverage: no agent history found",
         };
       }
 
-      function getCostDisplay(report, hideUsd) {
-        const totals = report.totals || {};
-        const hitRate = computeCacheHitRate(totals);
-        const hitPct = (hitRate * 100).toFixed(1) + "%";
+      // ---------- canvas text primitives ----------
 
-        if (hideUsd) {
-          return {
-            leftLabel: hitPct + " cache hit rate",
-            rightBadge: fmtTokens(totals.cachedInputTokens) + " cached reads",
-            rightIsSuccess: safeNum(totals.cachedInputTokens) > 0,
-          };
-        }
-
-        const costStr = fmtUsd(report.costUsd);
-        const savingsStr =
-          typeof report.cacheSavingsUsd === "number" && report.cacheSavingsUsd > 0
-            ? fmtUsd(report.cacheSavingsUsd)
-            : null;
-
-        if (costStr === null) {
-          return {
-            leftLabel: "Est. API value: Unpriced",
-            rightBadge: hitPct + " cache hit",
-            rightIsSuccess: false,
-          };
-        }
-
-        return {
-          leftLabel: "Est. API value " + costStr,
-          rightBadge: savingsStr ? "Cache savings " + savingsStr : hitPct + " cache hit",
-          rightIsSuccess: Boolean(savingsStr),
-        };
+      function setFont(ctx, o) {
+        ctx.font = (o.weight || 400) + " " + o.size + "px " + FAMILY[o.family || "sans"];
+        ctx.letterSpacing = (o.spacing || 0) + "px";
       }
-
-      function getMonthlySeries(report) {
-        const rawTotal = Array.isArray(report.monthlyTokens) ? report.monthlyTokens : [];
-        const rawOut = Array.isArray(report.monthlyOutputTokens) ? report.monthlyOutputTokens : [];
-        const monthlyTotal = [];
-        const monthlyOut = [];
-        for (let i = 0; i < 12; i++) {
-          monthlyTotal.push(safeNum(rawTotal[i]));
-          monthlyOut.push(safeNum(rawOut[i]));
-        }
-        const maxTotal = Math.max(0, ...monthlyTotal);
-        const maxOut = Math.max(0, ...monthlyOut);
-
-        let peakIdx =
-          typeof report.peakMonthIndex === "number" &&
-          report.peakMonthIndex >= 0 &&
-          report.peakMonthIndex < 12
-            ? report.peakMonthIndex
-            : null;
-
-        if (peakIdx === null && maxOut > 0) {
-          let best = 0;
-          for (let i = 1; i < 12; i++) {
-            if (monthlyOut[i] > monthlyOut[best]) best = i;
-          }
-          peakIdx = best;
-        }
-
-        return {
-          monthlyTotal: monthlyTotal,
-          monthlyOut: monthlyOut,
-          maxTotal: maxTotal,
-          maxOut: maxOut,
-          peakIdx: peakIdx,
-        };
+      function width(ctx, str, o) {
+        setFont(ctx, o);
+        return ctx.measureText(str).width;
       }
-
-      function syncThemeControls() {
-        document.getElementById("btn-dark").setAttribute("aria-pressed", String(state.theme === "dark"));
-        document.getElementById("btn-light").setAttribute("aria-pressed", String(state.theme === "light"));
-        document.getElementById("btn-bento").setAttribute("aria-pressed", String(state.layout === "bento"));
-        document.getElementById("btn-editorial").setAttribute("aria-pressed", String(state.layout === "editorial"));
-        document.getElementById("btn-hide-usd").setAttribute("aria-pressed", String(state.hideUsd));
-
-        const card = document.getElementById("recap-card");
-        card.setAttribute("data-theme", state.theme);
+      /** CSS-style line box: returns the baseline for a line whose box starts at `top`. */
+      function baseline(ctx, o, top, lineHeight) {
+        setFont(ctx, o);
+        const m = ctx.measureText("Hg");
+        const ascent = m.fontBoundingBoxAscent || o.size * 0.92;
+        const descent = m.fontBoundingBoxDescent || o.size * 0.24;
+        const lh = lineHeight || ascent + descent;
+        return top + (lh - ascent - descent) / 2 + ascent;
       }
-
-      function applyPageThemeOverride(theme) {
-        const meta = document.querySelector('meta[name="color-scheme"]');
-        if (meta) {
-          meta.setAttribute("content", theme);
-        }
-        document.documentElement.setAttribute("data-ui-theme", theme);
+      function normalLineHeight(ctx, o) {
+        setFont(ctx, o);
+        const m = ctx.measureText("Hg");
+        return (m.fontBoundingBoxAscent || o.size * 0.92) + (m.fontBoundingBoxDescent || o.size * 0.24);
       }
-
-      function setExportButtonsEnabled(enabled) {
-        document.getElementById("btn-whats-on-card").disabled = !enabled;
-        document.getElementById("btn-copy-png").disabled = !enabled;
-        document.getElementById("btn-download-png").disabled = !enabled;
-      }
-
-      function renderStudioNote(report) {
-        const noteEl = document.getElementById("studio-note");
-        if (!report) {
-          noteEl.innerHTML =
-            '100% local studio · Served from <code>127.0.0.1</code> · 2x retina Canvas2D PNG export (2400×1350).';
-          return;
-        }
-        if (report.hasPartialCoverage) {
-          noteEl.innerHTML =
-            '<strong>Partial history detected:</strong> Some local provider logs are pruned automatically. Run <code>npx agentyear keep</code> to preserve future sessions in your local ledger.';
-        } else {
-          noteEl.innerHTML =
-            '100% local studio · Zero prompts, repo names, or paths leave disk · Exports crisp 2400×1350 PNG.';
-        }
-      }
-
-      function renderCard() {
-        syncThemeControls();
-        const card = document.getElementById("recap-card");
-
-        if (state.loading) {
-          card.innerHTML =
-            '<div class="card-glow"></div>' +
-            '<div class="state-screen">' +
-              '<div class="state-title">Loading local recap…</div>' +
-              '<div class="state-desc">Fetching /api/recap.json from 127.0.0.1</div>' +
-            '</div>';
-          return;
-        }
-
-        if (state.error || !state.report) {
-          card.innerHTML =
-            '<div class="card-glow"></div>' +
-            '<div class="state-screen">' +
-              '<div class="state-title">Could not load recap data</div>' +
-              '<div class="state-desc">' + escapeHtml(state.error || "Unknown error reading /api/recap.json") + '</div>' +
-              '<button id="btn-retry-fetch" class="btn" type="button" style="margin-top:6px;">Retry</button>' +
-            '</div>';
-          const retryBtn = document.getElementById("btn-retry-fetch");
-          if (retryBtn) {
-            retryBtn.addEventListener("click", loadRecap);
-          }
-          return;
-        }
-
-        const r = state.report;
-        const isEmpty = safeNum(r.sessionCount) === 0;
-        const totals = r.totals || {};
-        const providers = Array.isArray(r.providers) ? r.providers : [];
-        const topProvider = providers[0] || null;
-        const topColor = topProvider
-          ? providerColor(topProvider.provider, state.theme)
-          : state.theme === "light" ? "#52525b" : "#a1a1aa";
-        card.style.setProperty("--top-provider-color", topColor);
-
-        const archetypeTitle = r.archetype && r.archetype.title ? r.archetype.title : "Recap";
-        const archetypeNote = r.archetype && r.archetype.note ? r.archetype.note : "";
-        const dateSpanText = fmtDateSpan(r.dateSpan, r.year);
-        const coverageText = buildCoverageString(r);
-        const costInfo = getCostDisplay(r, state.hideUsd);
-        const behavior = extractBehavioralSignals(r);
-        const series = getMonthlySeries(r);
-
-        const costStripHtml =
-          '<div class="cost-strip">' +
-            '<span class="cost-main">' + escapeHtml(costInfo.leftLabel) + '</span>' +
-            (costInfo.rightIsSuccess
-              ? '<span class="savings-badge">' + escapeHtml(costInfo.rightBadge) + '</span>'
-              : '<span class="range-label">' + escapeHtml(costInfo.rightBadge) + '</span>') +
-          '</div>';
-
-        const tokenBreakdownCells =
-          '<div class="token-cell">' +
-            '<div class="token-cell-val">' + escapeHtml(fmtTokens(totals.uncachedInputTokens)) + '</div>' +
-            '<div class="token-cell-lbl">Input</div>' +
-          '</div>' +
-          '<div class="token-cell">' +
-            '<div class="token-cell-val">' + escapeHtml(fmtTokens(totals.cachedInputTokens)) + '</div>' +
-            '<div class="token-cell-lbl">Cache Read</div>' +
-          '</div>' +
-          '<div class="token-cell">' +
-            '<div class="token-cell-val">' + escapeHtml(fmtTokens(totals.cacheCreationTokens)) + '</div>' +
-            '<div class="token-cell-lbl">Cache Write</div>' +
-          '</div>' +
-          '<div class="token-cell">' +
-            '<div class="token-cell-val">' + escapeHtml(fmtTokens(totals.outputTokens)) + '</div>' +
-            '<div class="token-cell-lbl">Output</div>' +
-          '</div>';
-
-        const tokenBreakdownEditorialCells =
-          '<div class="token-cell">' +
-            '<span class="token-cell-lbl">Input</span>' +
-            '<span class="token-cell-val">' + escapeHtml(fmtTokens(totals.uncachedInputTokens)) + '</span>' +
-          '</div>' +
-          '<div class="token-cell">' +
-            '<span class="token-cell-lbl">Cache Read</span>' +
-            '<span class="token-cell-val">' + escapeHtml(fmtTokens(totals.cachedInputTokens)) + '</span>' +
-          '</div>' +
-          '<div class="token-cell">' +
-            '<span class="token-cell-lbl">Cache Write</span>' +
-            '<span class="token-cell-val">' + escapeHtml(fmtTokens(totals.cacheCreationTokens)) + '</span>' +
-          '</div>' +
-          '<div class="token-cell">' +
-            '<span class="token-cell-lbl">Output</span>' +
-            '<span class="token-cell-val">' + escapeHtml(fmtTokens(totals.outputTokens)) + '</span>' +
-          '</div>';
-
-        const shareBarHtml = '<div class="share-bar">' +
-          providers
-            .filter(p => safeNum(p.share) > 0)
-            .map(p => '<div class="share-seg" style="flex:' + p.share + ';background:' +
-              providerColor(p.provider, state.theme) + '"></div>')
-            .join("") +
-          '</div>';
-
-        const providerListHtml = providers.length > 0
-          ? '<div class="provider-list">' +
-              providers
-                .slice(0, 4)
-                .map(function (p) {
-                  const outStr = fmtTokens(p.tokens && p.tokens.outputTokens);
-                  return (
-                    '<div class="provider-row">' +
-                      '<span class="provider-name">' +
-                        '<span class="dot" style="background:' + providerColor(p.provider, state.theme) + '"></span>' +
-                        '<span>' + escapeHtml(providerLabel(p.provider)) + '</span>' +
-                      '</span>' +
-                      '<span class="provider-pct">' + escapeHtml(outStr + " out · " + fmtPct(p.share)) + '</span>' +
-                    '</div>'
-                  );
-                })
-                .join("") +
-            '</div>'
-          : '<div class="hero-sub" style="margin-top:8px;">No provider sessions recorded in ' + escapeHtml(r.year) + '.</div>';
-
-        const topModelText = r.topModel
-          ? r.topModel.model + " (" + fmtPct(r.topModel.share) + ")"
-          : "None recorded";
-
-        const peakMonthLabel =
-          series.peakIdx !== null
-            ? "Peak " + MONTHS[series.peakIdx] + " · " +
-              (series.maxOut > 0
-                ? fmtTokens(series.monthlyOut[series.peakIdx]) + " out"
-                : fmtTokens(series.monthlyTotal[series.peakIdx]) + " tot")
-            : "No monthly activity";
-
-        const sparkHtml =
-          '<div class="spark-wrap">' +
-            MONTHS.map(function (monthName, i) {
-              const totalPct =
-                series.maxTotal > 0
-                  ? Math.max(4, Math.round((series.monthlyTotal[i] / series.maxTotal) * 100))
-                  : 0;
-              const outPct =
-                series.maxOut > 0
-                  ? Math.max(4, Math.round((series.monthlyOut[i] / series.maxOut) * 100))
-                  : totalPct;
-              const isPeak = series.peakIdx === i && (series.maxOut > 0 || series.maxTotal > 0);
-              return (
-                '<div class="spark-col">' +
-                  '<div class="spark-track">' +
-                    (series.maxTotal > 0
-                      ? '<div class="spark-bar-total" style="height:' + totalPct + '%"></div>'
-                      : "") +
-                    '<div class="spark-bar-out' + (isPeak ? " is-peak" : "") + '" style="height:' +
-                      (outPct > 0 ? outPct : 3) + '%"></div>' +
-                  '</div>' +
-                  '<span class="spark-lbl">' + escapeHtml(monthName[0]) + '</span>' +
-                '</div>'
-              );
-            }).join("") +
-          '</div>';
-
-        const peakDayText = r.peakDay
-          ? fmtShortDay(r.peakDay.localDay) + " · " + fmtTokens(r.peakDay.outputTokens) + " out (" + fmtTokens(r.peakDay.totalTokens) + " tot)"
-          : "No active days";
-
-        const kpiHtml =
-          '<div class="kpi-grid">' +
-            '<div class="kpi-cell"><div class="kpi-val">' + escapeHtml(safeNum(r.activeDays).toLocaleString("en-US")) + '</div><div class="kpi-lbl">Active days</div></div>' +
-            '<div class="kpi-cell"><div class="kpi-val">' + escapeHtml(safeNum(r.sessionCount).toLocaleString("en-US")) + '</div><div class="kpi-lbl">Sessions</div></div>' +
-            '<div class="kpi-cell"><div class="kpi-val">' + escapeHtml(safeNum(r.longestStreakDays) + "d") + '</div><div class="kpi-lbl">Best streak</div></div>' +
-          '</div>';
-
-        let bentoBehaviorHtml = "";
-        if (behavior.hasAny) {
-          const topRowItems = [];
-          if (behavior.peakHour) {
-            topRowItems.push(
-              '<span class="behavior-item"><span class="behavior-key">Peak hour</span><span class="behavior-val">' +
-              escapeHtml(behavior.peakHour) + '</span></span>'
-            );
-          }
-          if (behavior.longestDur) {
-            topRowItems.push(
-              '<span class="behavior-item"><span class="behavior-key">Longest session</span><span class="behavior-val">' +
-              escapeHtml(behavior.longestDur) + '</span></span>'
-            );
-          }
-          const toolsRowHtml = behavior.tools.length > 0
-            ? '<div class="behavior-row"><span class="behavior-item" style="width:100%;"><span class="behavior-key">Top tools</span><span class="behavior-val">' +
-              escapeHtml(behavior.tools.map(function (t) { return t.name; }).join(" · ")) +
-              '</span></span></div>'
-            : "";
-          bentoBehaviorHtml =
-            '<div class="behavior-box">' +
-              (topRowItems.length > 0 ? '<div class="behavior-row">' + topRowItems.join("") + '</div>' : "") +
-              toolsRowHtml +
-            '</div>';
-        }
-
-        let editorialBehaviorHtml = "";
-        if (behavior.hasAny) {
-          const slots = [];
-          if (behavior.peakHour) {
-            slots.push(
-              '<div class="behavior-slot"><div class="behavior-slot-lbl">Peak local hour</div><div class="behavior-slot-val">' +
-              escapeHtml(behavior.peakHour) + '</div></div>'
-            );
-          }
-          if (behavior.longestDur) {
-            slots.push(
-              '<div class="behavior-slot"><div class="behavior-slot-lbl">Longest session</div><div class="behavior-slot-val">' +
-              escapeHtml(behavior.longestDur) + '</div></div>'
-            );
-          }
-          if (behavior.tools.length > 0) {
-            slots.push(
-              '<div class="behavior-slot"><div class="behavior-slot-lbl">Top tools</div><div class="behavior-slot-val">' +
-              escapeHtml(behavior.tools.map(function (t) { return t.name; }).join(" · ")) + '</div></div>'
-            );
-          }
-          editorialBehaviorHtml = '<div class="behavior-strip-panel">' + slots.join("") + '</div>';
-        }
-
-        const providerCountPhrase = isEmpty
-          ? "No sessions recorded in " + r.year
-          : "output tokens across " + providers.length + " " + (providers.length === 1 ? "provider" : "providers");
-
-        const bodyHtml = state.layout === "bento"
-          ? '<div class="layout-bento">' +
-              '<section class="panel">' +
-                '<div>' +
-                  '<div class="panel-head">' +
-                    '<div class="kicker">Output tokens generated</div>' +
-                    '<div class="panel-meta">' + escapeHtml(fmtTokens(r.totalTokens)) + ' total</div>' +
-                  '</div>' +
-                  '<div class="hero-wrap">' +
-                    '<div class="hero-number">' + escapeHtml(fmtTokens(totals.outputTokens)) + '<span class="hero-unit">output tokens</span></div>' +
-                  '</div>' +
-                  '<div class="token-grid">' + tokenBreakdownCells + '</div>' +
-                '</div>' +
-                costStripHtml +
-              '</section>' +
-
-              '<section class="panel">' +
-                '<div>' +
-                  '<div class="panel-head">' +
-                    '<div class="kicker">Providers &amp; top model</div>' +
-                    '<div class="panel-meta">' + escapeHtml(providers.length + " active") + '</div>' +
-                  '</div>' +
-                  shareBarHtml +
-                  providerListHtml +
-                '</div>' +
-                '<div class="top-model-line">' +
-                  '<span class="range-label">Top model</span>' +
-                  '<span class="model-id">' + escapeHtml(topModelText) + '</span>' +
-                '</div>' +
-              '</section>' +
-
-              '<section class="panel">' +
-                '<div class="panel-head">' +
-                  '<div class="kicker">Monthly rhythm</div>' +
-                  '<div class="panel-meta"><strong>' + escapeHtml(peakMonthLabel) + '</strong></div>' +
-                '</div>' +
-                sparkHtml +
-                '<div class="peak-meta">' +
-                  '<span>Busiest day</span>' +
-                  '<strong>' + escapeHtml(peakDayText) + '</strong>' +
-                '</div>' +
-              '</section>' +
-
-              '<section class="panel">' +
-                '<div class="panel-head">' +
-                  '<div class="kicker">Activity &amp; signals</div>' +
-                  '<div class="panel-meta">' + escapeHtml(archetypeNote) + '</div>' +
-                '</div>' +
-                '<div style="' + (behavior.hasAny ? "margin-top:8px;" : "margin:auto 0;") + '">' +
-                  kpiHtml +
-                  bentoBehaviorHtml +
-                '</div>' +
-              '</section>' +
-            '</div>'
-          : '<div class="layout-editorial">' +
-              '<section class="panel">' +
-                '<div>' +
-                  '<div class="panel-head">' +
-                    '<div class="kicker">' + escapeHtml(r.year) + ' output footprint</div>' +
-                    '<div class="panel-meta">' + escapeHtml(fmtTokens(r.totalTokens)) + ' total</div>' +
-                  '</div>' +
-                  '<div class="hero-wrap">' +
-                    '<div class="hero-number">' + escapeHtml(fmtTokens(totals.outputTokens)) + '</div>' +
-                    '<div class="hero-sub">' + escapeHtml(providerCountPhrase) + '</div>' +
-                  '</div>' +
-                  '<div class="token-grid is-2x2">' + tokenBreakdownEditorialCells + '</div>' +
-                '</div>' +
-                '<div>' +
-                  costStripHtml +
-                  '<div style="margin-top:12px;">' + kpiHtml + '</div>' +
-                '</div>' +
-              '</section>' +
-
-              '<div class="ed-stack">' +
-                '<section class="panel" style="flex:1;">' +
-                  '<div>' +
-                    '<div class="panel-head">' +
-                      '<div class="kicker">Agent mix</div>' +
-                      '<div class="panel-meta">Top model: <strong>' + escapeHtml(topModelText) + '</strong></div>' +
-                    '</div>' +
-                    shareBarHtml +
-                    providerListHtml +
-                  '</div>' +
-                '</section>' +
-                editorialBehaviorHtml +
-                '<section class="panel">' +
-                  '<div class="panel-head">' +
-                    '<div class="kicker">Monthly cadence</div>' +
-                    '<div class="panel-meta"><strong>' + escapeHtml(peakMonthLabel) + '</strong></div>' +
-                  '</div>' +
-                  sparkHtml +
-                  '<div class="peak-meta">' +
-                    '<span>Busiest day</span>' +
-                    '<strong>' + escapeHtml(peakDayText) + '</strong>' +
-                  '</div>' +
-                '</section>' +
-              '</div>' +
-            '</div>';
-
-        card.innerHTML =
-          '<div class="card-glow"></div>' +
-          '<div class="card-header">' +
-            '<div class="brand">' +
-              '<div class="brand-mark">ay</div>' +
-              '<div>' +
-                '<span class="brand-title">' + escapeHtml(r.year) + ' Agent Year</span>' +
-                '<span class="brand-sub">agentyear</span>' +
-              '</div>' +
-            '</div>' +
-            '<div class="header-meta">' +
-              '<span class="range-label">' + escapeHtml(dateSpanText) + '</span>' +
-              '<span class="archetype-pill">' + escapeHtml(archetypeTitle) + '</span>' +
-            '</div>' +
-          '</div>' +
-          bodyHtml +
-          '<div class="card-footer">' +
-            '<span class="coverage-text"><strong>Coverage:</strong> ' + escapeHtml(coverageText) + '</span>' +
-            '<span class="footer-brand">agentyear</span>' +
-          '</div>';
-      }
-
-      // Native 2x retina Canvas2D PNG renderer (1200x675 @ 2x = 2400x1350)
-      function renderCardToCanvas() {
-        const W = 1200;
-        const H = 675;
-        const DPR = 2;
-        const canvas = document.createElement("canvas");
-        canvas.width = W * DPR;
-        canvas.height = H * DPR;
-        const ctx = canvas.getContext("2d");
-        ctx.scale(DPR, DPR);
-
-        const r = state.report;
-        const isEmpty = safeNum(r.sessionCount) === 0;
-        const isLight = state.theme === "light";
-        const totals = r.totals || {};
-        const providers = Array.isArray(r.providers) ? r.providers : [];
-        const topProvider = providers[0] || null;
-
-        const palette = isLight
-          ? {
-              bg: "#fafafa",
-              surface: "#ffffff",
-              surface2: "#f4f4f5",
-              fg: "#18181b",
-              muted: "#52525b",
-              subtle: "#71717a",
-              border: "#e4e4e7",
-              borderStrong: "#d4d4d8",
-              success: "#15803d",
-              successBg: "rgba(21, 128, 61, 0.10)",
-              barTotal: "rgba(24, 24, 27, 0.10)",
-              barOut: "rgba(24, 24, 27, 0.34)",
-            }
-          : {
-              bg: "#050507",
-              surface: "#0c0c0f",
-              surface2: "#141418",
-              fg: "#f4f4f6",
-              muted: "#a1a1aa",
-              subtle: "#71717a",
-              border: "rgba(255, 255, 255, 0.085)",
-              borderStrong: "rgba(255, 255, 255, 0.16)",
-              success: "#4ade80",
-              successBg: "rgba(74, 222, 128, 0.12)",
-              barTotal: "rgba(244, 244, 246, 0.14)",
-              barOut: "rgba(244, 244, 246, 0.42)",
-            };
-
-        const topColor = topProvider
-          ? providerColor(topProvider.provider, state.theme)
-          : isLight ? "#52525b" : "#a1a1aa";
-        const sans = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
-        const mono = 'ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace';
-
-        function roundRectPath(x, y, w, h, rad) {
-          const radius = Math.min(rad, w / 2, h / 2);
-          ctx.beginPath();
-          if (typeof ctx.roundRect === "function") {
-            ctx.roundRect(x, y, w, h, radius);
-          } else {
-            ctx.moveTo(x + radius, y);
-            ctx.arcTo(x + w, y, x + w, y + h, radius);
-            ctx.arcTo(x + w, y + h, x, y + h, radius);
-            ctx.arcTo(x, y + h, x, y, radius);
-            ctx.arcTo(x, y, x + w, y, radius);
-            ctx.closePath();
-          }
-        }
-
-        function fitText(text, maxWidth) {
-          const str = String(text || "");
-          if (ctx.measureText(str).width <= maxWidth) return str;
-          let lo = 0;
-          let hi = str.length;
-          while (lo < hi) {
-            const mid = Math.ceil((lo + hi) / 2);
-            if (ctx.measureText(str.slice(0, mid) + "…").width <= maxWidth) {
-              lo = mid;
-            } else {
-              hi = mid - 1;
-            }
-          }
-          return lo > 0 ? str.slice(0, lo) + "…" : "…";
-        }
-
-        function drawPanel(x, y, w, h) {
-          roundRectPath(x, y, w, h, 14);
-          ctx.fillStyle = palette.surface;
-          ctx.fill();
-          ctx.strokeStyle = palette.border;
-          ctx.lineWidth = 1.25;
-          ctx.stroke();
-        }
-
-        function drawShareBar(x, y, w, h) {
-          roundRectPath(x, y, w, h, h / 2);
-          ctx.fillStyle = palette.surface2;
-          ctx.fill();
-          const segments = providers.filter(p => safeNum(p.share) > 0);
-          if (segments.length === 0) return;
-          const gap = 3;
-          const usableW = w - gap * (segments.length - 1);
-          let sx = x;
-          for (const p of segments) {
-            const segW = p.share * usableW;
-            roundRectPath(sx, y, segW, h, h / 2);
-            ctx.fillStyle = providerColor(p.provider, state.theme);
-            ctx.fill();
-            sx += segW + gap;
-          }
-        }
-
-        function drawCostRow(xLeft, xRight, yLine, yText, costInfo) {
-          ctx.strokeStyle = palette.border;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(xLeft, yLine);
-          ctx.lineTo(xRight, yLine);
-          ctx.stroke();
-
-          ctx.font = "500 13.5px " + mono;
-          const badgeTxt = costInfo.rightBadge;
-          const bw = ctx.measureText(badgeTxt).width + 22;
-
-          if (costInfo.rightIsSuccess) {
-            roundRectPath(xRight - bw, yText - 20, bw, 28, 999);
-            ctx.fillStyle = palette.successBg;
-            ctx.fill();
-            ctx.fillStyle = palette.success;
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(badgeTxt, xRight - bw / 2, yText - 6);
-          } else {
-            ctx.fillStyle = palette.muted;
-            ctx.textAlign = "right";
-            ctx.textBaseline = "alphabetic";
-            ctx.fillText(badgeTxt, xRight, yText);
-          }
-
-          ctx.textAlign = "left";
-          ctx.textBaseline = "alphabetic";
-          ctx.font = "600 16px " + mono;
-          ctx.fillStyle = palette.fg;
-          const maxLeftW = Math.max(120, xRight - xLeft - bw - 14);
-          ctx.fillText(fitText(costInfo.leftLabel, maxLeftW), xLeft, yText);
-        }
-
-        function drawSparkline(x, yTop, w, maxBarH, labelY, series) {
-          const gap = 8;
-          const colW = (w - 11 * gap) / 12;
-          const baseLine = yTop + maxBarH;
-          for (let i = 0; i < 12; i++) {
-            const bx = x + i * (colW + gap);
-            if (series.maxTotal > 0) {
-              const totalH = Math.max(4, Math.round((series.monthlyTotal[i] / series.maxTotal) * maxBarH));
-              roundRectPath(bx, baseLine - totalH, colW, totalH, 4);
-              ctx.fillStyle = palette.barTotal;
-              ctx.fill();
-            }
-            const outH =
-              series.maxOut > 0
-                ? Math.max(4, Math.round((series.monthlyOut[i] / series.maxOut) * maxBarH))
-                : series.maxTotal > 0
-                  ? Math.max(4, Math.round((series.monthlyTotal[i] / series.maxTotal) * maxBarH))
-                  : 3;
-            const isPeak = series.peakIdx === i && (series.maxOut > 0 || series.maxTotal > 0);
-            roundRectPath(bx, baseLine - outH, colW, outH, 4);
-            ctx.fillStyle = isPeak ? topColor : palette.barOut;
-            ctx.fill();
-
-            ctx.textAlign = "center";
-            ctx.textBaseline = "alphabetic";
-            ctx.fillStyle = palette.subtle;
-            ctx.font = "500 11.5px " + mono;
-            ctx.fillText(MONTHS[i][0], bx + colW / 2, labelY);
-          }
-        }
-
-        // Base background & glow
-        ctx.fillStyle = palette.bg;
-        ctx.fillRect(0, 0, W, H);
-
-        const grad = ctx.createRadialGradient(W * 0.88, H * 0.08, 12, W * 0.88, H * 0.08, 540);
-        grad.addColorStop(0, topColor);
-        grad.addColorStop(1, "transparent");
-        ctx.save();
-        ctx.globalAlpha = isLight ? 0.07 : 0.12;
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, W, H);
-        ctx.restore();
-
-        // Header
-        roundRectPath(44, 32, 34, 34, 9);
-        ctx.fillStyle = palette.surface2;
-        ctx.fill();
-        ctx.strokeStyle = palette.borderStrong;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        ctx.fillStyle = palette.fg;
-        ctx.font = "700 15px " + mono;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("ay", 61, 49.5);
-
-        ctx.textAlign = "left";
-        ctx.font = "650 22px " + sans;
-        ctx.fillStyle = palette.fg;
-        const headerTitle = r.year + " Agent Year";
-        ctx.fillText(headerTitle, 90, 49.5);
-        const titleW = ctx.measureText(headerTitle).width;
-        ctx.font = "400 15px " + mono;
-        ctx.fillStyle = palette.muted;
-        ctx.fillText("agentyear", 102 + titleW, 50);
-
-        const archTitle = r.archetype && r.archetype.title ? r.archetype.title : "Recap";
-        const archNote = r.archetype && r.archetype.note ? r.archetype.note : "";
-        ctx.font = "500 14px " + mono;
-        const pillW = ctx.measureText(archTitle).width + 26;
-        roundRectPath(W - 44 - pillW, 34, pillW, 30, 999);
-        ctx.fillStyle = palette.surface;
-        ctx.fill();
-        ctx.strokeStyle = palette.borderStrong;
-        ctx.lineWidth = 1.25;
-        ctx.stroke();
-        ctx.fillStyle = palette.fg;
-        ctx.textAlign = "center";
-        ctx.fillText(archTitle, W - 44 - pillW / 2, 49.5);
-
-        ctx.textAlign = "right";
-        ctx.fillStyle = palette.muted;
-        ctx.font = "400 14.5px " + mono;
-        ctx.fillText(fmtDateSpan(r.dateSpan, r.year), W - 60 - pillW, 49.5);
-
-        const costInfo = getCostDisplay(r, state.hideUsd);
-        const behavior = extractBehavioralSignals(r);
-        const series = getMonthlySeries(r);
-        const topModelText = r.topModel
-          ? r.topModel.model + " (" + fmtPct(r.topModel.share) + ")"
-          : "None recorded";
-        const peakMonthLabel =
-          series.peakIdx !== null
-            ? "Peak " + MONTHS[series.peakIdx] + " · " +
-              (series.maxOut > 0
-                ? fmtTokens(series.monthlyOut[series.peakIdx]) + " out"
-                : fmtTokens(series.monthlyTotal[series.peakIdx]) + " tot")
-            : "No monthly activity";
-        const peakDayText = r.peakDay
-          ? fmtShortDay(r.peakDay.localDay) + " · " + fmtTokens(r.peakDay.outputTokens) + " out (" + fmtTokens(r.peakDay.totalTokens) + " tot)"
-          : "No active days";
-
-        const kpis = [
-          [safeNum(r.activeDays).toLocaleString("en-US"), "Active days"],
-          [safeNum(r.sessionCount).toLocaleString("en-US"), "Sessions"],
-          [safeNum(r.longestStreakDays) + "d", "Best streak"],
-        ];
-
-        const breakdownItems = [
-          ["Input", fmtTokens(totals.uncachedInputTokens)],
-          ["Cache Read", fmtTokens(totals.cachedInputTokens)],
-          ["Cache Write", fmtTokens(totals.cacheCreationTokens)],
-          ["Output", fmtTokens(totals.outputTokens)],
-        ];
-
-        if (state.layout === "editorial") {
-          // Left tall column: Output footprint + breakdown + cost + KPIs
-          drawPanel(44, 86, 512, 518);
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "600 12.5px " + sans;
-          ctx.fillText(r.year + " OUTPUT FOOTPRINT", 70, 120);
-          ctx.textAlign = "right";
-          ctx.font = "500 13.5px " + mono;
-          ctx.fillText(fmtTokens(r.totalTokens) + " total", 530, 120);
-
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.fg;
-          ctx.font = "700 62px " + mono;
-          ctx.fillText(fmtTokens(totals.outputTokens), 70, 190);
-          ctx.fillStyle = palette.muted;
-          ctx.font = "400 16px " + sans;
-          const edSub = isEmpty
-            ? "No sessions recorded in " + r.year
-            : "output tokens across " + providers.length + " " + (providers.length === 1 ? "provider" : "providers");
-          ctx.fillText(edSub, 70, 222);
-
-          // 2x2 token breakdown grid
-          const cellW = 224;
-          const cellH = 48;
-          breakdownItems.forEach(function (pair, idx) {
-            const col = idx % 2;
-            const row = Math.floor(idx / 2);
-            const cx = 70 + col * (cellW + 12);
-            const cy = 244 + row * (cellH + 10);
-            roundRectPath(cx, cy, cellW, cellH, 9);
-            ctx.fillStyle = palette.surface2;
-            ctx.fill();
-            ctx.strokeStyle = palette.border;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            ctx.textBaseline = "middle";
-            ctx.textAlign = "left";
-            ctx.fillStyle = palette.muted;
-            ctx.font = "400 13px " + sans;
-            ctx.fillText(pair[0], cx + 13, cy + cellH / 2);
-
-            ctx.textAlign = "right";
-            ctx.fillStyle = palette.fg;
-            ctx.font = "650 15px " + mono;
-            ctx.fillText(pair[1], cx + cellW - 13, cy + cellH / 2);
-          });
-
-          drawCostRow(70, 530, 374, 412, costInfo);
-
-          // 3 KPI cells
-          const kw = (460 - 20) / 3;
-          kpis.forEach(function (pair, idx) {
-            const kx = 70 + idx * (kw + 10);
-            roundRectPath(kx, 444, kw, 134, 11);
-            ctx.fillStyle = palette.surface2;
-            ctx.fill();
-            ctx.strokeStyle = palette.border;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            ctx.textBaseline = "alphabetic";
-            ctx.textAlign = "left";
-            ctx.fillStyle = palette.fg;
-            ctx.font = "700 28px " + mono;
-            ctx.fillText(fitText(pair[0], kw - 26), kx + 14, 506);
-            ctx.fillStyle = palette.muted;
-            ctx.font = "400 13.5px " + sans;
-            ctx.fillText(pair[1], kx + 14, 542);
-          });
-
-          // Right stack
-          const topH = behavior.hasAny ? 232 : 276;
-          drawPanel(576, 86, 580, topH);
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "600 12.5px " + sans;
-          ctx.fillText("AGENT MIX", 602, 118);
-
-          ctx.textAlign = "right";
-          ctx.font = "500 13.5px " + mono;
-          ctx.fillStyle = palette.fg;
-          ctx.fillText(fitText("Top model: " + topModelText, 400), 1130, 118);
-
-          drawShareBar(602, 136, 528, 11);
-
-          if (providers.length > 0) {
-            let py = behavior.hasAny ? 180 : 192;
-            const step = behavior.hasAny ? 32 : 36;
-            providers.slice(0, 4).forEach(function (p) {
-              ctx.beginPath();
-              ctx.arc(608, py - 5, 4.5, 0, Math.PI * 2);
-              ctx.fillStyle = providerColor(p.provider, state.theme);
-              ctx.fill();
-              ctx.fillStyle = palette.fg;
-              ctx.font = "500 16px " + sans;
-              ctx.textAlign = "left";
-              ctx.fillText(providerLabel(p.provider), 624, py);
-              ctx.fillStyle = palette.muted;
-              ctx.font = "500 15px " + mono;
-              ctx.textAlign = "right";
-              ctx.fillText(fmtTokens(p.tokens && p.tokens.outputTokens) + " out · " + fmtPct(p.share), 1130, py);
-              py += step;
-            });
-          } else {
-            ctx.textAlign = "left";
-            ctx.fillStyle = palette.muted;
-            ctx.font = "400 15px " + sans;
-            ctx.fillText("No provider sessions recorded in " + r.year + ".", 602, 188);
-          }
-
-          if (behavior.hasAny) {
-            drawPanel(576, 332, 580, 70);
-            const slots = [];
-            if (behavior.peakHour) slots.push(["PEAK LOCAL HOUR", behavior.peakHour]);
-            if (behavior.longestDur) slots.push(["LONGEST SESSION", behavior.longestDur]);
-            if (behavior.tools.length > 0) {
-              slots.push([
-                "TOP TOOLS",
-                behavior.tools.map(function (t) { return t.name; }).join(" · "),
-              ]);
-            }
-            const slotW = 528 / slots.length;
-            slots.forEach(function (slot, idx) {
-              const sx = 602 + idx * slotW;
-              if (idx > 0) {
-                ctx.strokeStyle = palette.border;
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.moveTo(sx - 10, 346);
-                ctx.lineTo(sx - 10, 388);
-                ctx.stroke();
-              }
-              ctx.textAlign = "left";
-              ctx.textBaseline = "alphabetic";
-              ctx.fillStyle = palette.muted;
-              ctx.font = "600 10.5px " + sans;
-              ctx.fillText(slot[0], sx, 358);
-              ctx.fillStyle = palette.fg;
-              ctx.font = "650 15px " + mono;
-              ctx.fillText(fitText(slot[1], slotW - 18), sx, 384);
-            });
-          }
-
-          const bottomY = behavior.hasAny ? 416 : 380;
-          const bottomH = behavior.hasAny ? 188 : 224;
-          drawPanel(576, bottomY, 580, bottomH);
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "600 12.5px " + sans;
-          ctx.fillText("MONTHLY CADENCE", 602, bottomY + 30);
-          ctx.textAlign = "right";
-          ctx.fillStyle = palette.fg;
-          ctx.font = "600 13.5px " + mono;
-          ctx.fillText(fitText(peakMonthLabel, 340), 1130, bottomY + 30);
-
-          const sparkTop = bottomY + 46;
-          const sparkH = behavior.hasAny ? 82 : 108;
-          drawSparkline(602, sparkTop, 528, sparkH, sparkTop + sparkH + 17, series);
-
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "400 13.5px " + sans;
-          ctx.fillText("Busiest day", 602, bottomY + bottomH - 16);
-          ctx.textAlign = "right";
-          ctx.fillStyle = palette.fg;
-          ctx.font = "600 13.5px " + mono;
-          ctx.fillText(fitText(peakDayText, 410), 1130, bottomY + bottomH - 16);
-        } else {
-          // Bento Layout
-          // Panel 1: Output tokens + 4-part breakdown + Cost/Privacy strip
-          drawPanel(44, 86, 620, 266);
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "600 12.5px " + sans;
-          ctx.fillText("OUTPUT TOKENS GENERATED", 70, 118);
-          ctx.textAlign = "right";
-          ctx.font = "500 13.5px " + mono;
-          ctx.fillText(fmtTokens(r.totalTokens) + " total", 638, 118);
-
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.fg;
-          ctx.font = "700 56px " + mono;
-          const heroStr = fmtTokens(totals.outputTokens);
-          ctx.fillText(heroStr, 70, 182);
-          const heroW = ctx.measureText(heroStr).width;
-          ctx.fillStyle = palette.muted;
-          ctx.font = "500 19px " + sans;
-          ctx.fillText("output tokens", 82 + heroW, 180);
-
-          const bCellW = (568 - 24) / 4;
-          breakdownItems.forEach(function (pair, idx) {
-            const cx = 70 + idx * (bCellW + 8);
-            roundRectPath(cx, 204, bCellW, 56, 9);
-            ctx.fillStyle = palette.surface2;
-            ctx.fill();
-            ctx.strokeStyle = palette.border;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            ctx.textAlign = "left";
-            ctx.fillStyle = palette.fg;
-            ctx.font = "650 16px " + mono;
-            ctx.fillText(pair[1], cx + 11, 229);
-            ctx.fillStyle = palette.muted;
-            ctx.font = "400 11.5px " + sans;
-            ctx.fillText(pair[0], cx + 11, 248);
-          });
-
-          drawCostRow(70, 638, 282, 320, costInfo);
-
-          // Panel 2: Providers & Top Model
-          drawPanel(684, 86, 472, 266);
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "600 12.5px " + sans;
-          ctx.fillText("PROVIDERS & TOP MODEL", 710, 118);
-          ctx.textAlign = "right";
-          ctx.font = "500 13px " + mono;
-          ctx.fillText(providers.length + " active", 1130, 118);
-
-          drawShareBar(710, 136, 420, 10);
-
-          if (providers.length > 0) {
-            let py = 176;
-            providers.slice(0, 4).forEach(function (p) {
-              ctx.beginPath();
-              ctx.arc(716, py - 5, 4.5, 0, Math.PI * 2);
-              ctx.fillStyle = providerColor(p.provider, state.theme);
-              ctx.fill();
-              ctx.fillStyle = palette.fg;
-              ctx.font = "500 15.5px " + sans;
-              ctx.textAlign = "left";
-              ctx.fillText(providerLabel(p.provider), 730, py);
-              ctx.fillStyle = palette.muted;
-              ctx.font = "500 14.5px " + mono;
-              ctx.textAlign = "right";
-              ctx.fillText(fmtTokens(p.tokens && p.tokens.outputTokens) + " out · " + fmtPct(p.share), 1130, py);
-              py += 30;
-            });
-          } else {
-            ctx.textAlign = "left";
-            ctx.fillStyle = palette.muted;
-            ctx.font = "400 14.5px " + sans;
-            ctx.fillText("No provider sessions recorded in " + r.year + ".", 710, 184);
-          }
-
-          ctx.strokeStyle = palette.border;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(710, 294);
-          ctx.lineTo(1130, 294);
-          ctx.stroke();
-
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "400 13.5px " + mono;
-          ctx.fillText("Top model", 710, 324);
-          ctx.textAlign = "right";
-          ctx.fillStyle = palette.fg;
-          ctx.font = "650 14.5px " + mono;
-          ctx.fillText(fitText(topModelText, 315), 1130, 324);
-
-          // Panel 3: Monthly rhythm
-          drawPanel(44, 370, 620, 234);
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "600 12.5px " + sans;
-          ctx.fillText("MONTHLY RHYTHM", 70, 402);
-          ctx.textAlign = "right";
-          ctx.fillStyle = palette.fg;
-          ctx.font = "600 14px " + mono;
-          ctx.fillText(fitText(peakMonthLabel, 360), 638, 402);
-
-          drawSparkline(70, 424, 568, 108, 550, series);
-
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "400 14px " + sans;
-          ctx.fillText("Busiest day", 70, 582);
-          ctx.textAlign = "right";
-          ctx.fillStyle = palette.fg;
-          ctx.font = "600 14px " + mono;
-          ctx.fillText(fitText(peakDayText, 440), 638, 582);
-
-          // Panel 4: Activity & behavioral signals
-          drawPanel(684, 370, 472, 234);
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
-          ctx.fillStyle = palette.muted;
-          ctx.font = "600 12.5px " + sans;
-          ctx.fillText("ACTIVITY & SIGNALS", 710, 402);
-          ctx.textAlign = "right";
-          ctx.font = "500 13px " + mono;
-          ctx.fillText(fitText(archNote, 230), 1130, 402);
-
-          const kw = (420 - 20) / 3;
-          if (behavior.hasAny) {
-            kpis.forEach(function (pair, idx) {
-              const kx = 710 + idx * (kw + 10);
-              roundRectPath(kx, 420, kw, 84, 10);
-              ctx.fillStyle = palette.surface2;
-              ctx.fill();
-              ctx.strokeStyle = palette.border;
-              ctx.lineWidth = 1;
-              ctx.stroke();
-
-              ctx.textAlign = "left";
-              ctx.fillStyle = palette.fg;
-              ctx.font = "700 24px " + mono;
-              ctx.fillText(fitText(pair[0], kw - 22), kx + 12, 458);
-              ctx.fillStyle = palette.muted;
-              ctx.font = "400 12.5px " + sans;
-              ctx.fillText(pair[1], kx + 12, 486);
-            });
-
-            roundRectPath(710, 518, 420, 66, 10);
-            ctx.fillStyle = palette.surface2;
-            ctx.fill();
-            ctx.strokeStyle = palette.border;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            const hasTopRow = Boolean(behavior.peakHour || behavior.longestDur);
-            const hasTools = behavior.tools.length > 0;
-            const row1Y = hasTopRow && hasTools ? 543 : 556;
-            const row2Y = hasTopRow && hasTools ? 569 : 556;
-
-            if (hasTopRow) {
-              ctx.textBaseline = "alphabetic";
-              ctx.textAlign = "left";
-              let leftX = 724;
-              if (behavior.peakHour) {
-                ctx.fillStyle = palette.muted;
-                ctx.font = "400 12px " + sans;
-                ctx.fillText("Peak hour", leftX, row1Y);
-                leftX += ctx.measureText("Peak hour").width + 7;
-                ctx.fillStyle = palette.fg;
-                ctx.font = "650 13.5px " + mono;
-                ctx.fillText(behavior.peakHour, leftX, row1Y);
-              }
-              if (behavior.longestDur) {
-                ctx.textAlign = behavior.peakHour ? "right" : "left";
-                const valStr = behavior.longestDur;
-                if (behavior.peakHour) {
-                  ctx.fillStyle = palette.fg;
-                  ctx.font = "650 13.5px " + mono;
-                  ctx.fillText(valStr, 1116, row1Y);
-                  const valW = ctx.measureText(valStr).width;
-                  ctx.fillStyle = palette.muted;
-                  ctx.font = "400 12px " + sans;
-                  ctx.fillText("Longest session", 1116 - valW - 7, row1Y);
-                } else {
-                  ctx.fillStyle = palette.muted;
-                  ctx.font = "400 12px " + sans;
-                  ctx.fillText("Longest session", 724, row1Y);
-                  const lblW = ctx.measureText("Longest session").width;
-                  ctx.fillStyle = palette.fg;
-                  ctx.font = "650 13.5px " + mono;
-                  ctx.fillText(valStr, 724 + lblW + 7, row1Y);
-                }
-              }
-            }
-
-            if (hasTools) {
-              ctx.textBaseline = "alphabetic";
-              ctx.textAlign = "left";
-              ctx.fillStyle = palette.muted;
-              ctx.font = "400 12px " + sans;
-              ctx.fillText("Top tools", 724, row2Y);
-              const lblW = ctx.measureText("Top tools").width;
-              ctx.fillStyle = palette.fg;
-              ctx.font = "650 13.5px " + mono;
-              const toolStr = behavior.tools.map(function (t) { return t.name; }).join(" · ");
-              ctx.fillText(fitText(toolStr, 392 - lblW - 8), 724 + lblW + 8, row2Y);
-            }
-          } else {
-            kpis.forEach(function (pair, idx) {
-              const kx = 710 + idx * (kw + 10);
-              roundRectPath(kx, 434, kw, 138, 11);
-              ctx.fillStyle = palette.surface2;
-              ctx.fill();
-              ctx.strokeStyle = palette.border;
-              ctx.lineWidth = 1;
-              ctx.stroke();
-
-              ctx.textAlign = "left";
-              ctx.fillStyle = palette.fg;
-              ctx.font = "700 28px " + mono;
-              ctx.fillText(fitText(pair[0], kw - 24), kx + 14, 496);
-              ctx.fillStyle = palette.muted;
-              ctx.font = "400 13.5px " + sans;
-              ctx.fillText(pair[1], kx + 14, 536);
-            });
-          }
-        }
-
-        // Coverage Footer
-        ctx.strokeStyle = palette.border;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(44, 620);
-        ctx.lineTo(W - 44, 620);
-        ctx.stroke();
-
+      function draw(ctx, str, x, top, o) {
+        const y = baseline(ctx, o, top, o.lineHeight);
+        setFont(ctx, o);
+        ctx.fillStyle = o.color || C.text;
+        ctx.textAlign = o.align || "left";
         ctx.textBaseline = "alphabetic";
-        ctx.textAlign = "left";
-        ctx.fillStyle = palette.subtle;
-        ctx.font = "400 13px " + mono;
-        const covFull = "Coverage: " + buildCoverageString(r);
-        ctx.fillText(fitText(covFull, W - 44 - 44 - 110), 44, 649);
-
-        ctx.textAlign = "right";
-        ctx.fillStyle = palette.muted;
-        ctx.font = "500 13px " + mono;
-        ctx.fillText("agentyear", W - 44, 649);
-
-        return canvas;
-      }
-
-      function renderPrivacyDialog() {
-        const body = document.getElementById("privacy-dialog-body");
-        const r = state.report;
-        if (!r) return;
-
-        const totals = r.totals || {};
-        const providers = Array.isArray(r.providers) ? r.providers : [];
-        const behavior = extractBehavioralSignals(r);
-
-        function row(label, value) {
-          return (
-            '<div class="audit-row">' +
-              '<div class="audit-k">' + escapeHtml(label) + '</div>' +
-              '<div class="audit-v">' + escapeHtml(value) + '</div>' +
-            '</div>'
-          );
+        let out = str;
+        if (o.maxWidth && ctx.measureText(out).width > o.maxWidth) {
+          while (out.length > 1 && ctx.measureText(out + "…").width > o.maxWidth) out = out.slice(0, -1);
+          out = out.trimEnd() + "…";
         }
-
-        const costSectionRows = state.hideUsd
-          ? row("USD visibility", "Hidden (Hide USD toggle active — omitted from card and exported PNG)")
-          : row("Est. API value", fmtUsd(r.costUsd) || "Unpriced") +
-            row("Cache savings", typeof r.cacheSavingsUsd === "number" && r.cacheSavingsUsd > 0 ? fmtUsd(r.cacheSavingsUsd) : "None / unpriced") +
-            (safeNum(r.unpricedSessionCount) > 0
-              ? row("Unpriced sessions", String(r.unpricedSessionCount))
-              : "");
-
-        const providerRows = providers.length > 0
-          ? providers
-              .map(function (p) {
-                return row(
-                  providerLabel(p.provider),
-                  fmtTokens(p.tokens && p.tokens.outputTokens) + " out · " +
-                    fmtTokens(p.totalTokens) + " total · " +
-                    fmtPct(p.share) + " · " +
-                    safeNum(p.sessionCount).toLocaleString("en-US") + " sessions"
-                );
-              })
-              .join("")
-          : row("Providers", "None recorded");
-
-        const behaviorRows = behavior.hasAny
-          ? (behavior.peakHour ? row("Peak local hour", behavior.peakHour) : "") +
-            (behavior.longestDur ? row("Longest session", behavior.longestDur + " (session ID omitted from card)") : "") +
-            (behavior.tools.length > 0
-              ? row(
-                  "Top tools (top 3)",
-                  behavior.tools
-                    .map(function (t) {
-                      return t.name + " (" + safeNum(t.calls).toLocaleString("en-US") + ")";
-                    })
-                    .join(", ")
-                )
-              : "")
-          : row("Behavioral signals", "None present (omitted from card)");
-
-        const coverageRows =
-          row("Footer line", buildCoverageString(r)) +
-          (Array.isArray(r.coverage)
-            ? r.coverage
-                .filter(function (c) { return c && c.partial && c.partialReason; })
-                .map(function (c) {
-                  return row(providerLabel(c.provider) + " note", c.partialReason);
-                })
-                .join("")
-            : "");
-
-        body.innerHTML =
-          '<div class="privacy-banner">' +
-            '<strong>Zero prompts · Zero repo names · Zero filesystem paths.</strong> ' +
-            'Only aggregated numeric counts, model/provider labels, and calendar date spans shown below appear on the card or exported PNG. Everything is generated locally in your browser.' +
-          '</div>' +
-
-          '<div>' +
-            '<h3 class="audit-section-title">Summary &amp; tokens</h3>' +
-            '<div class="audit-list">' +
-              row("Year & span", r.year + " · " + fmtDateSpan(r.dateSpan, r.year)) +
-              row("Host time zone", r.hostTimeZone || "Unknown") +
-              row("Archetype", (r.archetype ? r.archetype.title + " (" + r.archetype.note + ")" : "None")) +
-              row("Output tokens", fmtTokens(totals.outputTokens) + " (" + safeNum(totals.outputTokens).toLocaleString("en-US") + ")") +
-              (safeNum(totals.reasoningTokens) > 0
-                ? row("Reasoning (subset of output)", fmtTokens(totals.reasoningTokens) + " (never billed separately)")
-                : "") +
-              row("Uncached input", fmtTokens(totals.uncachedInputTokens)) +
-              row("Cache read", fmtTokens(totals.cachedInputTokens)) +
-              row("Cache write", fmtTokens(totals.cacheCreationTokens)) +
-              row("Total tokens", fmtTokens(r.totalTokens)) +
-            '</div>' +
-          '</div>' +
-
-          '<div>' +
-            '<h3 class="audit-section-title">Cost &amp; activity</h3>' +
-            '<div class="audit-list">' +
-              costSectionRows +
-              row("Active days / Sessions / Streak", safeNum(r.activeDays) + " days · " + safeNum(r.sessionCount).toLocaleString("en-US") + " sessions · " + safeNum(r.longestStreakDays) + "d best streak") +
-              row("Top model", r.topModel ? r.topModel.model + " (" + fmtPct(r.topModel.share) + ")" : "None") +
-              row("Busiest day", r.peakDay ? r.peakDay.localDay + " · " + fmtTokens(r.peakDay.outputTokens) + " out / " + fmtTokens(r.peakDay.totalTokens) + " total" : "None") +
-            '</div>' +
-          '</div>' +
-
-          '<div>' +
-            '<h3 class="audit-section-title">Providers</h3>' +
-            '<div class="audit-list">' + providerRows + '</div>' +
-          '</div>' +
-
-          '<div>' +
-            '<h3 class="audit-section-title">Behavioral highlights</h3>' +
-            '<div class="audit-list">' + behaviorRows + '</div>' +
-          '</div>' +
-
-          '<div>' +
-            '<h3 class="audit-section-title">Coverage footer</h3>' +
-            '<div class="audit-list">' + coverageRows + '</div>' +
-          '</div>';
+        ctx.fillText(out, x, y);
+        return ctx.measureText(out).width;
+      }
+      function wrap(ctx, str, maxWidth, o) {
+        setFont(ctx, o);
+        const lines = [];
+        let line = "";
+        String(str).split(/\s+/).forEach(function (word) {
+          const next = line ? line + " " + word : word;
+          if (line && ctx.measureText(next).width > maxWidth) {
+            lines.push(line);
+            line = word;
+          } else {
+            line = next;
+          }
+        });
+        if (line) lines.push(line);
+        return lines;
+      }
+      function rule(ctx, x, y, w, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, w, 1);
+      }
+      function roundRect(ctx, x, y, w, h, r, color) {
+        if (w <= 0 || h <= 0) return;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
+        ctx.fill();
+      }
+      function dot(ctx, x, top, o, color) {
+        const lh = o.lineHeight || normalLineHeight(ctx, o);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x + o.size * 0.32, top + lh / 2, o.size * 0.32, 0, Math.PI * 2);
+        ctx.fill();
+        return o.size * 0.64;
+      }
+      function hexToRgb(hex) {
+        const v = parseInt(hex.slice(1), 16);
+        return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+      }
+      function mix(a, b, t) {
+        const x = hexToRgb(a);
+        const y = hexToRgb(b);
+        return "rgb(" + x.map(function (c, i) { return Math.round(c * t + y[i] * (1 - t)); }).join(",") + ")";
       }
 
-      let toastTimer = null;
-      function flashToast(msg) {
-        const el = document.getElementById("export-toast");
-        el.textContent = msg;
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () {
-          el.textContent = "";
-        }, 3200);
-      }
+      // ---------- evidence charts ----------
+      // Each chart draws into a box and owns its title; `s` carries the format's sizes.
 
-      async function loadRecap() {
-        state.loading = true;
-        state.error = null;
-        setExportButtonsEnabled(false);
-        renderCard();
-        renderStudioNote(null);
-
-        try {
-          const response = await fetch("/api/recap.json", {
-            headers: { Accept: "application/json" },
-            cache: "no-store",
-          });
-          if (!response.ok) {
-            throw new Error("HTTP " + response.status + " " + response.statusText);
-          }
-          const payload = await response.json();
-          if (!payload || typeof payload !== "object" || typeof payload.year !== "number") {
-            throw new Error("Invalid RecapReport payload from /api/recap.json");
-          }
-          state.report = payload;
-          state.loading = false;
-          state.error = null;
-          document.title = "agentyear · " + payload.year + " Recap Studio";
-          setExportButtonsEnabled(true);
-          renderCard();
-          renderStudioNote(payload);
-        } catch (err) {
-          state.report = null;
-          state.loading = false;
-          state.error = err && err.message ? err.message : "Failed to fetch /api/recap.json";
-          setExportButtonsEnabled(false);
-          renderCard();
-          renderStudioNote(null);
+      function evidenceTitle(ev, year) {
+        switch (ev.kind) {
+          case "agent-months": return "Agent mix by month";
+          case "hours": return "Sessions by hour of day";
+          case "streak-grid": return "Every day of " + year + " · longest streak highlighted";
+          case "weekdays": return "Active days by weekday";
+          case "longest-sessions": return "Your longest sessions";
+          case "sessions-per-day": return "Active days by sessions per day";
+          case "agent-models": return "Models inside " + providerLabel(ev.provider);
+          case "day-grid": return "Every day of " + year;
         }
+        return "";
       }
 
-      // Toolbar event listeners
-      document.getElementById("btn-bento").addEventListener("click", function () {
-        state.layout = "bento";
-        renderCard();
-      });
+      function bars(ctx, x, top, w, h, values, colors, s) {
+        const n = values.length;
+        const bw = (w - s.gap * (n - 1)) / n;
+        const max = Math.max.apply(null, values.concat([0]));
+        values.forEach(function (v, i) {
+          const bh = h * (0.04 + 0.92 * (max > 0 ? v / max : 0));
+          roundRect(ctx, x + i * (bw + s.gap), top + h - bh, bw, bh, s.radius, colors[i]);
+        });
+        return function center(i) { return x + i * (bw + s.gap) + bw / 2; };
+      }
 
-      document.getElementById("btn-editorial").addEventListener("click", function () {
-        state.layout = "editorial";
-        renderCard();
-      });
+      function axisLabels(ctx, labels, top, s) {
+        const o = { size: s.axis, family: "mono", color: C.axis };
+        labels.forEach(function (l) { draw(ctx, l.text, l.x, top, Object.assign({ align: l.align || "center" }, o)); });
+      }
 
-      document.getElementById("btn-dark").addEventListener("click", function () {
-        state.theme = "dark";
-        applyPageThemeOverride("dark");
-        renderCard();
-      });
+      function chartHeight(ctx, ev, s) {
+        const axis = normalLineHeight(ctx, { size: s.axis, family: "mono" });
+        if (ev.kind === "streak-grid" || ev.kind === "day-grid") return gridHeight(s);
+        if (ev.kind === "agent-models") return s.chart + s.axisGap + axis;
+        return s.chart + s.axisGap + axis;
+      }
 
-      document.getElementById("btn-light").addEventListener("click", function () {
-        state.theme = "light";
-        applyPageThemeOverride("light");
-        renderCard();
-      });
+      function gridHeight(s) {
+        return 7 * s.cellH + 6 * s.cellGap;
+      }
 
-      document.getElementById("btn-hide-usd").addEventListener("click", function () {
-        state.hideUsd = !state.hideUsd;
-        renderCard();
-        const dialog = document.getElementById("privacy-dialog");
-        if (dialog && dialog.open) {
-          renderPrivacyDialog();
-        }
-      });
-
-      const privacyDialog = document.getElementById("privacy-dialog");
-      document.getElementById("btn-whats-on-card").addEventListener("click", function () {
-        if (!state.report) return;
-        renderPrivacyDialog();
-        privacyDialog.showModal();
-      });
-
-      document.getElementById("btn-close-privacy").addEventListener("click", function () {
-        privacyDialog.close();
-      });
-
-      // Fallback light-dismiss for browsers without native <dialog closedby="any"> support
-      if (!("closedBy" in HTMLDialogElement.prototype)) {
-        privacyDialog.addEventListener("click", function (event) {
-          if (event.target !== privacyDialog) return;
-          const rect = privacyDialog.getBoundingClientRect();
-          const isInside =
-            rect.top <= event.clientY &&
-            event.clientY <= rect.top + rect.height &&
-            rect.left <= event.clientX &&
-            event.clientX <= rect.left + rect.width;
-          if (!isInside) {
-            privacyDialog.close();
-          }
+      function drawGrid(ctx, ev, x, top, w, s, accent, streak) {
+        const days = Array.isArray(ev.dailyOutputTokens) ? ev.dailyOutputTokens : [];
+        const offset = (new Date(Date.UTC(ev.year, 0, 1)).getUTCDay() + 6) % 7;
+        const cols = Math.ceil((offset + days.length) / 7);
+        const cw = Math.min(s.cellMaxW, (w - s.cellGap * (cols - 1)) / cols);
+        const max = Math.max.apply(null, days.concat([0]));
+        days.forEach(function (tokens, i) {
+          if (i > ev.lastDayIndex) return;
+          const slot = offset + i;
+          const cx = x + Math.floor(slot / 7) * (cw + s.cellGap);
+          const cy = top + (slot % 7) * (s.cellH + s.cellGap);
+          const level = max > 0 && tokens > 0 ? 0.15 + 0.85 * Math.sqrt(tokens / max) : 0;
+          let color = C.cellIdle;
+          if (streak && i >= ev.streakStartIndex && i <= ev.streakEndIndex) color = accent;
+          else if (level > 0) color = streak ? mix(C.text, C.cellBase, 0.1 + level * 0.3) : mix(accent, C.cellBase, 0.15 + level * 0.6);
+          roundRect(ctx, cx, cy, cw, s.cellH, s.cellRadius, color);
         });
       }
 
-      document.getElementById("btn-download-png").addEventListener("click", function () {
-        if (!state.report) return;
-        const canvas = renderCardToCanvas();
-        const filename = "agentyear-" + state.report.year + ".png";
-        const triggerDownload = function (href, revokeAfter) {
-          const link = document.createElement("a");
-          link.download = filename;
-          link.href = href;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          if (revokeAfter) {
-            setTimeout(function () {
-              URL.revokeObjectURL(href);
-            }, 1000);
-          }
-          flashToast("Downloaded " + filename + " (2400×1350)");
-        };
-
-        if (typeof canvas.toBlob === "function") {
-          canvas.toBlob(function (blob) {
-            if (blob) {
-              triggerDownload(URL.createObjectURL(blob), true);
-            } else {
-              triggerDownload(canvas.toDataURL("image/png"), false);
-            }
-          }, "image/png");
-        } else {
-          triggerDownload(canvas.toDataURL("image/png"), false);
-        }
-      });
-
-      document.getElementById("btn-copy-png").addEventListener("click", function () {
-        if (!state.report) return;
-        const canvas = renderCardToCanvas();
-        if (typeof canvas.toBlob !== "function") {
-          flashToast("Clipboard export unavailable; use Download PNG");
+      function drawEvidence(ctx, ev, x, top, w, chartH, s, accent) {
+        const axisTop = top + chartH + s.axisGap;
+        if (ev.kind === "agent-months") {
+          const providers = ev.providers || [];
+          const months = ev.monthlyOutputTokens || [];
+          const colW = (w - s.gap * 11) / 12;
+          const max = Math.max.apply(null, months.map(function (m) { return m.reduce(function (a, b) { return a + b; }, 0); }).concat([0]));
+          const scale = max > 0 ? (chartH - s.segGap * (providers.length - 1)) / max : 0;
+          months.forEach(function (row, mi) {
+            let y = top + chartH;
+            row.forEach(function (v, pi) {
+              if (!(v > 0)) return;
+              const h = Math.max(1, v * scale);
+              roundRect(ctx, x + mi * (colW + s.gap), y - h, colW, h, s.segRadius, providerColor(providers[pi]));
+              y -= h + s.segGap;
+            });
+          });
+          axisLabels(ctx, "JFMAMJJASOND".split("").map(function (l, i) {
+            return { text: l, x: x + i * (colW + s.gap) + colW / 2 };
+          }), axisTop, s);
           return;
         }
-        canvas.toBlob(async function (blob) {
-          if (!blob) {
-            flashToast("PNG export failed");
-            return;
+        if (ev.kind === "hours") {
+          const hl = new Set(ev.highlightHours || []);
+          const values = (ev.sessionsByHour || []).slice(0, 24);
+          const center = bars(ctx, x, top, w, chartH, values, values.map(function (_, h) { return hl.has(h) ? accent : C.bar; }), s);
+          axisLabels(ctx, [0, 6, 12, 18, 23].map(function (h) {
+            return { text: String(h).padStart(2, "0"), x: center(h) };
+          }), axisTop, s);
+          return;
+        }
+        if (ev.kind === "weekdays") {
+          const values = (ev.activeDaysByWeekday || []).slice(0, 7);
+          const center = bars(ctx, x, top, w, chartH, values, values.map(function (_, d) { return d >= 5 ? accent : C.bar; }), Object.assign({}, s, { gap: s.gap * 4 }));
+          axisLabels(ctx, WEEKDAYS.map(function (d, i) { return { text: d.toUpperCase(), x: center(i) }; }), axisTop, s);
+          return;
+        }
+        if (ev.kind === "longest-sessions") {
+          const values = (ev.durationsMs || []).slice(0, 10);
+          const slots = 10;
+          const slotW = (w - s.gap * 2 * (slots - 1)) / slots;
+          const max = Math.max.apply(null, values.concat([0]));
+          values.forEach(function (v, i) {
+            const bh = chartH * (0.04 + 0.92 * (max > 0 ? v / max : 0));
+            const bx = x + i * (slotW + s.gap * 2);
+            roundRect(ctx, bx, top + chartH - bh, slotW, bh, s.radius, v >= ev.highlightFromMs ? accent : C.bar);
+            axisLabels(ctx, [{ text: fmtDuration(v) || "", x: bx + slotW / 2 }], axisTop, s);
+          });
+          return;
+        }
+        if (ev.kind === "sessions-per-day") {
+          const values = ev.activeDaysBySessionCount || [];
+          const center = bars(ctx, x, top, w, chartH, values, values.map(function (_, i) { return i + 1 >= ev.highlightFrom ? accent : C.bar; }), s);
+          axisLabels(ctx, values.map(function (_, i) {
+            return { text: i === values.length - 1 ? i + 1 + "+" : String(i + 1), x: center(i) };
+          }), axisTop, s);
+          return;
+        }
+        if (ev.kind === "agent-models") {
+          const models = (ev.models || []).slice(0, 5);
+          const area = chartH + s.axisGap + normalLineHeight(ctx, { size: s.axis, family: "mono" });
+          const rowH = area / 5;
+          const o = { size: s.modelFont, family: "mono", lineHeight: rowH };
+          const nameW = w * 0.34;
+          const pctW = w * 0.08;
+          models.forEach(function (m, i) {
+            const rowTop = top + i * rowH;
+            draw(ctx, m.model, x, rowTop, Object.assign({ color: C.text, maxWidth: nameW - 16 }, o));
+            const trackX = x + nameW;
+            const trackW = w - nameW - pctW;
+            const barH = Math.max(4, rowH * 0.32);
+            roundRect(ctx, trackX, rowTop + (rowH - barH) / 2, trackW, barH, s.radius, C.cellIdle);
+            roundRect(ctx, trackX, rowTop + (rowH - barH) / 2, Math.max(barH, trackW * num(m.share)), barH, s.radius, i === 0 ? accent : C.bar);
+            draw(ctx, fmtPct(m.share), x + w, rowTop, Object.assign({ color: C.text, align: "right" }, o));
+          });
+          return;
+        }
+        if (ev.kind === "streak-grid" || ev.kind === "day-grid") {
+          drawGrid(ctx, ev, x, top, w, s, accent, ev.kind === "streak-grid");
+        }
+      }
+
+      // ---------- shared blocks ----------
+
+      function drawLabel(ctx, str, x, top, s) {
+        return draw(ctx, str.toUpperCase(), x, top, { size: s.label, family: "mono", spacing: s.label * 0.12, color: C.label });
+      }
+
+      function drawDonut(ctx, card, x, top, size) {
+        const k = size / 100;
+        const cx = x + size / 2;
+        const cy = top + size / 2;
+        const r = 38 * k;
+        const gap = 3 / 38;
+        ctx.lineWidth = 11 * k;
+        ctx.lineCap = "butt";
+        let angle = -Math.PI / 2;
+        card.mix.forEach(function (m) {
+          const sweep = m.share * Math.PI * 2;
+          ctx.strokeStyle = m.color;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, angle, angle + Math.max(0.001, sweep - (card.mix.length > 1 ? gap : 0)));
+          ctx.stroke();
+          angle += sweep;
+        });
+        const big = { size: 19 * k, weight: 600, color: C.text, align: "center" };
+        setFont(ctx, big);
+        ctx.fillStyle = C.text;
+        ctx.textAlign = "center";
+        ctx.fillText(String(card.agentCount), cx, top + 49 * k);
+        setFont(ctx, { size: 8 * k * (size > 150 ? 0.875 : 1), family: "mono", spacing: k });
+        ctx.fillStyle = C.label;
+        ctx.fillText(card.agentCount === 1 ? "AGENT" : "AGENTS", cx, top + 63 * k);
+      }
+
+      function drawMixLegend(ctx, card, x, top, w, o, rowGap) {
+        const lh = normalLineHeight(ctx, o);
+        card.mix.forEach(function (m, i) {
+          const rowTop = top + i * (lh + rowGap);
+          const dw = dot(ctx, x, rowTop, o, m.color);
+          draw(ctx, "\u00a0 " + m.label, x + dw, rowTop, Object.assign({ color: C.muted }, o));
+          draw(ctx, fmtPct(m.share), x + w, rowTop, Object.assign({ color: C.text, weight: 500, align: "right" }, o));
+        });
+        return card.mix.length * lh + Math.max(0, card.mix.length - 1) * rowGap;
+      }
+
+      function legendItems(ctx, card, x, top, maxW, o, gapX, gapY, boldPct) {
+        let cx = x;
+        let cy = top;
+        const lh = normalLineHeight(ctx, o);
+        card.mix.forEach(function (m) {
+          const pct = fmtPct(m.share);
+          const itemW = o.size * 0.64 + width(ctx, " " + m.label + " ", o) + width(ctx, pct, Object.assign({}, o, { weight: boldPct ? 500 : 400 }));
+          if (cx > x && cx + itemW > x + maxW) {
+            cx = x;
+            cy += lh + gapY;
           }
+          cx += dot(ctx, cx, cy, o, m.color);
+          cx += draw(ctx, " " + m.label + " ", cx, cy, Object.assign({}, o));
+          cx += draw(ctx, pct, cx, cy, Object.assign({}, o, boldPct ? { weight: 500, color: C.text } : {}));
+          cx += gapX;
+        });
+        return cy + lh - top;
+      }
+
+      function drawTop(ctx, card, x, top, w, size) {
+        const o = { size: size, spacing: size * 0.1, color: C.label };
+        const lw = draw(ctx, "AGENTYEAR", x, top, Object.assign({}, o, { color: C.text, weight: 500 }));
+        draw(ctx, " \u00a0/\u00a0 " + card.year, x + lw, top, o);
+        draw(ctx, card.span.toUpperCase(), x + w, top, Object.assign({ align: "right" }, o));
+        return normalLineHeight(ctx, o);
+      }
+
+      // ---------- horizontal 1200x675 ----------
+
+      const H_SIZES = {
+        label: 11, axis: 10, chart: 118, axisGap: 6, gap: 4, radius: 2, segGap: 2, segRadius: 1.5,
+        cellH: 13, cellGap: 3, cellMaxW: 10.5, cellRadius: 2, modelFont: 12,
+      };
+
+      function drawHorizontal(ctx, card) {
+        const W = 1200, X = 56, R = 1144, T = 46, B = 635;
+        const p = card.persona;
+        const colW = 684;
+        const sideX = R - 340;
+
+        let y = T + drawTop(ctx, card, X, T, R - X, 12.5) + 30;
+        const mainTop = y;
+
+        const eyebrow = { size: 12, family: "mono", spacing: 12 * 0.14, color: p.accent };
+        draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
+        y += normalLineHeight(ctx, eyebrow) + 10;
+
+        let titleSize = 74;
+        while (titleSize > 52 && width(ctx, p.title, { size: titleSize, family: "serif", spacing: -titleSize * 0.01 }) > colW) titleSize -= 2;
+        const title = { size: titleSize, family: "serif", spacing: -titleSize * 0.01, lineHeight: titleSize * 0.95 };
+        draw(ctx, p.title, X, y, title);
+        y += title.lineHeight + 12;
+
+        const line = { size: 18, color: C.muted };
+        const lineH = normalLineHeight(ctx, line);
+        wrap(ctx, p.line, 560, line).slice(0, 2).forEach(function (l) {
+          draw(ctx, l, X, y, line);
+          y += lineH;
+        });
+        y += 28;
+
+        const hero = { size: 116, weight: 600, spacing: -116 * 0.05, lineHeight: 116 * 0.9 };
+        draw(ctx, card.hero, X, y, hero);
+        y += hero.lineHeight + 10;
+        draw(ctx, "output tokens written by your agents", X, y, { size: 15.5, color: C.muted });
+
+        rule(ctx, sideX, mainTop, 340, C.rule);
+        let sy = mainTop + 1;
+        const statKey = { size: 14.5, color: C.muted };
+        const statVal = { size: 17, weight: 500, color: C.text, align: "right" };
+        const rowLh = normalLineHeight(ctx, statVal);
+        card.stats.forEach(function (s) {
+          const keyW = draw(ctx, s[0], sideX, sy + 10.5, Object.assign({ lineHeight: rowLh }, statKey));
+          draw(ctx, s[1], R, sy + 10.5, Object.assign({ lineHeight: rowLh, maxWidth: 340 - keyW - 20 }, statVal));
+          sy += 10.5 + rowLh + 10.5;
+          rule(ctx, sideX, sy, 340, C.rule);
+          sy += 1;
+        });
+
+        const footO = { size: 11, family: "mono", color: C.foot };
+        const footTextTop = B - normalLineHeight(ctx, footO);
+        const footRuleY = footTextTop - 12 - 1;
+        rule(ctx, X, footRuleY, R - X, C.footRule);
+        const cmdW = width(ctx, "npx agentyear", footO);
+        draw(ctx, "npx agentyear", R, footTextTop, Object.assign({ align: "right" }, footO));
+        draw(ctx, card.coverage, X, footTextTop, Object.assign({ maxWidth: R - X - cmdW - 32 }, footO));
+
+        const bottom = footRuleY - 18;
+        const labelH = normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" });
+        const ev = p.evidence;
+        const evTop = bottom - (labelH + 10 + chartHeight(ctx, ev, H_SIZES));
+        if (ev.kind === "agent-months") {
+          const lw = drawLabel(ctx, evidenceTitle(ev, card.year), X, evTop, H_SIZES);
+          legendItems(ctx, card, X + lw + 18, evTop, colW, { size: H_SIZES.label, family: "mono", spacing: H_SIZES.label * 0.12, color: C.label }, 18, 0, false);
+        } else {
+          drawLabel(ctx, evidenceTitle(ev, card.year), X, evTop, H_SIZES);
+        }
+        drawEvidence(ctx, ev, X, evTop + labelH + 10, colW, ev.kind === "streak-grid" || ev.kind === "day-grid" ? gridHeight(H_SIZES) : H_SIZES.chart, H_SIZES, p.accent);
+
+        if (p.id === "multi-agent-conductor") {
+          const rowO = { size: 14, color: C.muted };
+          const rowLh2 = normalLineHeight(ctx, rowO);
+          const rows = card.topModels;
+          const top = bottom - (labelH + 12 + rows.length * (8 + rowLh2 + 8 + 1));
+          drawLabel(ctx, "Top models", sideX, top, H_SIZES);
+          let ry = top + labelH + 12;
+          rows.forEach(function (m, i) {
+            const iw = draw(ctx, String(i + 1) + "\u00a0 ", sideX, ry + 8, Object.assign({}, rowO, { color: C.axis }));
+            draw(ctx, m.model, sideX + iw, ry + 8, { size: 14, family: "mono", color: C.text, maxWidth: 260 - iw });
+            draw(ctx, fmtPct(m.share), R, ry + 8, { size: 14, weight: 500, color: C.text, align: "right" });
+            ry += 8 + rowLh2 + 8;
+            rule(ctx, sideX, ry, 340, C.rule);
+            ry += 1;
+          });
+        } else {
+          const donut = 124;
+          const top = bottom - (labelH + 10 + donut);
+          drawLabel(ctx, "Agent mix", sideX, top, H_SIZES);
+          const rowTop = top + labelH + 10;
+          drawDonut(ctx, card, sideX, rowTop, donut);
+          const legendO = { size: 13 };
+          const legendH = card.mix.length * normalLineHeight(ctx, legendO) + Math.max(0, card.mix.length - 1) * 5;
+          drawMixLegend(ctx, card, sideX + donut + 22, rowTop + (donut - legendH) / 2, 340 - donut - 22, legendO, 5);
+        }
+      }
+
+      // ---------- story 1080x1920 ----------
+
+      const S_SIZES = {
+        label: 20, axis: 18, chart: 170, axisGap: 12, gap: 8, radius: 4, segGap: 4, segRadius: 3,
+        cellH: 18, cellGap: 4, cellMaxW: 18, cellRadius: 3, modelFont: 22,
+      };
+      const STORY_MIN_FOOT_GAP = 64;
+      const STORY_MIN_CHART = 110;
+
+      function drawStory(ctx, card) {
+        const X = 84, R = 996, T = 72, B = 1856;
+        const w = R - X;
+        const p = card.persona;
+        const ev = p.evidence;
+        const isGrid = ev.kind === "streak-grid" || ev.kind === "day-grid";
+
+        const footO = { size: 18, family: "mono", color: C.foot, lineHeight: 27 };
+        const cmdO = { size: 26, family: "mono", color: C.text };
+        const cmdW = width(ctx, "npx agentyear", cmdO);
+        const covLines = wrap(ctx, card.coverage, w - cmdW - 40, footO);
+        const footTextH = Math.max(covLines.length * 27, normalLineHeight(ctx, cmdO));
+        const footRuleY = B - footTextH - 26 - 1;
+
+        const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: p.accent };
+        const title = { size: 124, family: "serif", spacing: -1.24, lineHeight: 124 * 0.92 };
+        const line = { size: 32, color: C.muted, lineHeight: 32 * 1.3 };
+        const hero = { size: 212, weight: 600, spacing: -212 * 0.055, lineHeight: 212 * 0.85 };
+        const heroL = { size: 28, color: C.muted };
+        const statK = { size: 20, color: C.statKey };
+        const statV = { size: 40, weight: 500, spacing: -0.8, color: C.text };
+        const labelH = normalLineHeight(ctx, { size: S_SIZES.label, family: "mono" });
+        const titleLines = wrap(ctx, p.title, w, title);
+        const lineLines = wrap(ctx, p.line, w, line);
+        const stats = card.stats.filter(function (s) { return s[0] !== "Top model"; });
+        if (stats.length % 2 === 1) {
+          const top = card.stats.find(function (s) { return s[0] === "Top model"; });
+          if (top) stats.push(top);
+        }
+        const statRows = Math.ceil(stats.length / 2);
+        const statRowH = 17 + normalLineHeight(ctx, statK) + 6 + normalLineHeight(ctx, statV) + 17 + 1;
+        const legendO = { size: 22, color: C.muted };
+        const isConductor = p.id === "multi-agent-conductor";
+        const mixO = { size: 26, color: C.muted };
+        const mixLh = normalLineHeight(ctx, mixO);
+        const sideBody = isConductor ? card.topModels.length * mixLh + Math.max(0, card.topModels.length - 1) * 8 : 186;
+        const legendH = ev.kind === "agent-months" ? 14 + measureLegend(ctx, card, w, legendO) : 0;
+        const axisH = isGrid ? 0 : S_SIZES.axisGap + normalLineHeight(ctx, { size: S_SIZES.axis, family: "mono" });
+
+        const fixed =
+          T + normalLineHeight(ctx, { size: 24 }) +
+          64 + normalLineHeight(ctx, eyebrow) +
+          18 + titleLines.length * title.lineHeight +
+          26 + lineLines.length * line.lineHeight +
+          52 + hero.lineHeight + 18 + normalLineHeight(ctx, heroL) +
+          48 + 1 + statRows * statRowH +
+          46 + labelH + 18 + axisH + legendH +
+          46 + labelH + 22 + sideBody;
+        const naturalChart = isGrid ? gridHeight(S_SIZES) : S_SIZES.chart;
+        const room = footRuleY - STORY_MIN_FOOT_GAP - fixed;
+        const chartH = isGrid ? naturalChart : Math.max(STORY_MIN_CHART, Math.min(naturalChart, room));
+
+        let y = T + drawTop(ctx, card, X, T, w, 24) + 64;
+        draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
+        y += normalLineHeight(ctx, eyebrow) + 18;
+        titleLines.forEach(function (l) { draw(ctx, l, X, y, title); y += title.lineHeight; });
+        y += 26;
+        lineLines.forEach(function (l) { draw(ctx, l, X, y, line); y += line.lineHeight; });
+        y += 52;
+        draw(ctx, card.hero, X, y, hero);
+        y += hero.lineHeight + 18;
+        draw(ctx, "output tokens written by your agents", X, y, heroL);
+        y += normalLineHeight(ctx, heroL) + 48;
+
+        rule(ctx, X, y, w, C.rule);
+        y += 1;
+        const cellW = (w - 48) / 2;
+        stats.forEach(function (s, i) {
+          const cx = X + (i % 2) * (cellW + 48);
+          const cy = y + Math.floor(i / 2) * statRowH;
+          draw(ctx, s[0], cx, cy + 17, statK);
+          draw(ctx, s[1], cx, cy + 17 + normalLineHeight(ctx, statK) + 6, Object.assign({ maxWidth: cellW }, statV));
+          rule(ctx, cx, cy + statRowH - 1, cellW, C.rule);
+        });
+        y += statRows * statRowH + 46;
+
+        drawLabel(ctx, evidenceTitle(ev, card.year), X, y, S_SIZES);
+        y += labelH + 18;
+        drawEvidence(ctx, ev, X, y, w, chartH, S_SIZES, p.accent);
+        y += chartH + axisH;
+        if (ev.kind === "agent-months") {
+          legendItems(ctx, card, X, y + 14, w, legendO, 28, 10, true);
+          y += legendH;
+        }
+        y += 46;
+
+        if (isConductor) {
+          drawLabel(ctx, "Top models", X, y, S_SIZES);
+          y += labelH + 22;
+          card.topModels.forEach(function (m, i) {
+            const iw = draw(ctx, String(i + 1) + "\u00a0 ", X, y, Object.assign({}, mixO, { color: C.axis }));
+            draw(ctx, m.model, X + iw, y, { size: 26, family: "mono", color: C.text, maxWidth: w - iw - 120 });
+            draw(ctx, fmtPct(m.share), R, y, { size: 26, weight: 500, color: C.text, align: "right" });
+            y += mixLh + 8;
+          });
+        } else {
+          drawLabel(ctx, "Agent mix", X, y, S_SIZES);
+          y += labelH + 22;
+          drawDonut(ctx, card, X, y, 186);
+          const lh = card.mix.length * mixLh + Math.max(0, card.mix.length - 1) * 8;
+          drawMixLegend(ctx, card, X + 186 + 44, y + (186 - lh) / 2, w - 186 - 44, mixO, 8);
+        }
+
+        rule(ctx, X, footRuleY, w, C.footRule);
+        let fy = B - covLines.length * 27;
+        covLines.forEach(function (l) { draw(ctx, l, X, fy, footO); fy += 27; });
+        draw(ctx, "npx agentyear", R, B - normalLineHeight(ctx, cmdO), Object.assign({ align: "right" }, cmdO));
+      }
+
+      function measureLegend(ctx, card, maxW, o) {
+        let cx = 0;
+        let rows = 1;
+        card.mix.forEach(function (m) {
+          const itemW = o.size * 0.64 + width(ctx, " " + m.label + " ", o) + width(ctx, fmtPct(m.share), Object.assign({}, o, { weight: 500 }));
+          if (cx > 0 && cx + itemW > maxW) { rows += 1; cx = 0; }
+          cx += itemW + 28;
+        });
+        const lh = normalLineHeight(ctx, o);
+        return rows * lh + (rows - 1) * 10;
+      }
+
+      // ---------- the one renderer: preview and export share this canvas ----------
+
+      function renderCard(canvas, card, format) {
+        const f = FORMATS[format];
+        canvas.width = f.width * EXPORT_SCALE;
+        canvas.height = f.height * EXPORT_SCALE;
+        canvas.dataset.format = format;
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(EXPORT_SCALE, 0, 0, EXPORT_SCALE, 0, 0);
+        ctx.fillStyle = C.bg;
+        ctx.fillRect(0, 0, f.width, f.height);
+        (format === "story" ? drawStory : drawHorizontal)(ctx, card);
+      }
+
+      // ---------- studio ----------
+
+      const canvas = document.getElementById("card");
+      const altLine = document.getElementById("alt");
+
+      function currentPersona() {
+        const r = state.report;
+        return state.showAlternate && r.alternatePersona ? r.alternatePersona : r.persona;
+      }
+
+      function currentCard() {
+        return buildCard(state.report, currentPersona(), state.hideUsd);
+      }
+
+      function render() {
+        document.getElementById("btn-horizontal").setAttribute("aria-pressed", String(state.format === "horizontal"));
+        document.getElementById("btn-story").setAttribute("aria-pressed", String(state.format === "story"));
+        document.getElementById("btn-hide-usd").setAttribute("aria-pressed", String(state.hideUsd));
+        if (!state.report) return;
+        const card = currentCard();
+        renderCard(canvas, card, state.format);
+        canvas.setAttribute("aria-label", card.persona.title + ": " + card.persona.line);
+        renderAlternate();
+      }
+
+      function renderAlternate() {
+        const r = state.report;
+        altLine.textContent = "";
+        if (!r.alternatePersona) return;
+        const other = state.showAlternate ? r.persona : r.alternatePersona;
+        const link = document.createElement("button");
+        link.type = "button";
+        link.textContent = other.title;
+        link.style.setProperty("--accent", other.accent);
+        link.title = "Show the " + other.title + " card";
+        link.addEventListener("click", function () {
+          state.showAlternate = !state.showAlternate;
+          render();
+          altLine.querySelector("button").focus();
+        });
+        altLine.append("You're also " + article(other.title) + " ", link);
+      }
+
+      function decodeBase64(data) {
+        const bin = atob(data);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        return bytes.buffer;
+      }
+
+      async function loadFonts() {
+        if (typeof FontFace !== "function") return;
+        await Promise.all(EMBEDDED_FONTS.map(async function (f) {
           try {
-            if (navigator.clipboard && typeof window.ClipboardItem === "function") {
-              await navigator.clipboard.write([new window.ClipboardItem({ "image/png": blob })]);
-              flashToast("Copied 2400×1350 PNG to clipboard");
-              return;
-            }
+            const face = new FontFace(f.family, decodeBase64(f.data), { weight: f.weight, style: "normal" });
+            document.fonts.add(await face.load());
           } catch (_err) {
-            // Fall through to helpful notice below
+            // A font that fails to load leaves the card on its system fallback.
           }
-          flashToast("Clipboard blocked in this browser; use Download PNG");
+        }));
+      }
+
+      let toastTimer = null;
+      function toast(msg) {
+        const el = document.getElementById("toast");
+        el.textContent = msg;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.textContent = ""; }, 3200);
+      }
+
+      function exportName() {
+        return "agentyear-" + state.report.year + FORMATS[state.format].file + ".png";
+      }
+      function exportSize() {
+        const f = FORMATS[state.format];
+        return f.width * EXPORT_SCALE + "×" + f.height * EXPORT_SCALE;
+      }
+
+      function renderPrivacy() {
+        const card = currentCard();
+        const rows = [
+          ["Persona", card.persona.title],
+          ["Persona line", card.persona.line],
+          ["Output tokens", card.hero],
+        ].concat(card.stats, [
+          ["Evidence chart", evidenceTitle(card.persona.evidence, card.year)],
+          card.persona.id === "multi-agent-conductor"
+            ? ["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]
+            : ["Agent mix", card.mix.map(function (m) { return m.label + " " + fmtPct(m.share); }).join(", ")],
+          ["Date span", card.span],
+          ["Footer", card.coverage],
+        ]);
+        const body = document.getElementById("privacy-body");
+        body.textContent = "";
+        const intro = document.createElement("p");
+        intro.textContent = "No prompts, repo names or file paths. The card shows only these aggregates, drawn locally in your browser:";
+        body.append(intro);
+        rows.forEach(function (r) {
+          const row = document.createElement("div");
+          row.className = "row";
+          const k = document.createElement("div");
+          k.textContent = r[0];
+          const v = document.createElement("div");
+          v.textContent = r[1];
+          row.append(k, v);
+          body.append(row);
+        });
+      }
+
+      async function start() {
+        const status = document.getElementById("status");
+        try {
+          const [res] = await Promise.all([fetch("/api/recap.json", { cache: "no-store" }), loadFonts()]);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const report = await res.json();
+          if (!report || typeof report.year !== "number" || !report.persona) throw new Error("Unexpected recap payload");
+          state.report = report;
+        } catch (err) {
+          status.textContent = "Could not load the recap: " + (err && err.message ? err.message : String(err));
+          return;
+        }
+        document.title = "agentyear " + state.report.year;
+        status.hidden = true;
+        canvas.hidden = false;
+        ["btn-whats-on-card", "btn-copy-png", "btn-download-png"].forEach(function (id) {
+          document.getElementById(id).disabled = false;
+        });
+        if (state.report.hasPartialCoverage) {
+          document.getElementById("note").textContent =
+            "Some agent logs were already pruned. Run npx agentyear keep to preserve future sessions in your local ledger.";
+        }
+        render();
+      }
+
+      document.getElementById("btn-horizontal").addEventListener("click", function () { state.format = "horizontal"; render(); });
+      document.getElementById("btn-story").addEventListener("click", function () { state.format = "story"; render(); });
+      document.getElementById("btn-hide-usd").addEventListener("click", function () {
+        state.hideUsd = !state.hideUsd;
+        render();
+        if (dialog.open) renderPrivacy();
+      });
+
+      const dialog = document.getElementById("privacy-dialog");
+      document.getElementById("btn-whats-on-card").addEventListener("click", function () {
+        renderPrivacy();
+        dialog.showModal();
+      });
+      document.getElementById("btn-close-privacy").addEventListener("click", function () { dialog.close(); });
+
+      document.getElementById("btn-download-png").addEventListener("click", function () {
+        canvas.toBlob(function (blob) {
+          if (!blob) return toast("PNG export failed");
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.download = exportName();
+          a.href = url;
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          toast("Downloaded " + exportName() + " (" + exportSize() + ")");
         }, "image/png");
       });
 
-      syncThemeControls();
-      loadRecap();
+      document.getElementById("btn-copy-png").addEventListener("click", function () {
+        canvas.toBlob(async function (blob) {
+          try {
+            if (!blob || !navigator.clipboard || typeof ClipboardItem !== "function") throw new Error("unavailable");
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+            toast("Copied " + exportSize() + " PNG");
+          } catch (_err) {
+            toast("Clipboard blocked in this browser; use Download PNG");
+          }
+        }, "image/png");
+      });
+
+      start();
     })();
   </script>
 </body>

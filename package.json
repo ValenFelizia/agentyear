@@ -33,6 +33,7 @@
   },
   "files": [
     "dist",
+    "licenses",
     "README.md",
     "LICENSE"
   ],

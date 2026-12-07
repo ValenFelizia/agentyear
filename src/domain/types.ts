@@ -147,6 +147,8 @@ export type PersonaEvidence =
       readonly year: number;
       /** Output tokens per day of the year, index 0 = Jan 1. */
       readonly dailyOutputTokens: readonly number[];
+      /** Days after this index have not happened yet. */
+      readonly lastDayIndex: number;
       readonly streakStartIndex: number;
       readonly streakEndIndex: number;
     }
@@ -157,11 +159,8 @@ export type PersonaEvidence =
     }
   | {
       readonly kind: "longest-sessions";
-      /** Up to ten sessions, longest first. */
-      readonly sessions: readonly {
-        readonly provider: ProviderId;
-        readonly durationMs: number;
-      }[];
+      /** Active durations of up to ten sessions, longest first. */
+      readonly durationsMs: readonly number[];
       readonly highlightFromMs: number;
     }
   | {
@@ -181,6 +180,8 @@ export type PersonaEvidence =
       readonly year: number;
       /** Output tokens per day of the year, index 0 = Jan 1. */
       readonly dailyOutputTokens: readonly number[];
+      /** Days after this index have not happened yet. */
+      readonly lastDayIndex: number;
     };
 
 export interface PersonaResult {

@@ -630,6 +630,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
 
   const { persona, alternatePersona } = derivePersonas({
     year: options.year,
+    asOfLocalDay: effectiveAsOfDay,
     sessions: yearSessions,
     providers,
     peakLocalHour,
