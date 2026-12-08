@@ -579,6 +579,16 @@ describe("studio loopback server E2E", () => {
     return { elementsById, drawnCanvasStrings, drawnRoundRects, drawnFillRects, openedUrls };
   };
 
+  it("draws the longest stretch duration on the card", async () => {
+    const report = createSampleReport();
+    if (report.longestStretch === null) throw new Error("Expected a stretch in the sample report");
+    const { drawnCanvasStrings } = await runStudioPage({
+      ...report,
+      longestStretch: { ...report.longestStretch, durationMs: 7 * 60_000 },
+    });
+    expect(drawnCanvasStrings.join("\n")).toContain("Longest stretch\n7m");
+  });
+
   it("renders token breakdown below the card preview, respects Hide USD, and never double-counts reasoning", async () => {
 
     const base = createSampleReport();

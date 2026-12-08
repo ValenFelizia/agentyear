@@ -248,12 +248,16 @@ describe("agentyear CLI E2E", () => {
     };
 
     expect(await runCli(["--no-open"], io)).toBe(0);
-    expect(ctx.getStdout()).toContain("Longest session: 35m (claude/claude-sonnet-4-6)");
+    expect(ctx.getStdout()).toContain("Longest stretch: 30m (claude/claude-sonnet-4-6)");
     const expectedLongest = {
       sessionId: "resumed",
       durationMs: 35 * 60_000,
     };
-    expect((await recap(io)).longestSession).toMatchObject(expectedLongest);
+    const expectedStretch = { ...expectedLongest, durationMs: 30 * 60_000 };
+    expect(await recap(io)).toMatchObject({
+      longestSession: expectedLongest,
+      longestStretch: expectedStretch,
+    });
 
     expect(await runCli(["snapshot", "--quiet"], io)).toBe(0);
     const hostId = (await readFile(path.join(agentyearHome, "host-id"), "utf8")).trim();
@@ -261,6 +265,13 @@ describe("agentyear CLI E2E", () => {
     const legacy: Record<string, unknown> = JSON.parse(await readFile(ledgerFile, "utf8"));
     const correctedEnd = legacy["endedAtUtc"];
     expect(correctedEnd).toBe("2026-06-15T12:30:00.000Z");
+    delete legacy["run"];
+    await writeFile(ledgerFile, JSON.stringify(legacy) + "\n");
+    expect(await recap(ledgerOnlyIo)).toMatchObject({
+      longestSession: expectedLongest,
+      longestStretch: expectedLongest,
+    });
+
     // Pre-#11 archives could end at trailing metadata after the last message.
     legacy["endedAtUtc"] = "2026-06-15T14:00:00.000Z";
     delete legacy["activeDurationMs"];
@@ -273,6 +284,7 @@ describe("agentyear CLI E2E", () => {
       sessionCount: 1,
       costUsd: 2.5,
       longestSession: null,
+      longestStretch: null,
     });
     expect(await runCli(["snapshot", "--quiet"], io)).toBe(0);
     expect(await recap(ledgerOnlyIo)).toMatchObject({
@@ -280,6 +292,7 @@ describe("agentyear CLI E2E", () => {
       costUsd: 2.5,
       cacheSavingsUsd: 0.25,
       longestSession: expectedLongest,
+      longestStretch: expectedStretch,
     });
     expect(JSON.parse(await readFile(ledgerFile, "utf8"))).toMatchObject({
       endedAtUtc: correctedEnd,

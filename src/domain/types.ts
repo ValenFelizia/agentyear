@@ -264,6 +264,7 @@ export interface RecapReport {
   readonly peakActivityHour: PeakActivityHour | null;
   readonly peakStartHour: PeakStartHour | null;
   readonly longestSession: LongestSessionSummary | null;
+  readonly longestStretch: LongestSessionSummary | null;
   readonly topTools: readonly ToolUsageSummary[];
   readonly topModel: ModelSummary | null;
   readonly models: readonly ModelSummary[];

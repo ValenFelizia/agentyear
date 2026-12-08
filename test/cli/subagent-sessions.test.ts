@@ -119,6 +119,7 @@ it("counts the next day's child activity live and from the compacted ledger", as
   const expected = {
     sessionCount: 1, totals: { outputTokens: 100 }, activeDays: 2, longestStreakDays: 2,
     longestSession: { sessionId: "root", durationMs: 2 * 60_000 },
+    longestStretch: { sessionId: "root", durationMs: 2 * 60_000 },
   };
   expect(await ctx.recap()).toMatchObject(expected);
   await ctx.run(["snapshot", "--quiet"]);
@@ -133,6 +134,52 @@ it("counts the next day's child activity live and from the compacted ledger", as
   await ctx.run(["snapshot", "--quiet"]);
   await rm(path.join(ctx.rolloutDir, "root.jsonl"));
   expect(await ctx.recap()).toMatchObject({ ...expected, totals: { outputTokens: 101 } });
+});
+
+it("reports the longest connected stretch of a resumed session with overlapping subagent activity", async () => {
+  const ctx = await fixture();
+  const model = "gpt-5-codex";
+  await codexRun({
+    dir: ctx.rolloutDir, id: "root", model, output: 100, source: "vscode",
+    times: [
+      "2026-06-12T12:00:00Z", "2026-06-12T12:00:00Z", "2026-06-12T12:10:00Z",
+      "2026-06-14T12:00:00Z", "2026-06-14T12:25:00Z", "2026-06-14T13:05:00Z", "2026-06-14T13:10:00Z",
+      "2026-06-18T12:00:00Z", "2026-06-18T12:20:00Z",
+    ],
+  });
+  await codexRun({
+    dir: ctx.rolloutDir, id: "child", parentId: "root", model, output: 30,
+    source: { subagent: { thread_spawn: { parent_thread_id: "root" } } },
+    times: ["2026-06-14T12:20:00Z", "2026-06-14T12:20:00Z", "2026-06-14T12:35:00Z"],
+  });
+
+  const session = {
+    sessionId: "root", provider: "codex", primaryModel: model, localDay: "2026-06-12", outputTokens: 130,
+  };
+  const expected = {
+    sessionCount: 1,
+    longestSession: { ...session, durationMs: 100 * 60_000 },
+    longestStretch: { ...session, durationMs: 70 * 60_000 },
+  };
+  expect(await ctx.recap()).toMatchObject(expected);
+  expect(await ctx.run(["--year", "2026", "--no-open"])).toContain(`Longest stretch: 1h 10m (codex/${model})`);
+
+  await ctx.run(["snapshot", "--quiet"]);
+  await rm(path.join(ctx.rolloutDir, "root.jsonl"));
+  await rm(path.join(ctx.rolloutDir, "child.jsonl"));
+  expect(await ctx.recap()).toMatchObject(expected);
+
+  await codexRun({
+    dir: ctx.rolloutDir, id: "single-stretch", model, output: 20, source: "vscode",
+    times: [
+      "2026-06-20T12:00:00Z", "2026-06-20T12:00:00Z", "2026-06-20T12:30:00Z",
+      "2026-06-20T13:00:00Z", "2026-06-20T13:15:00Z",
+    ],
+  });
+  expect(await ctx.recap()).toMatchObject({
+    longestSession: expected.longestSession,
+    longestStretch: { sessionId: "single-stretch", durationMs: 75 * 60_000 },
+  });
 });
 
 it("counts both sides of local midnight and preserves start-day output attribution", async () => {

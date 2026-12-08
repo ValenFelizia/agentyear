@@ -201,6 +201,7 @@ describe("aggregateRecap", () => {
       peakActivityHour: null,
       peakStartHour: null,
       longestSession: null,
+      longestStretch: null,
       topTools: [],
       topModel: null,
       models: [],

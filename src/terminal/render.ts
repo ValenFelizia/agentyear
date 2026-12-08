@@ -262,10 +262,10 @@ export function renderTerminalSummary(
   if (report.peakStartHour !== null) {
     behaviorParts.push(formatPeakStartStat(report.peakStartHour, style));
   }
-  if (report.longestSession !== null) {
-    const ls = report.longestSession;
+  if (report.longestStretch !== null) {
+    const stretch = report.longestStretch;
     behaviorParts.push(
-      `${style.dim("Longest session:")} ${style.bold(formatActiveDuration(ls.durationMs) ?? "—")} ${style.dim(`(${ls.provider}/${ls.primaryModel})`)}`,
+      `${style.dim("Longest stretch:")} ${style.bold(formatActiveDuration(stretch.durationMs) ?? "—")} ${style.dim(`(${stretch.provider}/${stretch.primaryModel})`)}`,
     );
   }
   if (behaviorParts.length > 0) {

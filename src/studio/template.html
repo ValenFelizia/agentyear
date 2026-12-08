@@ -326,7 +326,7 @@
           ["Active days", fmtCount(report.activeDays)],
           ["Best streak", fmtCount(report.longestStreakDays) + (report.longestStreakDays === 1 ? " day" : " days")],
           ["Peak activity hour", fmtHour(report.peakActivityHour) ?? "—"],
-          ["Longest session", formatActiveDuration(report.longestSession?.durationMs) ?? "—"],
+          ["Longest stretch", formatActiveDuration(report.longestStretch?.durationMs) ?? "—"],
           ["Top model", report.topModel?.model ?? "—"],
         ];
         if (!hideUsd) stats.push(["Est. API value", fmtUsd(report.costUsd) ?? "—"]);

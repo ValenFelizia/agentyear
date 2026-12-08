@@ -39,6 +39,10 @@ export function sumActivitySpans(spans: readonly ActivitySpan[]): number {
   return spans.reduce((duration, [start, end]) => duration + end - start, 0);
 }
 
+function longestActivitySpan(spans: readonly ActivitySpan[]): number {
+  return spans.reduce((longest, [start, end]) => Math.max(longest, end - start), 0);
+}
+
 export function pickPrimaryModel(models: Readonly<Record<string, NormalizedTokens>>): string {
   let bestModel = "unknown";
   let bestTokens = -1;
@@ -93,7 +97,10 @@ function withChildActivity(record: NormalizedSessionRecord, spans: readonly Acti
   return { ...record, run: { ...record.run, ancestorIds: record.run?.ancestorIds ?? [], childActivitySpans } };
 }
 
-type GroupedSession = NormalizedSessionRecord & { readonly sources: readonly SourceId[] };
+type GroupedSession = NormalizedSessionRecord & {
+  readonly sources: readonly SourceId[];
+  readonly longestStretchMs: number;
+};
 
 function findFamilyAnchor(rootId: string, members: readonly NormalizedSessionRecord[]): NormalizedSessionRecord {
   return members.find((member) => member.sessionId === rootId) ?? members.reduce((first, member) =>
@@ -105,7 +112,11 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
   const anchor = findFamilyAnchor(rootId, members);
   const sources = [...new Set(members.map((member) => member.source))];
   if (members.length === 1 && anchor.sessionId === rootId && anchor.run?.childActivitySpans === undefined) {
-    return { ...anchor, sources };
+    const spans = anchor.run?.activitySpans;
+    const longestStretchMs = spans === undefined
+      ? anchor.activeDurationMs ?? 0
+      : longestActivitySpan(connectActivitySpans(spans));
+    return { ...anchor, sources, longestStretchMs };
   }
 
   const models: Record<string, NormalizedTokens> = Object.create(null);
@@ -144,7 +155,9 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
     }
   }
   // Pre-ancestry archives only have a duration total, so use it as a lower bound.
-  const activeDurationMs = Math.max(legacyDurationMs ?? 0, sumActivitySpans(connectActivitySpans(activity)));
+  const connected = connectActivitySpans(activity);
+  const activeDurationMs = Math.max(legacyDurationMs ?? 0, sumActivitySpans(connected));
+  const longestStretchMs = Math.max(legacyDurationMs ?? 0, longestActivitySpan(connected));
   const { run: _run, activeDurationMs: _anchorDuration, ...identity } = anchor;
   return {
     ...identity,
@@ -152,6 +165,7 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
     sessionId: rootId,
     endedAtUtc,
     ...(hasDuration || activity.length > 1 ? { activeDurationMs } : {}),
+    longestStretchMs,
     primaryModel: pickPrimaryModel(models),
     models,
     totals,

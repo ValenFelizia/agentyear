@@ -69,6 +69,30 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function pickLongerSession(
+  current: LongestSessionSummary | null,
+  session: NormalizedSessionRecord,
+  durationMs: number | undefined,
+): LongestSessionSummary | null {
+  if (durationMs === undefined || durationMs <= 0 || !Number.isFinite(durationMs)) return current;
+
+  const candidate: LongestSessionSummary = {
+    sessionId: session.sessionId,
+    provider: session.provider,
+    primaryModel: session.primaryModel,
+    localDay: session.localDay,
+    durationMs,
+    outputTokens: session.totals.outputTokens,
+  };
+  if (current === null) return candidate;
+
+  const order = current.durationMs - candidate.durationMs ||
+    current.outputTokens - candidate.outputTokens ||
+    compareStrings(candidate.sessionId, current.sessionId) ||
+    compareStrings(candidate.provider, current.provider);
+  return order < 0 ? candidate : current;
+}
+
 function pickPeakHour(counts: readonly number[]): number | null {
   let bestHour: number | null = null;
   let bestCount = 0;
@@ -279,6 +303,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
   const startHourCounts = new Array<number>(24).fill(0);
 
   let longestSession: LongestSessionSummary | null = null;
+  let longestStretch: LongestSessionSummary | null = null;
   const toolTotals = new Map<string, number>();
   const modelBuckets = new Map<string, ModelAccumulator>();
   const providerBuckets = new Map<ProviderId, ProviderAccumulator>();
@@ -356,30 +381,8 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
       }
     }
 
-    const durationMs = session.activeDurationMs;
-    if (durationMs !== undefined && durationMs > 0 && Number.isFinite(durationMs)) {
-      const candidate: LongestSessionSummary = {
-        sessionId: session.sessionId,
-        provider: session.provider,
-        primaryModel: session.primaryModel,
-        localDay: session.localDay,
-        durationMs,
-        outputTokens: session.totals.outputTokens,
-      };
-
-      if (
-        longestSession === null ||
-        candidate.durationMs > longestSession.durationMs ||
-        (candidate.durationMs === longestSession.durationMs &&
-          (candidate.outputTokens > longestSession.outputTokens ||
-            (candidate.outputTokens === longestSession.outputTokens &&
-              (candidate.sessionId < longestSession.sessionId ||
-                (candidate.sessionId === longestSession.sessionId &&
-                  candidate.provider < longestSession.provider)))))
-      ) {
-        longestSession = candidate;
-      }
-    }
+    longestSession = pickLongerSession(longestSession, session, session.activeDurationMs);
+    longestStretch = pickLongerSession(longestStretch, session, session.longestStretchMs);
 
     for (const [modelName, modelTokens] of Object.entries(session.models)) {
       const modelTokenTotal = totalTokenCount(modelTokens);
@@ -678,6 +681,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     peakActivityHour,
     peakStartHour,
     longestSession,
+    longestStretch,
     topTools,
     topModel: models[0] ?? null,
     models,
