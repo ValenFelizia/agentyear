@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
+import { codexAdapter } from "../../src/adapters/codex.js";
 import { runCli } from "../../src/cli.js";
 import type { RecapReport } from "../../src/domain/types.js";
 
@@ -406,4 +407,156 @@ it("groups OpenCode SQLite children and legacy JSON children with a missing or o
   expect(report.providers[0]?.coverage).toMatchObject({
     provider: "opencode", sessionCount: 2, earliestDay: "2026-01-01", latestDay: "2026-08-01",
   });
+});
+
+function claudeTranscript(sessionId: string, turns: readonly (readonly [string, number])[]) {
+  return turns.map(([timestamp, output], index) => JSON.stringify({
+    type: "assistant", sessionId, timestamp,
+    message: { id: `${sessionId}-${index}`, role: "assistant", model: "claude-sonnet-4-6", usage: { output_tokens: output } },
+  })).join("\n");
+}
+
+async function writeClaudeTranscript(ctx: Awaited<ReturnType<typeof fixture>>, name: string, content: string) {
+  const claudeDir = path.join(path.dirname(ctx.codexHome), ".claude", "projects", "fixture");
+  await mkdir(claudeDir, { recursive: true });
+  const transcript = path.join(claudeDir, `${name}.jsonl`);
+  await writeFile(transcript, content);
+  return transcript;
+}
+
+async function writeT3Userdata(ctx: Awaited<ReturnType<typeof fixture>>, name: string, content: unknown) {
+  const userdata = path.join(path.dirname(ctx.codexHome), ".t3", "userdata");
+  await mkdir(userdata, { recursive: true });
+  await writeFile(path.join(userdata, name), JSON.stringify(content));
+}
+
+it("counts a session resumed after New Year once per turn's year across the transcript, the T3 cache, and the ledger", async () => {
+  const ctx = await fixture();
+  const december = ["2026-12-30T12:00:00Z", 100] as const;
+  const transcript = await writeClaudeTranscript(ctx, "resumed", claudeTranscript("resumed", [december]));
+  await ctx.run(["snapshot", "--quiet"]);
+  await writeClaudeTranscript(ctx, "resumed", claudeTranscript("resumed", [december, ["2027-01-02T12:00:00Z", 40]]));
+  await writeT3Userdata(ctx, "usage-scan-cache-v18.json", {
+    version: 18, models: ["claude-sonnet-4-6"], sessions: ["resumed"],
+    files: { january: { p: "claude", r: [[Date.parse("2027-01-02T12:00:00Z"), 0, 0, 0, 0, 0, 40, 0]] } },
+  });
+  const expectEachYear = async () => {
+    expect(await ctx.recap("2026")).toMatchObject({
+      sessionCount: 1, totals: { outputTokens: 100 }, dateSpan: { latestDay: "2026-12-30" },
+    });
+    expect(await ctx.recap("2027")).toMatchObject({
+      sessionCount: 1, totals: { outputTokens: 40 }, dateSpan: { earliestDay: "2027-01-02" },
+    });
+  };
+  await expectEachYear();
+  await rm(transcript);
+  await expectEachYear();
+  await ctx.run(["snapshot", "--quiet"]);
+  await expectEachYear();
+});
+
+it("keeps a session's behavior with its tokens when its first usage lands after midnight on New Year's Eve", async () => {
+  const ctx = await fixture();
+  await writeClaudeTranscript(ctx, "late", [
+    JSON.stringify({ type: "user", sessionId: "late", uuid: "u1", timestamp: "2026-12-31T23:59:00Z" }),
+    JSON.stringify({
+      type: "assistant", sessionId: "late", timestamp: "2027-01-01T00:01:00Z",
+      message: {
+        id: "late-0", role: "assistant", model: "claude-sonnet-4-6", usage: { output_tokens: 40 },
+        content: [{ type: "tool_use", id: "tool-1", name: "Read" }],
+      },
+    }),
+  ].join("\n"));
+  expect(await ctx.recap("2026")).toMatchObject({ sessionCount: 0, totals: { outputTokens: 0 } });
+  expect(await ctx.recap("2027")).toMatchObject({
+    sessionCount: 1, totals: { outputTokens: 40 }, topTools: [{ name: "read", calls: 1 }],
+    longestSession: { sessionId: "late" },
+  });
+});
+
+it("splits a resumed Codex subagent by year and still groups each year's piece under its root", async () => {
+  const ctx = await fixture();
+  await codexRun({
+    dir: ctx.rolloutDir, id: "root", model: "gpt-5-codex", output: 100,
+    source: "vscode", times: ["2026-12-30T12:00:00Z", "2026-12-30T12:01:00Z"],
+  });
+  const child = path.join(ctx.rolloutDir, "child.jsonl");
+  await writeFile(child, [
+    line("2026-12-30T12:05:00Z", "session_meta", {
+      id: "child", parent_thread_id: "root", model: "gpt-5-codex",
+      source: { subagent: { thread_spawn: { parent_thread_id: "root" } } },
+    }),
+    line("2026-12-30T12:06:00Z", "event_msg", { type: "token_count", info: {
+      last_token_usage: { input_tokens: 10, output_tokens: 30 },
+    } }),
+    line("2027-01-02T12:00:00Z", "event_msg", { type: "token_count", info: {
+      last_token_usage: { input_tokens: 10, output_tokens: 20 },
+    } }),
+  ].join("\n"));
+  const resumedAt = new Date("2027-01-02T12:00:00Z");
+  await utimes(child, resumedAt, resumedAt);
+  const scan = await codexAdapter.scan({
+    roots: [ctx.rolloutDir], sinceUtcMs: Date.UTC(2026, 0, 1), untilUtcMs: Date.UTC(2027, 11, 31),
+    hostId: "host", hostTimeZone: "UTC",
+  });
+  expect(scan.sessions.map((session) => [session.sessionId, session.localDay, session.totals.outputTokens])).toEqual([
+    ["root", "2026-12-30", 130], ["root", "2027-01-02", 20],
+  ]);
+  const expectEachYear = async () => {
+    expect(await ctx.recap("2026")).toMatchObject({ sessionCount: 1, totals: { outputTokens: 130 } });
+    expect(await ctx.recap("2027")).toMatchObject({ sessionCount: 1, totals: { outputTokens: 20 } });
+  };
+  await expectEachYear();
+  await ctx.run(["snapshot", "--quiet"]);
+  await rm(path.join(ctx.rolloutDir, "root.jsonl"));
+  await rm(child);
+  await expectEachYear();
+});
+
+it.each([[[]], [["--year", "2026"]]])("replaces a pre-split ledger row of a session resumed after New Year with its start-year piece (snapshot %j)", async (snapshotArgs: string[]) => {
+  const ctx = await fixture();
+  const transcript = await writeClaudeTranscript(ctx, "legacy", claudeTranscript("legacy", [
+    ["2026-12-30T12:00:00Z", 100], ["2027-01-02T12:00:00Z", 40],
+  ]));
+  await ctx.run(["snapshot", "--quiet"]);
+  const host = (await readFile(path.join(ctx.agentyearHome, "host-id"), "utf8")).trim();
+  const ledgerDir = path.join(ctx.agentyearHome, "ledger", "v1", host);
+  const december = path.join(ledgerDir, "2026-12.jsonl");
+  const split = JSON.parse(await readFile(december, "utf8"));
+  const whole = { ...split.totals, outputTokens: 140 };
+  await writeFile(december, JSON.stringify({
+    ...split, endedAtUtc: "2027-01-02T12:00:00.000Z", totals: whole, models: { [split.primaryModel]: whole },
+    costUsd: 99, pricingVersion: "old-rates",
+  }) + "\n");
+  await rm(path.join(ledgerDir, "2027-01.jsonl"));
+
+  const live = await ctx.recap("2026");
+  await ctx.run(["snapshot", "--quiet", ...snapshotArgs]);
+  await rm(transcript);
+  expect(await ctx.recap("2026")).toMatchObject({ sessionCount: 1, totals: { outputTokens: 100 }, costUsd: live.costUsd });
+  expect(await ctx.recap("2027")).toMatchObject({ sessionCount: 1, totals: { outputTokens: 40 } });
+  expect(JSON.parse(await readFile(december, "utf8"))).toMatchObject({
+    sessionId: "legacy", totals: { outputTokens: 100 }, costUsd: split.costUsd, pricingVersion: split.pricingVersion,
+  });
+});
+
+it("counts a zero-token reported charge in the year it was billed", async () => {
+  const ctx = await fixture();
+  const row = (timestamp: string, input: number, output: number, cost: number, key: string) =>
+    [Date.parse(timestamp), 0, 1, input, 0, 0, output, cost, key];
+  await writeT3Userdata(ctx, "usage-cursor-account-cache-v2.json", {
+    version: 2, strings: ["grok-4.7", "billed"],
+    accounts: { "api-key:synthetic": {
+      accountKey: "synthetic", sinceMs: Date.UTC(2026, 0, 1), untilMs: Date.UTC(2027, 11, 31), fetchedAtMs: Date.UTC(2027, 0, 3),
+      records: [row("2026-12-30T12:00:00Z", 1000, 200, 1, "a"), row("2027-01-02T12:00:00Z", 0, 0, 0.5, "b")],
+    } },
+  });
+  const expectEachYear = async () => {
+    expect(await ctx.recap("2026")).toMatchObject({ sessionCount: 1, costUsd: 1 });
+    expect(await ctx.recap("2027")).toMatchObject({ sessionCount: 1, costUsd: 0.5 });
+  };
+  await expectEachYear();
+  await ctx.run(["snapshot", "--quiet"]);
+  await rm(path.join(path.dirname(ctx.codexHome), ".t3"), { recursive: true });
+  await expectEachYear();
 });

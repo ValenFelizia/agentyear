@@ -5,6 +5,7 @@ import {
   shouldReplaceSession,
   shouldUpsertLedgerSession,
 } from "../../src/domain/dedupe.js";
+import { yearPieceSessionId } from "../../src/domain/sessionRuns.js";
 import type {
   BehavioralSignals,
   NormalizedSessionRecord,
@@ -66,7 +67,7 @@ function makeSession(
 
 describe("sessionDedupeKey", () => {
   it("generates matching keys for identical identity tuples and distinct keys otherwise", () => {
-    const base = { hostId: "h1", provider: "claude", sessionId: "s1" } as const;
+    const base = { hostId: "h1", provider: "claude", sessionId: "s1", localDay: "2027-01-02" } as const;
     expect(sessionDedupeKey(base)).toBe(sessionDedupeKey({ ...base }));
     expect(sessionDedupeKey(base)).not.toBe(
       sessionDedupeKey({ ...base, hostId: "h2" }),
@@ -77,13 +78,19 @@ describe("sessionDedupeKey", () => {
     expect(sessionDedupeKey(base)).not.toBe(
       sessionDedupeKey({ ...base, sessionId: "s2" }),
     );
+    expect(sessionDedupeKey(base)).not.toBe(
+      sessionDedupeKey({ ...base, localDay: "2026-12-30" }),
+    );
+    expect(sessionDedupeKey(base)).toBe(
+      sessionDedupeKey({ ...base, sessionId: yearPieceSessionId("s1", "2027"), localDay: "2027-03-01" }),
+    );
   });
 
   it("avoids collisions when IDs contain delimiters like colons or slashes", () => {
     expect(
-      sessionDedupeKey({ hostId: "a:b", provider: "claude", sessionId: "c" }),
+      sessionDedupeKey({ hostId: "a:b", provider: "claude", sessionId: "c", localDay: "2026-01-01" }),
     ).not.toBe(
-      sessionDedupeKey({ hostId: "a", provider: "claude", sessionId: "b:c" }),
+      sessionDedupeKey({ hostId: "a", provider: "claude", sessionId: "b:c", localDay: "2026-01-01" }),
     );
 
     expect(
@@ -91,12 +98,14 @@ describe("sessionDedupeKey", () => {
         hostId: "host/1",
         provider: "codex",
         sessionId: "sess",
+        localDay: "2026-01-01",
       }),
     ).not.toBe(
       sessionDedupeKey({
         hostId: "host",
         provider: "codex",
         sessionId: "1/sess",
+        localDay: "2026-01-01",
       }),
     );
   });

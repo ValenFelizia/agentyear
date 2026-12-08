@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
-import { sumTokens, totalTokenCount } from "../domain/tokens.js";
+import { totalTokenCount } from "../domain/tokens.js";
 import {
   PROVIDER_IDS,
   type NormalizedSessionRecord,
@@ -16,7 +16,7 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   findVersionedFiles,
   isWithinWindow,
@@ -348,7 +348,6 @@ export const t3CacheAdapter: ProviderAdapter = {
 
         let startedAtMs = Number.POSITIVE_INFINITY;
         let endedAtMs = Number.NEGATIVE_INFINITY;
-        const modelsMap: Record<string, NormalizedTokens> = {};
 
         for (const row of rows) {
           if (row.tsMs < startedAtMs) {
@@ -357,11 +356,6 @@ export const t3CacheAdapter: ProviderAdapter = {
           if (row.tsMs > endedAtMs) {
             endedAtMs = row.tsMs;
           }
-
-          const existing = modelsMap[row.model];
-          modelsMap[row.model] = existing
-            ? sumTokens(existing, row.tokens)
-            : row.tokens;
         }
 
         if (
@@ -375,7 +369,7 @@ export const t3CacheAdapter: ProviderAdapter = {
           continue;
         }
 
-        const record = buildSessionRecord({
+        sessionRecords.push(...buildSessionRecords({
           hostId: options.hostId,
           hostTimeZone: options.hostTimeZone,
           provider,
@@ -385,14 +379,10 @@ export const t3CacheAdapter: ProviderAdapter = {
           startedAtMs,
           endedAtMs,
           activityTimestampsMs: rows.map((row) => row.tsMs),
-          models: modelsMap,
+          usage: rows.map((row) => ({ atMs: row.tsMs, model: row.model, tokens: row.tokens })),
           tokenDefinitionApplied: "anthropic-split",
           behavior: null,
-        });
-
-        if (record !== null) {
-          sessionRecords.push(record);
-        }
+        }));
       }
     }
 

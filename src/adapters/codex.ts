@@ -3,11 +3,8 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { normalizeTokens } from "../domain/normalize.js";
 import { groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
-import { sumTokens, totalTokenCount } from "../domain/tokens.js";
-import type {
-  NormalizedSessionRecord,
-  NormalizedTokens,
-} from "../domain/types.js";
+import { totalTokenCount } from "../domain/tokens.js";
+import type { NormalizedSessionRecord } from "../domain/types.js";
 import type {
   ProviderAdapter,
   ProviderScanOptions,
@@ -16,12 +13,13 @@ import type {
 import { decompressRollout, parseRolloutLine } from "./codexRollout.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   recordHourHit,
   walkFiles,
   withSessionAncestors,
+  type UsageEntry,
 } from "./shared.js";
 
 const FILE_TIME_SLACK_MS = 24 * 60 * 60 * 1000;
@@ -304,7 +302,7 @@ export async function scanCodexRollouts(
     const hourCounts: Record<number, number> = {};
     const toolCalls: Record<string, number> = {};
     const seenCallIds = new Set<string>();
-    const models: Record<string, NormalizedTokens> = {};
+    const usage: UsageEntry[] = [];
     let lastTotalSignature: string | null = null;
     let prevTotalUsage: CodexTokenCounts | null = null;
 
@@ -434,17 +432,13 @@ export async function scanCodexRollouts(
               break;
             }
 
-            const normalized = normalizeTokens(delta, "openai-inclusive");
-            const modelName =
+            const model =
               activeModel !== "unknown"
                 ? activeModel
                 : (readNonEmptyString(info.model) ??
                   readNonEmptyString(payload.model) ??
                   "unknown");
-            const existing = models[modelName];
-            models[modelName] = existing
-              ? sumTokens(existing, normalized)
-              : normalized;
+            usage.push({ atMs: entryTimestampMs, model, tokens: normalizeTokens(delta, "openai-inclusive") });
           } else if (payloadType === "agent_message") {
             messageCount += 1;
             if (entryTimestampMs !== null) {
@@ -506,7 +500,7 @@ export async function scanCodexRollouts(
       continue;
     }
 
-    const record = buildSessionRecord({
+    sessions.push(...buildSessionRecords({
       hostId: options.hostId,
       hostTimeZone: options.hostTimeZone,
       provider: "codex",
@@ -517,18 +511,14 @@ export async function scanCodexRollouts(
       endedAtMs,
       activityTimestampsMs,
       trackRun: true,
-      models,
+      usage,
       tokenDefinitionApplied: "openai-inclusive",
       behavior: {
         toolCalls,
         messageCount,
         hourCounts,
       },
-    });
-
-    if (record !== null) {
-      sessions.push(record);
-    }
+    }));
   }
   return { sessions, warnings, parents };
 }

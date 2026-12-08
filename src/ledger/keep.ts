@@ -8,7 +8,7 @@ import {
   sessionDedupeKey,
   type TaggedSessionRecord,
 } from "../domain/dedupe.js";
-import { compactSessionRunsForLedger } from "../domain/sessionRuns.js";
+import { baseSessionId, compactSessionRunsForLedger } from "../domain/sessionRuns.js";
 import type { RecordOrigin } from "../domain/types.js";
 import {
   atomicWriteFile,
@@ -460,6 +460,19 @@ export async function runSnapshot(
   const yearPrefix =
     options.year !== undefined ? `${options.year}-` : undefined;
 
+  const sessionKey = (record: { provider: string; sessionId: string }) =>
+    JSON.stringify([record.provider, baseSessionId(record.sessionId)]);
+  // A year-limited snapshot keeps every yearly piece of a session it touches: the
+  // start-year piece can replace a pre-split archive only alongside the later pieces.
+  const touchedSessions = new Set<string>();
+  if (yearPrefix !== undefined) {
+    for (const { result } of scanResults) {
+      for (const record of result?.sessionRuns ?? result?.sessions ?? []) {
+        if (record.localDay.startsWith(yearPrefix)) touchedSessions.add(sessionKey(record));
+      }
+    }
+  }
+
   for (const { adapter, result } of scanResults) {
     if (result === null) {
       continue;
@@ -469,7 +482,7 @@ export async function runSnapshot(
       adapter.id === "t3-cache" ? "t3-cache" : "native";
 
     for (const record of result.sessionRuns ?? result.sessions) {
-      if (yearPrefix !== undefined && !record.localDay.startsWith(yearPrefix)) {
+      if (yearPrefix !== undefined && !touchedSessions.has(sessionKey(record))) {
         continue;
       }
       const key = sessionDedupeKey(record);
