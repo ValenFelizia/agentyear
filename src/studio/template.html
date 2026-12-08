@@ -323,25 +323,47 @@
         return coverage.length > 0 ? "Coverage: " + coverage.join(" · ") : "Coverage: no agent history found";
       }
 
-      // Each line is priced before cache, so the lines add up to the subtotal and the cache discount leads to the total.
-      function buildLineItems(report, hideUsd) {
-        return (Array.isArray(report.providers) ? report.providers : [])
-          .filter(function (p) { return num(p.totalTokens) > 0; })
-          .slice()
-          .sort(function (a, b) { return num(b.totalTokens) - num(a.totalTokens); })
-          .map(function (p) {
-            const cost = typeof p.costUsd === "number" && Number.isFinite(p.costUsd) ? p.costUsd + num(p.cacheSavingsUsd) : null;
-            return { label: providerLabel(p.provider), tokens: fmtTokens(p.totalTokens), price: hideUsd ? null : (fmtUsd(cost) ?? "—") };
-          });
+      function fmtCents(cents) {
+        return (cents < 0 ? "-$" : "$") + (Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      function finiteOrNull(n) {
+        return typeof n === "number" && Number.isFinite(n) ? n : null;
       }
 
-      function buildBill(report) {
-        const total = typeof report.costUsd === "number" && Number.isFinite(report.costUsd) ? report.costUsd : null;
-        const savings = num(report.cacheSavingsUsd);
+      // Lines are priced before cache and rounded by largest remainder, so on paper they add up to the
+      // subtotal to the cent, and subtotal minus the cache discount is exactly the total.
+      function buildReceiptMoney(report, hideUsd) {
+        const rows = (Array.isArray(report.providers) ? report.providers : [])
+          .filter(function (p) { return num(p.totalTokens) > 0; })
+          .slice()
+          .sort(function (a, b) { return num(b.totalTokens) - num(a.totalTokens); });
+        const exact = rows.map(function (p) {
+          const cost = finiteOrNull(p.costUsd);
+          return cost === null ? null : Math.max(0, (cost + num(p.cacheSavingsUsd)) * 100);
+        });
+        const total = finiteOrNull(report.costUsd);
+        const discount = Math.round(num(report.cacheSavingsUsd) * 100);
+        const subtotal = total === null ? null : Math.round(total * 100) + discount;
+        const cents = exact.map(function (v) { return v === null ? null : Math.floor(v); });
+        if (subtotal !== null) {
+          const priced = exact.map(function (v, i) { return i; }).filter(function (i) { return exact[i] !== null; })
+            .sort(function (a, b) { return (exact[b] - cents[b]) - (exact[a] - cents[a]); });
+          let left = subtotal - priced.reduce(function (sum, i) { return sum + cents[i]; }, 0);
+          for (let k = 0; left > 0 && priced.length > 0; k += 1, left -= 1) cents[priced[k % priced.length]] += 1;
+        }
         return {
-          subtotal: total === null ? "—" : fmtUsd(total + savings),
-          discount: total !== null && savings > 0 ? "-" + fmtUsd(savings) : null,
-          total: fmtUsd(total) ?? "—",
+          lineItems: rows.map(function (p, i) {
+            return {
+              label: providerLabel(p.provider),
+              tokens: fmtTokens(p.totalTokens),
+              price: hideUsd ? null : (cents[i] === null ? "—" : fmtCents(cents[i])),
+            };
+          }),
+          bill: hideUsd ? null : {
+            subtotal: subtotal === null ? "—" : fmtCents(subtotal),
+            discount: subtotal !== null && discount > 0 ? fmtCents(-discount) : null,
+            total: subtotal === null ? "—" : fmtCents(subtotal - discount),
+          },
         };
       }
 
@@ -356,6 +378,7 @@
           ["Top model", report.topModel?.model ?? "—"],
         ];
         const stats = activity.slice();
+        const money = buildReceiptMoney(report, hideUsd);
         if (!hideUsd) stats.push(["Est. API value", fmtUsd(report.costUsd) ?? "—"]);
         if (!hideUsd && format === "story") stats.push(["Cache savings", fmtUsd(report.cacheSavingsUsd) ?? "—"]);
         return {
@@ -365,9 +388,9 @@
           hero: fmtTokens(report.totals && report.totals.outputTokens),
           stats: stats,
           activityStats: activity,
-          lineItems: buildLineItems(report, hideUsd),
+          lineItems: money.lineItems,
           processed: fmtTokens(report.totalTokens),
-          bill: hideUsd ? null : buildBill(report),
+          bill: money.bill,
           mix: providers.slice(0, 4).map(function (p) {
             return { id: p.provider, label: providerLabel(p.provider), color: providerColor(p.provider), share: num(p.share) };
           }),
@@ -1570,13 +1593,19 @@
           };
         },
         "agent-models": function (ev) {
-          return { lines: (ev.models || []).slice(0, 3).map(function (m) { return [m.model, fmtPct(m.share)]; }) };
+          return { lines: (ev.models || []).slice(0, 5).map(function (m) { return [m.model, fmtPct(m.share)]; }) };
         },
       };
 
+      function receiptEvidenceText(card) {
+        const ev = card.persona.evidence;
+        const printed = RECEIPT_EVIDENCE[ev.kind](ev);
+        const title = evidenceTitle(ev, card.year);
+        return printed.lines ? title + ": " + printed.lines.map(function (l) { return l[0] + " " + l[1]; }).join(", ") : title;
+      }
       function receiptEvidenceHeight(ctx, ev, barsH, o) {
         const printed = RECEIPT_EVIDENCE[ev.kind](ev);
-        return printed.lines ? printed.lines.length * normalLineHeight(ctx, o) : barsH;
+        return printed.lines ? printed.lines.length * o.lineHeight : barsH;
       }
 
       function drawReceiptEvidence(ctx, ev, x, top, w, barsH, o) {
@@ -1658,24 +1687,21 @@
         return y - top;
       }
 
-      function drawReceiptItems(ctx, card, x, r, top, rowO, headO, maxItems, priceW) {
+      function drawReceiptItems(ctx, card, x, r, top, rowO, headO, priceW) {
         let y = top;
         const tokensR = card.bill ? r - priceW : r;
         draw(ctx, "ITEM", x, y, headO);
         draw(ctx, "TOKENS", tokensR, y, Object.assign({ align: "right" }, headO));
         if (card.bill) draw(ctx, "USD", r, y, Object.assign({ align: "right" }, headO));
         y += headO.lineHeight;
-        const shown = card.lineItems.length > maxItems ? maxItems - 1 : maxItems;
-        const items = card.lineItems.slice(0, shown);
-        items.forEach(function (item) {
+        card.lineItems.forEach(function (item) {
           draw(ctx, item.label.toUpperCase(), x, y, Object.assign({ maxWidth: tokensR - x - rowO.size * 5 }, rowO));
           draw(ctx, item.tokens, tokensR, y, Object.assign({ align: "right" }, rowO));
           if (item.price) draw(ctx, item.price, r, y, Object.assign({ align: "right" }, rowO));
           y += rowO.lineHeight;
         });
-        const rest = card.lineItems.length - items.length;
-        if (rest > 0 || items.length === 0) {
-          draw(ctx, rest > 0 ? "+" + rest + " MORE AGENTS" : "NO SESSIONS YET", x, y, Object.assign({}, rowO, { color: R_INK.soft }));
+        if (card.lineItems.length === 0) {
+          draw(ctx, "NO SESSIONS YET", x, y, Object.assign({}, rowO, { color: R_INK.soft }));
           y += rowO.lineHeight;
         }
         return y - top;
@@ -1689,6 +1715,24 @@
         return card.persona.id === "multi-agent-conductor" && card.topModels.length > 0;
       }
 
+      // Rows that share the body line height: line items, bill, stats, evidence lines, top models.
+      function receiptBodyRows(card) {
+        const ev = RECEIPT_EVIDENCE[card.persona.evidence.kind](card.persona.evidence);
+        return {
+          count: Math.max(1, card.lineItems.length) + (card.bill ? (card.bill.discount ? 3 : 2) : 0) +
+            card.activityStats.length + (ev.lines ? ev.lines.length : 0) + (showsTopModels(card) ? card.topModels.length : 0),
+          evidenceLines: Boolean(ev.lines),
+        };
+      }
+
+      // The first density, as [body line height, hero line height], whose fixed height plus rows fits.
+      function fitDensity(densities, rows, fixed, available) {
+        for (let i = 0; i < densities.length; i += 1) {
+          if (fixed(densities[i][1]) + rows * densities[i][0] <= available) return densities[i];
+        }
+        return densities[densities.length - 1];
+      }
+
       function drawReceiptStory(ctx, card) {
         const p = card.persona;
         const seed = receiptSeed(card);
@@ -1698,10 +1742,33 @@
         drawPaper(ctx, PX, PT, PW, PH, 22, false, seed);
         const X = PX + 64, R = PX + PW - 64, w = R - X, mid = X + w / 2;
         const ink = R_INK.ink;
-        const row = { size: 25, family: "mono", color: ink, lineHeight: 35 };
         const head = { size: 21, family: "mono", spacing: 21 * 0.12, color: R_INK.soft, lineHeight: 31 };
         const center = { align: "center" };
-        function rule(y) { dashedRule(ctx, X, y, w, 10); return 32; }
+        const RULE = 32, BARS = 84, TOTAL_LH = 52;
+        function rule(y) { dashedRule(ctx, X, y, w, 10); return RULE; }
+
+        const covO = { size: 17, family: "mono", color: R_INK.soft, lineHeight: 24 };
+        const cov = wrap(ctx, card.coverage, w, covO, " · ");
+        const barcodeTop = PT + PH - 56 - cov.length * covO.lineHeight - 46 - 18 - 64;
+        const note = { size: 24, family: "mono", color: ink, lineHeight: 34, align: "center" };
+        const noteLines = wrap(ctx, p.line, w - 40, note);
+        const stampSize = Math.min(36, 36 * (w - 60) / measureStamp(ctx, p, 36).w);
+        const stamp = measureStamp(ctx, p, stampSize);
+        const stampBlockH = stamp.h + 26 + noteLines.length * note.lineHeight;
+
+        const body = receiptBodyRows(card);
+        const models = showsTopModels(card);
+        const density = fitDensity(
+          [[35, 139], [33, 139], [31, 139], [31, 118], [29, 118], [29, 102], [27, 102]],
+          body.count,
+          function (heroLh) {
+            return 60 + 72 + head.lineHeight + 16 + RULE + head.lineHeight + heroLh + 14 + RULE + head.lineHeight + 10 + RULE +
+              TOTAL_LH + 12 + RULE + 12 + RULE + head.lineHeight + 8 + (body.evidenceLines ? 0 : BARS) +
+              (models ? 22 + head.lineHeight : 0) + 14 + RULE + 16;
+          },
+          barcodeTop - 24 - stampBlockH - PT,
+        );
+        const row = { size: Math.min(25, density[0] * 0.75), family: "mono", color: ink, lineHeight: density[0] };
 
         let y = PT + 60;
         draw(ctx, "AGENTYEAR", mid, y, Object.assign({ size: 62, family: "mono", weight: 500, spacing: 62 * 0.08, color: ink }, center));
@@ -1712,14 +1779,14 @@
 
         draw(ctx, "OUTPUT TOKENS", mid, y, Object.assign({}, head, center));
         y += head.lineHeight;
-        const hero = { size: 136, family: "mono", weight: 500, spacing: -136 * 0.04, color: ink, lineHeight: 136 * 1.02 };
-        draw(ctx, card.hero, mid, y, Object.assign({}, hero, center));
-        y += hero.lineHeight + 14;
+        const heroSize = density[1] / 1.02;
+        draw(ctx, card.hero, mid, y, Object.assign({ size: heroSize, family: "mono", weight: 500, spacing: -heroSize * 0.04, color: ink, lineHeight: density[1] }, center));
+        y += density[1] + 14;
         y += rule(y);
 
-        y += drawReceiptItems(ctx, card, X, R, y, row, head, 6, 180) + 10;
+        y += drawReceiptItems(ctx, card, X, R, y, row, head, 200) + 10;
         y += rule(y);
-        y += drawReceiptBill(ctx, card, X, R, y, row, { size: 38, family: "mono", weight: 500, color: ink, lineHeight: 52 }) + 12;
+        y += drawReceiptBill(ctx, card, X, R, y, row, { size: 38, family: "mono", weight: 500, color: ink, lineHeight: TOTAL_LH }) + 12;
         y += rule(y);
         card.activityStats.forEach(function (s) { y += receiptRow(ctx, s[0].toUpperCase(), s[1], X, R, y, row); });
         y += 12;
@@ -1727,9 +1794,9 @@
 
         draw(ctx, evidenceTitle(p.evidence, card.year).toUpperCase(), X, y, Object.assign({ maxWidth: w }, head));
         y += head.lineHeight + 8;
-        drawReceiptEvidence(ctx, p.evidence, X, y, w, 84, row);
-        y += receiptEvidenceHeight(ctx, p.evidence, 84, row);
-        if (showsTopModels(card)) {
+        drawReceiptEvidence(ctx, p.evidence, X, y, w, BARS, row);
+        y += receiptEvidenceHeight(ctx, p.evidence, BARS, row);
+        if (models) {
           y += 22;
           draw(ctx, "TOP MODELS", X, y, head);
           y += head.lineHeight;
@@ -1738,21 +1805,12 @@
         y += 14;
         y += rule(y);
 
-        const covO = { size: 17, family: "mono", color: R_INK.soft, lineHeight: 24 };
-        const cov = wrap(ctx, card.coverage, w, covO, " · ").slice(0, 3);
-        let by = PT + PH - 56 - cov.length * covO.lineHeight;
-        cov.forEach(function (l, i) { draw(ctx, l, mid, by + i * covO.lineHeight, Object.assign({}, covO, center)); });
-        by -= 46;
-        draw(ctx, "THANK YOU · npx agentyear", mid, by, Object.assign({ size: 25, family: "mono", weight: 500, color: ink, spacing: 1 }, center));
-        by -= 18 + 64;
-        drawBarcode(ctx, seed, X + 90, by, w - 180, 64);
+        const covTop = PT + PH - 56 - cov.length * covO.lineHeight;
+        cov.forEach(function (l, i) { draw(ctx, l, mid, covTop + i * covO.lineHeight, Object.assign({}, covO, center)); });
+        draw(ctx, "THANK YOU · npx agentyear", mid, covTop - 46, Object.assign({ size: 25, family: "mono", weight: 500, color: ink, spacing: 1 }, center));
+        drawBarcode(ctx, seed, X + 90, barcodeTop, w - 180, 64);
 
-        const note = { size: 24, family: "mono", color: ink, lineHeight: 34, align: "center" };
-        const noteLines = wrap(ctx, p.line, w - 40, note).slice(0, 3);
-        const stampSize = Math.min(36, 36 * (w - 60) / measureStamp(ctx, p, 36).w);
-        const stamp = measureStamp(ctx, p, stampSize);
-        const blockH = stamp.h + 26 + noteLines.length * note.lineHeight;
-        const blockTop = y + Math.max(0, (by - 24 - y - blockH) / 2);
+        const blockTop = y + Math.max(0, (barcodeTop - 24 - y - stampBlockH) / 2);
         drawStamp(ctx, p, mid, blockTop + stamp.h / 2, stampSize, -0.05);
         noteLines.forEach(function (l, i) { draw(ctx, l, mid, blockTop + stamp.h + 26 + i * note.lineHeight, note); });
       }
@@ -1766,9 +1824,21 @@
         drawPaper(ctx, PX, PY, PW, PH, 16, true, seed);
         const LX = PX + 58, LR = 590, RX = 652, RR = PX + PW - 58;
         const ink = R_INK.ink;
-        const row = { size: 16, family: "mono", color: ink, lineHeight: 24 };
         const head = { size: 12.5, family: "mono", spacing: 12.5 * 0.12, color: R_INK.soft, lineHeight: 21 };
         const T = PY + 40, B = PY + PH - 36;
+        const TOTAL_LH = 32;
+
+        const models = showsTopModels(card);
+        const leftRows = Math.max(1, card.lineItems.length) + (card.bill ? (card.bill.discount ? 3 : 2) : 0) + (models ? card.topModels.length : 0);
+        const density = fitDensity(
+          [[24, 84], [22, 84], [22, 70], [20, 70], [19, 60]],
+          leftRows,
+          function (heroLh) {
+            return 50 + 14 + 16 + heroLh + 4 + 14 + head.lineHeight + 6 + 14 + TOTAL_LH + (models ? 8 + 14 + head.lineHeight : 0);
+          },
+          B - T,
+        );
+        const row = { size: Math.min(16, density[0] * 0.7), family: "mono", color: ink, lineHeight: density[0] };
 
         let y = T;
         draw(ctx, "AGENTYEAR", LX, y, { size: 34, family: "mono", weight: 500, spacing: 34 * 0.08, color: ink });
@@ -1778,16 +1848,16 @@
         dashedRule(ctx, LX, y, LR - LX, 7);
         y += 14;
         draw(ctx, "OUTPUT TOKENS", LX, y, head);
-        const hero = { size: 80, family: "mono", weight: 500, spacing: -80 * 0.04, color: ink, lineHeight: 84 };
-        draw(ctx, card.hero, LX, y + 16, hero);
-        y += 16 + hero.lineHeight + 4;
+        const heroSize = density[1] / 1.05;
+        draw(ctx, card.hero, LX, y + 16, { size: heroSize, family: "mono", weight: 500, spacing: -heroSize * 0.04, color: ink, lineHeight: density[1] });
+        y += 16 + density[1] + 4;
         dashedRule(ctx, LX, y, LR - LX, 7);
         y += 14;
-        y += drawReceiptItems(ctx, card, LX, LR, y, row, head, 4, 104) + 6;
+        y += drawReceiptItems(ctx, card, LX, LR, y, row, head, 116) + 6;
         dashedRule(ctx, LX, y, LR - LX, 7);
         y += 14;
-        y += drawReceiptBill(ctx, card, LX, LR, y, row, { size: 22, family: "mono", weight: 500, color: ink, lineHeight: 32 });
-        if (showsTopModels(card)) {
+        y += drawReceiptBill(ctx, card, LX, LR, y, row, { size: 22, family: "mono", weight: 500, color: ink, lineHeight: TOTAL_LH });
+        if (models) {
           y += 8;
           dashedRule(ctx, LX, y, LR - LX, 7);
           y += 14;
@@ -1806,7 +1876,7 @@
         drawStamp(ctx, p, RX + 10 + stamp.w / 2, T + 6 + stamp.h / 2, stampSize, -0.05);
         let sy = T + stamp.h + 24;
         const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
-        wrap(ctx, p.line, RR - RX, noteO).slice(0, 2).forEach(function (l) { draw(ctx, l, RX, sy, noteO); sy += noteO.lineHeight; });
+        wrap(ctx, p.line, RR - RX, noteO).forEach(function (l) { draw(ctx, l, RX, sy, noteO); sy += noteO.lineHeight; });
         sy += 10;
         dashedRule(ctx, RX, sy, RR - RX, 7);
         sy += 12;
@@ -1817,7 +1887,7 @@
         sy += 12;
 
         const covO = { size: 10.5, family: "mono", color: R_INK.soft, lineHeight: 15 };
-        const cov = wrap(ctx, card.coverage, RR - RX, covO, " · ").slice(0, 2);
+        const cov = wrap(ctx, card.coverage, RR - RX, covO, " · ");
         const barH = 32;
         const barTop = B - cov.length * covO.lineHeight - 10 - barH;
         drawBarcode(ctx, seed, RX, barTop, 230, barH);
@@ -1827,8 +1897,9 @@
 
         draw(ctx, evidenceTitle(p.evidence, card.year).toUpperCase(), RX, sy, Object.assign({ maxWidth: RR - RX }, head));
         sy += head.lineHeight + 4;
-        const evO = Object.assign({}, statO);
-        drawReceiptEvidence(ctx, p.evidence, RX, sy, RR - RX, Math.max(24, Math.min(64, barTop - 16 - sy)), evO);
+        const evRoom = barTop - 12 - sy;
+        drawReceiptEvidence(ctx, p.evidence, RX, sy, RR - RX, Math.max(24, Math.min(64, evRoom)),
+          Object.assign({}, statO, { lineHeight: Math.min(statO.lineHeight, evRoom / 5) }));
       }
 
       // ---------- the one renderer: preview and export share this canvas ----------
@@ -2094,7 +2165,7 @@
             rows.push(["Total", card.bill.total]);
           }
           return rows.concat(card.activityStats, [
-            ["Evidence", evidenceTitle(card.persona.evidence, card.year)],
+            ["Evidence", receiptEvidenceText(card)],
           ].concat(showsTopModels(card) ? [["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]] : [], [
             ["Date span", card.span],
             ["Footer", card.coverage],

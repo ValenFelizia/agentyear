@@ -998,20 +998,50 @@ describe("studio loopback server E2E", () => {
       "agent-models": "MODELS INSIDE CLAUDE CODE",
       "day-grid": "EVERY DAY OF 2026",
     };
+    const barCounts: Record<string, number> = {
+      "multi-agent-days": 53, hours: 24, "streak-grid": 53, weekdays: 7, "longest-sessions": 3, "sessions-per-day": 8, "day-grid": 53,
+    };
     for (const evidence of evidences) {
       const page = await runStudioPage({ ...base, persona: { ...base.persona, evidence } });
       const receipt = page.elementsById.get("btn-theme-receipt")!;
       for (const format of ["btn-horizontal", "btn-story"]) {
         page.elementsById.get(format)!.click();
         page.drawnCanvasStrings.length = 0;
+        page.drawnFillRects.length = 0;
         receipt.click();
         expect(receipt.getAttribute("aria-pressed")).toBe("true");
         expect(page.drawnCanvasStrings).toEqual(expect.arrayContaining(["AGENTYEAR", "CLAUDE CODE", "SUBTOTAL", "TOTAL", "SERVED BY"]));
         expect(page.drawnCanvasStrings.some((s) => s.startsWith("$"))).toBe(true);
         expect(page.drawnCanvasStrings).toContain(titles[evidence.kind]);
         if (evidence.kind === "agent-models") expect(page.drawnCanvasStrings).toContain("claude-sonnet-4-5");
+        else if (format === "btn-story") {
+          expect(page.drawnFillRects.filter((r) => r.fillStyle === "#cdc7b9")).toHaveLength(barCounts[evidence.kind]!);
+        }
       }
     }
+
+    const sixAgents = (["claude", "codex", "opencode", "antigravity", "grok-build", "grok-bot"] as const).map((provider, i) => ({
+      ...base.providers[0]!,
+      provider,
+      totalTokens: 9e8 / (i + 1),
+      costUsd: 1234.567 / (i + 1),
+      cacheSavingsUsd: 345.678 / (i + 1),
+    }));
+    const six = await runStudioPage({
+      ...base,
+      providers: sixAgents,
+      costUsd: sixAgents.reduce((sum, p) => sum + p.costUsd, 0),
+      cacheSavingsUsd: sixAgents.reduce((sum, p) => sum + p.cacheSavingsUsd, 0),
+    });
+    six.elementsById.get("btn-theme-receipt")!.click();
+    const cents = (str: string) => Math.round(Number(str.replace(/[$,]/g, "")) * 100);
+    const printed = six.drawnCanvasStrings;
+    expect(printed).toEqual(expect.arrayContaining(["CLAUDE CODE", "CODEX", "OPENCODE", "ANTIGRAVITY", "GROK BUILD", "GROK BOT"]));
+    const prices = printed.filter((str) => /^\$[\d,]+\.\d\d$/.test(str)).map(cents);
+    const [subtotal, discount, total] = [prices[6]!, -cents(printed.find((str) => str.startsWith("-$"))!.slice(1)), prices[7]!];
+    expect(prices.slice(0, 6).reduce((a, b) => a + b, 0)).toBe(subtotal);
+    expect(subtotal + discount).toBe(total);
+    expect(total).toBe(Math.round(sixAgents.reduce((sum, p) => sum + p.costUsd, 0) * 100));
 
     const page = await runStudioPage(base);
     page.elementsById.get("btn-theme-receipt")!.click();
