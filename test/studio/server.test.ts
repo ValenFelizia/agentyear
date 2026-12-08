@@ -1033,6 +1033,7 @@ describe("studio loopback server E2E", () => {
       costUsd: sixAgents.reduce((sum, p) => sum + p.costUsd, 0),
       cacheSavingsUsd: sixAgents.reduce((sum, p) => sum + p.cacheSavingsUsd, 0),
     });
+    six.drawnCanvasStrings.length = 0;
     six.elementsById.get("btn-theme-receipt")!.click();
     const cents = (str: string) => Math.round(Number(str.replace(/[$,]/g, "")) * 100);
     const printed = six.drawnCanvasStrings;
@@ -1042,6 +1043,23 @@ describe("studio loopback server E2E", () => {
     expect(prices.slice(0, 6).reduce((a, b) => a + b, 0)).toBe(subtotal);
     expect(subtotal + discount).toBe(total);
     expect(total).toBe(Math.round(sixAgents.reduce((sum, p) => sum + p.costUsd, 0) * 100));
+
+    const halfCent = await runStudioPage({
+      ...base,
+      providers: [
+        { ...base.providers[0]!, provider: "claude", totalTokens: 2000, costUsd: 0.145, cacheSavingsUsd: 1.035 },
+        { ...base.providers[0]!, provider: "codex", totalTokens: 1000, costUsd: 0, cacheSavingsUsd: 0 },
+      ],
+      costUsd: 0.145,
+      cacheSavingsUsd: 1.035,
+    });
+    halfCent.drawnCanvasStrings.length = 0;
+    halfCent.elementsById.get("btn-theme-receipt")!.click();
+    const hc = halfCent.drawnCanvasStrings;
+    const [claudeLine, codexLine, hcSubtotal, hcTotal] = hc.filter((str) => /^\$\d+\.\d\d$/.test(str)).map(cents);
+    expect(codexLine).toBe(0);
+    expect(claudeLine! + codexLine!).toBe(hcSubtotal);
+    expect(hcSubtotal! - cents(hc.find((str) => str.startsWith("-$"))!.slice(1))).toBe(hcTotal);
 
     const page = await runStudioPage(base);
     page.elementsById.get("btn-theme-receipt")!.click();

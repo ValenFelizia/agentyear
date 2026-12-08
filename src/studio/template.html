@@ -339,17 +339,18 @@
           .sort(function (a, b) { return num(b.totalTokens) - num(a.totalTokens); });
         const exact = rows.map(function (p) {
           const cost = finiteOrNull(p.costUsd);
-          return cost === null ? null : Math.max(0, (cost + num(p.cacheSavingsUsd)) * 100);
+          return cost === null ? null : Math.round(Math.max(0, cost + num(p.cacheSavingsUsd)) * 1e8) / 1e6;
         });
-        const total = finiteOrNull(report.costUsd);
-        const discount = Math.round(num(report.cacheSavingsUsd) * 100);
-        const subtotal = total === null ? null : Math.round(total * 100) + discount;
+        const totalUsd = finiteOrNull(report.costUsd);
+        const total = totalUsd === null ? null : Math.round(totalUsd * 100);
+        const subtotal = totalUsd === null ? null : Math.round((totalUsd + num(report.cacheSavingsUsd)) * 100);
+        const discount = subtotal === null ? 0 : subtotal - total;
         const cents = exact.map(function (v) { return v === null ? null : Math.floor(v); });
         if (subtotal !== null) {
           const priced = exact.map(function (v, i) { return i; }).filter(function (i) { return exact[i] !== null; })
             .sort(function (a, b) { return (exact[b] - cents[b]) - (exact[a] - cents[a]); });
           let left = subtotal - priced.reduce(function (sum, i) { return sum + cents[i]; }, 0);
-          for (let k = 0; left > 0 && priced.length > 0; k += 1, left -= 1) cents[priced[k % priced.length]] += 1;
+          for (let k = 0; left > 0 && k < priced.length && exact[priced[k]] > cents[priced[k]]; k += 1, left -= 1) cents[priced[k]] += 1;
         }
         return {
           lineItems: rows.map(function (p, i) {
@@ -362,7 +363,7 @@
           bill: hideUsd ? null : {
             subtotal: subtotal === null ? "—" : fmtCents(subtotal),
             discount: subtotal !== null && discount > 0 ? fmtCents(-discount) : null,
-            total: subtotal === null ? "—" : fmtCents(subtotal - discount),
+            total: total === null ? "—" : fmtCents(total),
           },
         };
       }
@@ -1687,8 +1688,11 @@
         return y - top;
       }
 
-      function drawReceiptItems(ctx, card, x, r, top, rowO, headO, priceW) {
+      function drawReceiptItems(ctx, card, x, r, top, rowO, headO) {
         let y = top;
+        const priceW = card.lineItems.reduce(function (max, item) {
+          return Math.max(max, item.price ? width(ctx, item.price, rowO) : 0);
+        }, width(ctx, "USD", headO)) + rowO.size * 2.5;
         const tokensR = card.bill ? r - priceW : r;
         draw(ctx, "ITEM", x, y, headO);
         draw(ctx, "TOKENS", tokensR, y, Object.assign({ align: "right" }, headO));
@@ -1712,7 +1716,7 @@
       }
 
       function showsTopModels(card) {
-        return card.persona.id === "multi-agent-conductor" && card.topModels.length > 0;
+        return card.topModels.length > 0;
       }
 
       // Rows that share the body line height: line items, bill, stats, evidence lines, top models.
@@ -1759,7 +1763,7 @@
         const body = receiptBodyRows(card);
         const models = showsTopModels(card);
         const density = fitDensity(
-          [[35, 139], [33, 139], [31, 139], [31, 118], [29, 118], [29, 102], [27, 102]],
+          [[35, 139], [33, 139], [31, 139], [31, 118], [29, 118], [29, 102], [27, 102], [26, 92], [25, 84]],
           body.count,
           function (heroLh) {
             return 60 + 72 + head.lineHeight + 16 + RULE + head.lineHeight + heroLh + 14 + RULE + head.lineHeight + 10 + RULE +
@@ -1784,7 +1788,7 @@
         y += density[1] + 14;
         y += rule(y);
 
-        y += drawReceiptItems(ctx, card, X, R, y, row, head, 200) + 10;
+        y += drawReceiptItems(ctx, card, X, R, y, row, head) + 10;
         y += rule(y);
         y += drawReceiptBill(ctx, card, X, R, y, row, { size: 38, family: "mono", weight: 500, color: ink, lineHeight: TOTAL_LH }) + 12;
         y += rule(y);
@@ -1853,7 +1857,7 @@
         y += 16 + density[1] + 4;
         dashedRule(ctx, LX, y, LR - LX, 7);
         y += 14;
-        y += drawReceiptItems(ctx, card, LX, LR, y, row, head, 116) + 6;
+        y += drawReceiptItems(ctx, card, LX, LR, y, row, head) + 6;
         dashedRule(ctx, LX, y, LR - LX, 7);
         y += 14;
         y += drawReceiptBill(ctx, card, LX, LR, y, row, { size: 22, family: "mono", weight: 500, color: ink, lineHeight: TOTAL_LH });
