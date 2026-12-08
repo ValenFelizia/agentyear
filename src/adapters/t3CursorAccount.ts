@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
 import { sumTokens } from "../domain/tokens.js";
@@ -11,6 +11,7 @@ import type { ProviderScanOptions, ProviderScanResult } from "./interface.js";
 import {
   buildSessionRecord,
   deriveProviderCoverage,
+  findVersionedFiles,
   isWithinWindow,
 } from "./shared.js";
 
@@ -55,15 +56,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonNegativeFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-function parseCacheVersion(fileName: string): number | null {
-  const match = CURSOR_ACCOUNT_CACHE_FILENAME_PATTERN.exec(fileName);
-  if (!match?.[1]) {
-    return null;
-  }
-  const version = Number.parseInt(match[1], 10);
-  return Number.isSafeInteger(version) ? version : null;
 }
 
 function classifyCursorAccountProvider(model: string): CursorAccountProviderId {
@@ -230,85 +222,16 @@ function decodeCacheFile(parsed: unknown, fileName: string): FileDecodeResult {
 async function resolveCursorAccountCacheFiles(
   roots: readonly string[],
 ): Promise<readonly string[]> {
-  const candidates: {
-    readonly version: number;
-    readonly name: string;
-    readonly resolved: string;
-    readonly filePath: string;
-  }[] = [];
-  const seen = new Set<string>();
-
-  const addUnique = (filePath: string, version: number): void => {
-    const resolved = path.resolve(filePath);
-    if (!seen.has(resolved)) {
-      seen.add(resolved);
-      candidates.push({
-        version,
-        name: path.basename(filePath),
-        resolved,
-        filePath,
-      });
-    }
-  };
-
-  for (const root of roots) {
-    let rootStat;
-    try {
-      rootStat = await stat(root);
-    } catch {
-      continue;
-    }
-
-    if (rootStat.isFile()) {
-      const version = parseCacheVersion(path.basename(root));
-      if (version !== null) {
-        addUnique(root, version);
-      }
-      continue;
-    }
-
-    if (!rootStat.isDirectory()) {
-      continue;
-    }
-
-    let entries;
-    try {
-      entries = await readdir(root, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-
-    for (const entry of entries) {
-      const version = parseCacheVersion(entry.name);
-      if (version === null) {
-        continue;
-      }
-
-      const fullPath = path.join(root, entry.name);
-      let isFile = entry.isFile();
-      if (!isFile && entry.isSymbolicLink()) {
-        try {
-          isFile = (await stat(fullPath)).isFile();
-        } catch {
-          isFile = false;
-        }
-      }
-      if (!isFile) {
-        continue;
-      }
-
-      addUnique(fullPath, version);
-    }
-  }
-
-  candidates.sort(
+  const files = [
+    ...(await findVersionedFiles(roots, CURSOR_ACCOUNT_CACHE_FILENAME_PATTERN)),
+  ];
+  files.sort(
     (a, b) =>
       a.version - b.version ||
       (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
-      (a.resolved < b.resolved ? -1 : a.resolved > b.resolved ? 1 : 0),
+      (a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0),
   );
-
-  return candidates.map((entry) => entry.filePath);
+  return files.map((file) => file.filePath);
 }
 
 export async function scanT3CursorAccountCache(

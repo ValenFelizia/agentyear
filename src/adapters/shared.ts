@@ -27,6 +27,93 @@ export async function pathExists(targetPath: string): Promise<boolean> {
   }
 }
 
+export interface VersionedFile {
+  readonly root: string;
+  readonly version: number;
+  readonly name: string;
+  readonly filePath: string;
+}
+
+function parseFileVersion(fileName: string, pattern: RegExp): number | null {
+  const match = pattern.exec(fileName);
+  if (!match?.[1]) {
+    return null;
+  }
+  const version = Number.parseInt(match[1], 10);
+  return Number.isSafeInteger(version) ? version : null;
+}
+
+/**
+ * Lists files whose name matches `pattern` (capture group 1 is the version)
+ * directly inside each root, or a root that is itself such a file. Each
+ * resolved path appears once, in root order.
+ */
+export async function findVersionedFiles(
+  roots: readonly string[],
+  pattern: RegExp,
+): Promise<readonly VersionedFile[]> {
+  const found: VersionedFile[] = [];
+  const seen = new Set<string>();
+
+  const add = (root: string, filePath: string, version: number): void => {
+    const resolved = path.resolve(filePath);
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      found.push({ root, version, name: path.basename(filePath), filePath });
+    }
+  };
+
+  for (const root of roots) {
+    let rootStat;
+    try {
+      rootStat = await stat(root);
+    } catch {
+      continue;
+    }
+
+    if (rootStat.isFile()) {
+      const version = parseFileVersion(path.basename(root), pattern);
+      if (version !== null) {
+        add(root, root, version);
+      }
+      continue;
+    }
+
+    if (!rootStat.isDirectory()) {
+      continue;
+    }
+
+    let entries;
+    try {
+      entries = await readdir(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      const version = parseFileVersion(entry.name, pattern);
+      if (version === null) {
+        continue;
+      }
+
+      const fullPath = path.join(root, entry.name);
+      let isFile = entry.isFile();
+      if (!isFile && entry.isSymbolicLink()) {
+        try {
+          isFile = (await stat(fullPath)).isFile();
+        } catch {
+          isFile = false;
+        }
+      }
+      if (isFile) {
+        add(root, fullPath, version);
+      }
+    }
+  }
+
+  return found;
+}
+
 export async function walkFiles(
   root: string,
   predicate: (filePath: string, fileName: string) => boolean,

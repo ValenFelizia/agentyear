@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
 import { sumTokens, totalTokenCount } from "../domain/tokens.js";
@@ -18,7 +18,9 @@ import { detectAdapterRoots } from "./locations.js";
 import {
   buildSessionRecord,
   deriveProviderCoverage,
+  findVersionedFiles,
   isWithinWindow,
+  type VersionedFile,
 } from "./shared.js";
 import {
   CURSOR_ACCOUNT_PROVIDER_IDS,
@@ -55,15 +57,6 @@ function isProviderId(value: string): value is ProviderId {
   return SCAN_CACHE_PROVIDER_SET.has(value);
 }
 
-function parseCacheVersion(fileName: string): number | null {
-  const match = CACHE_FILENAME_PATTERN.exec(fileName);
-  if (!match?.[1]) {
-    return null;
-  }
-  const version = Number.parseInt(match[1], 10);
-  return Number.isSafeInteger(version) ? version : null;
-}
-
 function parseOptionalTokenNumber(value: unknown): number | null {
   if (value === null || value === undefined) {
     return 0;
@@ -92,81 +85,18 @@ function shouldReplaceDedupedRow(
 async function resolveCacheFiles(
   roots: readonly string[],
 ): Promise<readonly string[]> {
-  const selected: string[] = [];
-  const seen = new Set<string>();
-
-  const addUnique = (filePath: string): void => {
-    const resolved = path.resolve(filePath);
-    if (!seen.has(resolved)) {
-      seen.add(resolved);
-      selected.push(filePath);
-    }
-  };
-
-  for (const root of roots) {
-    let rootStat;
-    try {
-      rootStat = await stat(root);
-    } catch {
-      continue;
-    }
-
-    if (rootStat.isFile()) {
-      if (parseCacheVersion(path.basename(root)) !== null) {
-        addUnique(root);
-      }
-      continue;
-    }
-
-    if (!rootStat.isDirectory()) {
-      continue;
-    }
-
-    let entries;
-    try {
-      entries = await readdir(root, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-
-    let best:
-      | { readonly version: number; readonly name: string; readonly filePath: string }
-      | null = null;
-
-    for (const entry of entries) {
-      const version = parseCacheVersion(entry.name);
-      if (version === null) {
-        continue;
-      }
-
-      const fullPath = path.join(root, entry.name);
-      let isFile = entry.isFile();
-      if (!isFile && entry.isSymbolicLink()) {
-        try {
-          isFile = (await stat(fullPath)).isFile();
-        } catch {
-          isFile = false;
-        }
-      }
-      if (!isFile) {
-        continue;
-      }
-
-      if (
-        best === null ||
-        version > best.version ||
-        (version === best.version && entry.name > best.name)
-      ) {
-        best = { version, name: entry.name, filePath: fullPath };
-      }
-    }
-
-    if (best !== null) {
-      addUnique(best.filePath);
+  const bestByRoot = new Map<string, VersionedFile>();
+  for (const file of await findVersionedFiles(roots, CACHE_FILENAME_PATTERN)) {
+    const best = bestByRoot.get(file.root);
+    if (
+      best === undefined ||
+      file.version > best.version ||
+      (file.version === best.version && file.name > best.name)
+    ) {
+      bestByRoot.set(file.root, file);
     }
   }
-
-  return selected;
+  return [...bestByRoot.values()].map((file) => file.filePath);
 }
 
 function getOrCreateSession(
