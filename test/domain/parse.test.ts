@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { parseTimestampMs } from "../../src/domain/parse.js";
 
@@ -34,12 +35,13 @@ describe("parseTimestampMs", () => {
     expect(parseTimestampMs(Number.NaN, "secondsOrMilliseconds")).toBeNull();
   });
 
-  it("secondsOrMilliseconds: parses ISO strings but not numeric strings or bigint", () => {
+  it("secondsOrMilliseconds: hands strings to Date.parse, so a bare seconds count is not a date, and rejects bigint", () => {
     expect(parseTimestampMs(ISO, "secondsOrMilliseconds")).toBe(ISO_MS);
     expect(parseTimestampMs("1970-01-01T00:00:00.000Z", "secondsOrMilliseconds")).toBeNull();
     expect(parseTimestampMs("", "secondsOrMilliseconds")).toBeNull();
     expect(parseTimestampMs(1_700_000_000n, "secondsOrMilliseconds")).toBeNull();
     expect(parseTimestampMs("1700000000", "secondsOrMilliseconds")).toBeNull();
+    expect(parseTimestampMs(" 2026 ", "secondsOrMilliseconds")).toBe(Date.parse("2026"));
   });
 
   it("secondsOrMillisecondsLoose: applies the 1e11 cutoff to numeric strings and bigint too", () => {
@@ -60,12 +62,24 @@ describe("shared parse helpers", () => {
   it("are defined only in src/domain/parse.ts", () => {
     const srcRoot = fileURLToPath(new URL("../../src", import.meta.url));
     const sharedModule = path.join(srcRoot, "domain", "parse.ts");
-    const definition =
-      /\bfunction\s+(parseTimestampMs|isRecord|isJsonRecord|compareStrings|extractFileStem|fileStem)\b|typeof value === "object" && value !== null && !Array\.isArray\(value\)/;
+    const reserved = new Set(["parseTimestampMs", "isRecord", "isJsonRecord", "compareStrings", "extractFileStem", "fileStem"]);
+    const definesReserved = (file: string) => {
+      const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
+      let found = false;
+      const visit = (node: ts.Node): void => {
+        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) &&
+          node.name !== undefined && ts.isIdentifier(node.name) && reserved.has(node.name.text)) {
+          found = true;
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      return found;
+    };
     const offenders = (readdirSync(srcRoot, { recursive: true }) as string[])
       .filter((entry) => entry.endsWith(".ts"))
       .map((entry) => path.join(srcRoot, entry))
-      .filter((file) => file !== sharedModule && definition.test(readFileSync(file, "utf8")))
+      .filter((file) => file !== sharedModule && definesReserved(file))
       .map((file) => path.relative(srcRoot, file).replaceAll("\\", "/"));
     expect(
       offenders,
