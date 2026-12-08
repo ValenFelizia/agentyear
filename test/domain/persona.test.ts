@@ -388,6 +388,6 @@ describe("personas over synthetic heavy-cache profiles", () => {
       days: everyOtherWeekday,
       durationMs: (n) => n === 0 ? 360 * MINUTE - 1 : 90 * MINUTE,
     });
-    expect(report.persona.line).toBe("Median session 1h 30m, and one session added up to 5h 59m of active time.");
+    expect(report.persona.line).toBe("Median session 1h 30m. One session logged 5h 59m of activity.");
   });
 });

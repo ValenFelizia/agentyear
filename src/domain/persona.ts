@@ -254,7 +254,7 @@ const PERSONA_RULES: readonly [PersonaPresentation, ...PersonaRule[]] = [
         ? { value: s.medianDurationMs, threshold: 45 * MS_PER_MINUTE, full: 120 * MS_PER_MINUTE }
         : null,
     line: (s) =>
-      `Median session ${formatActiveDuration(s.medianDurationMs)}, and one session added up to ${formatActiveDuration(maxDurationMs(s))} of active time.`,
+      `Median session ${formatActiveDuration(s.medianDurationMs)}. One session logged ${formatActiveDuration(maxDurationMs(s))} of activity.`,
     evidence: (s) => ({
       kind: "longest-sessions",
       durationsMs: s.durationsMs.slice(0, LONGEST_SESSIONS_SHOWN),
