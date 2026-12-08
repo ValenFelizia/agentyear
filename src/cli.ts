@@ -583,7 +583,7 @@ async function runCommand(
 const LINK_WORKS_ONCE = "The link works once: the first browser to open it keeps the session.\n";
 
 function studioLaunchDir(agentyearHome: string): string {
-  return path.join(agentyearHome, "studio");
+  return path.resolve(agentyearHome, "studio");
 }
 
 function isMainModule(): boolean {

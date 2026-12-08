@@ -547,6 +547,20 @@ describe("agentyear CLI E2E", () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it("writes the launch file at an absolute path when AGENTYEAR_HOME is relative", async () => {
+    const opened: string[] = [];
+    const ctx = await createFixtureIo({ openLaunchFile: (file) => opened.push(file), keepAlive: false });
+    const relativeHome = path.relative(process.cwd(), path.join(ctx.io.homeDir, "relative-home"));
+
+    const exitCode = await runCli(["--year", "2026"], {
+      ...ctx.io,
+      env: { ...ctx.io.env, AGENTYEAR_HOME: relativeHome },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(opened).toEqual([path.join(ctx.io.homeDir, "relative-home", "studio", path.basename(opened[0]!))]);
+  });
+
   it.skipIf(!existsSync(distCliPath))(
     "exits promptly in non-TTY mode while keeping the loopback studio reachable",
     async () => {
