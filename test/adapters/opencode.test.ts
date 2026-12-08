@@ -385,7 +385,6 @@ describe("opencodeAdapter", () => {
     expect(v1.activeDurationMs).toBe(12 * 60_000);
     expect(v1.behavior).toEqual({
       toolCalls: { grep: 2, edit: 1 },
-      durationMs: 12 * 60 * 1000,
       messageCount: 2,
       peakLocalHour: 15,
     });
@@ -418,7 +417,6 @@ describe("opencodeAdapter", () => {
     });
     expect(v2.behavior).toEqual({
       toolCalls: { bash: 2, read: 1 },
-      durationMs: 20 * 60 * 1000,
       messageCount: 3,
       peakLocalHour: 18,
     });
@@ -448,7 +446,6 @@ describe("opencodeAdapter", () => {
     expect(legacy.activeDurationMs).toBe(8 * 60_000);
     expect(legacy.behavior).toMatchObject({
       toolCalls: { glob: 1 },
-      durationMs: 8 * 60 * 1000,
     });
 
     expect(result.coverage).toEqual([

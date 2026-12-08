@@ -128,7 +128,6 @@ describe("claudeAdapter", () => {
           Bash: 2,
           Edit: 1,
         },
-        durationMs: 5_100_000,
         messageCount: 6,
         peakLocalHour: 16,
       });
@@ -185,7 +184,6 @@ describe("claudeAdapter", () => {
       });
       expect(oldSession.behavior).toEqual({
         toolCalls: {},
-        durationMs: 300_000,
         messageCount: 2,
         peakLocalHour: 10,
       });

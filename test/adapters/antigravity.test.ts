@@ -72,7 +72,6 @@ describe("antigravityAdapter", () => {
         run_command: 1,
         edit_file: 1,
       },
-      durationMs: 600_000,
       messageCount: 5,
       peakLocalHour: 11,
     });

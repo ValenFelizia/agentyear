@@ -91,7 +91,7 @@ function isBehavioralSignals(value: unknown): value is BehavioralSignals {
   }
   const durationMs = value["durationMs"];
   if (
-    durationMs !== null &&
+    durationMs !== null && durationMs !== undefined &&
     (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs < 0)
   ) {
     return false;
@@ -126,9 +126,34 @@ function isOptionalActivitySpans(activity: unknown): boolean {
   ));
 }
 
-function isNormalizedSessionRecord(
+/**
+ * On-disk shape. `behavior.durationMs` is the elapsed span from start to end.
+ * Writes always include it because v0.1.x readers reject rows without it.
+ * It is not active time (#4), so it never leaves this module.
+ */
+type LedgerRow = Omit<NormalizedSessionRecord, "behavior"> & {
+  readonly behavior: (BehavioralSignals & { readonly durationMs?: number | null }) | null;
+};
+
+function toLedgerRow(record: NormalizedSessionRecord): LedgerRow {
+  if (record.behavior === null) {
+    return { ...record, behavior: null };
+  }
+  const elapsedMs = Date.parse(record.endedAtUtc) - Date.parse(record.startedAtUtc);
+  return { ...record, behavior: { ...record.behavior, durationMs: elapsedMs > 0 ? elapsedMs : null } };
+}
+
+function fromLedgerRow(row: LedgerRow): NormalizedSessionRecord {
+  if (row.behavior === null) {
+    return row;
+  }
+  const { durationMs: _elapsedMs, ...behavior } = row.behavior;
+  return { ...row, behavior };
+}
+
+function isLedgerRow(
   value: unknown,
-): value is NormalizedSessionRecord {
+): value is LedgerRow {
   if (!isRecord(value)) {
     return false;
   }
@@ -219,7 +244,6 @@ function sanitizeRecordForLedger(
     }
     behavior = {
       toolCalls,
-      durationMs: record.behavior.durationMs,
       messageCount: record.behavior.messageCount,
       peakLocalHour: record.behavior.peakLocalHour,
     };
@@ -354,8 +378,8 @@ function parseJsonlRecords(raw: string): ParsedMonthlyFile {
       preservedLines.push(line);
       continue;
     }
-    if (isNormalizedSessionRecord(parsed)) {
-      records.push(parsed);
+    if (isLedgerRow(parsed)) {
+      records.push(fromLedgerRow(parsed));
     } else {
       preservedLines.push(line);
     }
@@ -711,7 +735,7 @@ export async function upsertLedgerSessions(
           (entry) => entry.record,
         ).sort(compareSessionRecords);
         const lines = [
-          ...sorted.map((record) => JSON.stringify(record)),
+          ...sorted.map((record) => JSON.stringify(toLedgerRow(record))),
           ...preservedLines,
         ];
         await atomicWriteFile(filePath, `${lines.join("\n")}\n`);

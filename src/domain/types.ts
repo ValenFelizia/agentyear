@@ -42,8 +42,6 @@ export type PeakStartHour = number & {
 
 export interface BehavioralSignals {
   readonly toolCalls: Readonly<Record<string, number>>;
-  /** Elapsed span retained for v1 ledger compatibility. */
-  readonly durationMs: number | null;
   readonly messageCount: number;
   readonly peakLocalHour: number;
 }

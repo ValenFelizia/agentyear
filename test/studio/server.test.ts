@@ -65,7 +65,6 @@ function createSampleReport(): RecapReport {
         activeDurationMs: 1_200_000,
         behavior: {
           toolCalls: { Read: 5, Bash: 3, CustomProbe: 1 },
-          durationMs: 2_700_000,
           messageCount: 12,
           peakLocalHour: 14,
         },

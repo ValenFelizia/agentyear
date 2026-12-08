@@ -422,6 +422,47 @@ describe("agentyear CLI E2E", () => {
     });
   });
 
+  it("never lets a session reopened months later win longest session or Marathoner on its elapsed span (#4)", async () => {
+    const ctx = await createFixtureIo();
+    const claudeDir = path.join(ctx.io.homeDir, "claude");
+    const projects = path.join(claudeDir, "projects", "fixture");
+    await mkdir(projects, { recursive: true });
+    const writeSession = (sessionId: string, timestamps: readonly string[]) =>
+      writeFile(
+        path.join(projects, `${sessionId}.jsonl`),
+        timestamps.map((timestamp, index) => JSON.stringify({
+          type: "assistant",
+          sessionId,
+          timestamp,
+          message: {
+            id: `${sessionId}-${index}`,
+            model: "claude-sonnet-4-6",
+            usage: { input_tokens: 100, output_tokens: 100 },
+          },
+        })).join("\n"),
+      );
+    await writeSession("reopened", [
+      "2026-02-02T09:00:00Z",
+      "2026-02-02T09:05:00Z",
+      "2026-06-20T09:00:00Z",
+      "2026-06-20T09:05:00Z",
+    ]);
+    for (let day = 10; day < 20; day += 1) {
+      await writeSession(`hour-${day}`, [
+        `2026-03-${day}T10:00:00Z`,
+        `2026-03-${day}T10:30:00Z`,
+        `2026-03-${day}T11:00:00Z`,
+      ]);
+    }
+
+    const io = { ...ctx.io, env: { AGENTYEAR_HOME: path.join(ctx.io.homeDir, "agentyear"), CLAUDE_CONFIG_DIR: claudeDir } };
+    expect(await runCli(["--json"], io)).toBe(0);
+    const report = JSON.parse(ctx.getStdout()) as RecapReport;
+    expect(report.sessionCount).toBe(11);
+    expect(report.longestSession).toMatchObject({ durationMs: 60 * 60_000 });
+    expect(report.personaScores).toContainEqual({ id: "marathoner", qualified: false });
+  });
+
   it("explains which sessions the USD estimate excludes and names their most common models", async () => {
     const ctx = await createFixtureIo();
     const projects = path.join(ctx.io.homeDir, "projects", "fixture");

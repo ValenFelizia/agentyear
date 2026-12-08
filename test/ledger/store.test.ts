@@ -61,7 +61,6 @@ function makeBehavior(
 ): BehavioralSignals {
   return {
     toolCalls: { Read: 2, Edit: 1 },
-    durationMs: 90_000,
     messageCount: 6,
     peakLocalHour: 15,
     ...overrides,
@@ -260,6 +259,41 @@ describe("upsertLedgerSessions and readLedgerSessions", () => {
 
     const read2025 = await readLedgerSessions(agentyearHome, { year: 2025 });
     expect(read2025.map((r) => r.sessionId)).toEqual(["sess-2025"]);
+  });
+
+  it("reads v0.1.x rows that carry the elapsed durationMs without exposing it, and keeps writing it for older readers", async () => {
+    const agentyearHome = await createTempDir();
+    const hostId = await getOrCreateHostId(agentyearHome);
+    const hostDir = path.join(agentyearHome, "ledger", "v1", hostId);
+    await mkdir(hostDir, { recursive: true });
+    const legacy = makeSession({ hostId, sessionId: "sess-legacy", activeDurationMs: 5 * 60_000 });
+    const filePath = path.join(hostDir, "2026-06.jsonl");
+    await writeFile(
+      filePath,
+      JSON.stringify({ ...legacy, behavior: { ...legacy.behavior, durationMs: 15 * 60_000 } }) + "\n",
+    );
+
+    const [loaded] = await readLedgerSessions(agentyearHome);
+    expect(loaded).toEqual(legacy);
+    expect(loaded?.behavior).not.toHaveProperty("durationMs");
+
+    await upsertLedgerSessions(agentyearHome, [
+      {
+        origin: "native",
+        record: makeSession({
+          hostId,
+          sessionId: "sess-new",
+          startedAtUtc: "2026-06-20T12:00:00.000Z",
+          endedAtUtc: "2026-06-20T12:30:00.000Z",
+          localDay: "2026-06-20",
+        }),
+      },
+    ]);
+    const rows = (await readFile(filePath, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    expect(rows.map((row) => [row.sessionId, row.behavior.durationMs])).toEqual([
+      ["sess-legacy", 15 * 60_000],
+      ["sess-new", 30 * 60_000],
+    ]);
   });
 
   it("refuses truncated or older overwrites and upgrades t3-cache archives when native scan arrives", async () => {

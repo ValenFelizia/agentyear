@@ -127,7 +127,6 @@ describe("codexAdapter", () => {
           exec_command: 2,
           apply_patch: 1,
         },
-        durationMs: 5_400_000,
         messageCount: 6,
         peakLocalHour: 19,
       });

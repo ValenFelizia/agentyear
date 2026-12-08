@@ -80,7 +80,6 @@ function makeSession(overrides: SessionOverrides = {}): NormalizedSessionRecord 
       overrides.behavior === undefined
         ? {
             toolCalls: { Read: 3, Edit: 1 },
-            durationMs: 1_800_000,
             messageCount: 10,
             peakLocalHour: 14,
           }
@@ -564,7 +563,6 @@ describe("aggregateRecap", () => {
           activeDurationMs: 60_000,
           behavior: {
             toolCalls: { Bash: 5, Read: 4, Edit: 2, Grep: 4 },
-            durationMs: 60_000,
             messageCount: 10,
             peakLocalHour: 22,
           },
@@ -578,7 +576,6 @@ describe("aggregateRecap", () => {
           activeDurationMs: 60_000,
           behavior: {
             toolCalls: { Read: 1, Write: 5, ZeroTool: 0 },
-            durationMs: 60_000,
             messageCount: 10,
             peakLocalHour: 9,
           },
@@ -592,7 +589,6 @@ describe("aggregateRecap", () => {
           activeDurationMs: 0,
           behavior: {
             toolCalls: { Glob: 1 },
-            durationMs: 0,
             messageCount: 0, // contributes weight Math.max(1, 0) = 1
             peakLocalHour: 9,
           },
@@ -605,7 +601,7 @@ describe("aggregateRecap", () => {
     // Two sessions started at 20:xx vs one at 07:xx -> peakStartHour = 20
     expect(report.peakStartHour).toBe(20);
 
-    // s-a and s-b tie on durationMs (60_000) and outputTokens (500) -> sessionId asc picks "s-a"
+    // s-a and s-b tie on active duration (60_000) and outputTokens (500) -> sessionId asc picks "s-a"
     expect(report.longestSession).toEqual({
       sessionId: "s-a",
       provider: "claude",
@@ -633,7 +629,6 @@ describe("aggregateRecap", () => {
           startedAtUtc: "2026-06-15T21:00:00.000Z",
           behavior: {
             toolCalls: {},
-            durationMs: 1_000,
             messageCount: 5,
             peakLocalHour: 23,
           },
@@ -644,7 +639,6 @@ describe("aggregateRecap", () => {
           startedAtUtc: "2026-06-15T04:00:00.000Z",
           behavior: {
             toolCalls: {},
-            durationMs: 1_000,
             messageCount: 5,
             peakLocalHour: 2,
           },
