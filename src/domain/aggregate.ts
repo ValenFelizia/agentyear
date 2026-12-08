@@ -210,6 +210,7 @@ function monthOf(dayMs: number): string {
 function bucketDailyTokens(
   year: number,
   providers: readonly ProviderSummary[],
+  coverage: readonly ProviderCoverage[],
   periodOf: (dayMs: number) => string,
 ): PeriodTokens[] {
   const yearStartMs = Date.UTC(year, 0, 1);
@@ -244,7 +245,15 @@ function bucketDailyTokens(
       bucket.totalTokens += tokens;
     }
   }
-  return buckets;
+  return buckets.map((bucket) => {
+    const partialProviders = coverage
+      .filter(
+        (cov) =>
+          cov.partial && cov.earliestDay !== null && cov.earliestDay > bucket.startDay,
+      )
+      .map((cov) => cov.provider);
+    return partialProviders.length > 0 ? { ...bucket, partialProviders } : bucket;
+  });
 }
 
 interface DayAccumulator {
@@ -730,8 +739,8 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     monthlyTokens,
     monthlyOutputTokens,
     peakMonthIndex,
-    byWeek: bucketDailyTokens(options.year, providers, isoWeekOf),
-    byMonth: bucketDailyTokens(options.year, providers, monthOf),
+    byWeek: bucketDailyTokens(options.year, providers, coverage, isoWeekOf),
+    byMonth: bucketDailyTokens(options.year, providers, coverage, monthOf),
     peakDay,
     peakActivityHour,
     peakStartHour,

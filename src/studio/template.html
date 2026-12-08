@@ -108,8 +108,8 @@
           <button id="btn-theme-boring-v0" type="button" aria-pressed="false" title="The launch look">Boring v0</button>
         </div>
         <div class="seg" role="group" aria-label="Chart period">
-          <button id="btn-period-week" type="button" aria-pressed="true">Weekly</button>
-          <button id="btn-period-month" type="button" aria-pressed="false">Monthly</button>
+          <button id="btn-period-week" type="button" aria-pressed="false" disabled>Weekly</button>
+          <button id="btn-period-month" type="button" aria-pressed="false" disabled>Monthly</button>
         </div>
         <button id="btn-hide-usd" type="button" aria-pressed="false">Hide USD</button>
       </div>
@@ -274,7 +274,6 @@
       ];
       const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
       const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-      const MS_PER_DAY = 86400000;
 
       const state = { report: null, view: "persona", format: "horizontal", theme: "poster", period: "week", hideUsd: false, showAlternate: false };
 
@@ -480,6 +479,7 @@
           const providerTokens = b.providerTokens || {};
           return {
             total: num(b.totalTokens),
+            partial: Array.isArray(b.partialProviders) && b.partialProviders.length > 0,
             segments: agents
               .map(function (a) { return { id: a.id, color: a.color, tokens: num(providerTokens[a.id]) }; })
               .filter(function (seg) { return seg.tokens > 0; }),
@@ -487,11 +487,20 @@
         });
         const maxBarTokens = bars.reduce(function (max, bar) { return Math.max(max, bar.total); }, 0);
 
-        const yearStartMs = Date.UTC(report.year, 0, 1);
-        const daysInYear = Math.round((Date.UTC(report.year + 1, 0, 1) - yearStartMs) / MS_PER_DAY);
-        const monthOffsets = MONTHS.map(function (_, i) {
-          return monthly ? i / 12 : (Date.UTC(report.year, i, 1) - yearStartMs) / MS_PER_DAY / daysInYear;
+        const monthBarIndexes = MONTHS.map(function (_, i) {
+          if (monthly) return i;
+          const first = report.year + "-" + String(i + 1).padStart(2, "0") + "-01";
+          return periods.findIndex(function (b) { return b.startDay <= first && first <= b.endDay; });
         });
+
+        const partialIds = new Set();
+        periods.forEach(function (b) { (b.partialProviders || []).forEach(function (id) { partialIds.add(id); }); });
+        const historyCutoff = (report.coverage || []).reduce(function (latest, c) {
+          return partialIds.has(c.provider) && c.earliestDay && c.earliestDay > latest ? c.earliestDay : latest;
+        }, "");
+        const partialCaption = historyCutoff
+          ? "No full history before " + MONTHS[Number(historyCutoff.slice(5, 7)) - 1] + " " + Number(historyCutoff.slice(8, 10))
+          : null;
 
         const buckets = TOKEN_BUCKETS.map(function (b) {
           const tokens = num(t[b.field]);
@@ -521,7 +530,8 @@
           chartLabel: monthly ? "Monthly processed tokens" : "Weekly processed tokens",
           bars: bars,
           maxBarTokens: maxBarTokens,
-          monthOffsets: monthOffsets,
+          monthBarIndexes: monthBarIndexes,
+          partialCaption: partialCaption,
           buckets: buckets,
           readWriteInsight: readWriteInsight,
           coverage: buildCoverage(report),
@@ -1128,7 +1138,15 @@
         for (let i = 0; i < count; i += 1) {
           const wk = bars[i];
           const bx = x + i * (bw + gap);
+          if (wk.partial) {
+            ctx.strokeStyle = C.axis;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(bx + 0.5, top + 0.5, Math.max(0, bw - 1), h - 1, radius);
+            ctx.stroke();
+          }
           if (!(wk.total > 0) || !(max > 0)) {
+            if (wk.partial) continue;
             roundRect(ctx, bx, top + h - stubH, bw, stubH, radius, C.cellIdle);
             continue;
           }
@@ -1144,11 +1162,19 @@
         }
       }
 
-      function drawMonthAxis(ctx, card, x, top, w, s) {
+      function drawMonthAxis(ctx, card, x, top, w, gap, s) {
         const o = { size: s.axis, family: "mono", color: C.axis };
+        const count = card.bars.length;
+        const bw = (w - gap * (count - 1)) / count;
         MONTHS.forEach(function (m, i) {
-          draw(ctx, m.toUpperCase(), x + w * card.monthOffsets[i], top, o);
+          const idx = card.monthBarIndexes[i];
+          if (idx >= 0) draw(ctx, m.toUpperCase(), x + idx * (bw + gap), top, o);
         });
+      }
+
+      function drawPartialCaption(ctx, card, right, top, s) {
+        if (!card.partialCaption) return;
+        draw(ctx, card.partialCaption.toUpperCase(), right, top, { size: s.axis, family: "mono", color: C.axis, align: "right" });
       }
 
       function drawTokenBar(ctx, buckets, x, top, w, h, radius, gap, minSegW) {
@@ -1289,8 +1315,10 @@
         drawLabel(ctx, card.chartLabel, X, chartLabelTop, H_SIZES);
         const chartTop = chartLabelTop + labelH + 10;
         const chartH = Math.max(64, chartBottom - chartTop - H_SIZES.axisGap - axisH);
-        drawPeriodBars(ctx, card, X, chartTop, colW, chartH, card.monthly ? 10 : 3, 2, 1);
-        drawMonthAxis(ctx, card, X, chartTop + chartH + H_SIZES.axisGap, colW, H_SIZES);
+        const chartGap = card.monthly ? 10 : 3;
+        drawPartialCaption(ctx, card, X + colW, chartLabelTop, H_SIZES);
+        drawPeriodBars(ctx, card, X, chartTop, colW, chartH, chartGap, 2, 1);
+        drawMonthAxis(ctx, card, X, chartTop + chartH + H_SIZES.axisGap, colW, chartGap, H_SIZES);
 
         // Right column: By agent table + Insight 2.
         let sy = mainTop;
@@ -1455,12 +1483,14 @@
 
         const sectionGap = 56;
         drawLabel(ctx, card.chartLabel, X, y, S_SIZES);
+        drawPartialCaption(ctx, card, X + w, y, S_SIZES);
         y += labelH + 20;
 
         const availableChartH = footRuleY - STORY_MIN_FOOT_GAP - y - axisH - sectionGap - tokensBlockH;
         const chartH = Math.max(120, Math.min(280, availableChartH));
-        drawPeriodBars(ctx, card, X, y, w, chartH, card.monthly ? 16 : 5, 4, 2);
-        drawMonthAxis(ctx, card, X, y + chartH + S_SIZES.axisGap, w, S_SIZES);
+        const chartGap = card.monthly ? 16 : 5;
+        drawPeriodBars(ctx, card, X, y, w, chartH, chartGap, 4, 2);
+        drawMonthAxis(ctx, card, X, y + chartH + S_SIZES.axisGap, w, chartGap, S_SIZES);
         y += chartH + axisH + sectionGap;
 
         drawLabel(ctx, "Tokens by type", X, y, S_SIZES);

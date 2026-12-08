@@ -128,7 +128,9 @@ export interface ProviderSummary {
  * Processed tokens over one ISO week (Monday to Sunday, `2026-W01`) or one
  * calendar month (`2026-01`) of local days in the host time zone, summed from
  * `ProviderSummary.dailyTokens`. Only days inside the recap year count, so the
- * first and last ISO weeks can be shorter than seven days.
+ * first and last ISO weeks can be shorter than seven days. Edge weeks keep
+ * their ISO week-numbering year label (a 2027 report opens with `2026-W53`),
+ * so join reports across years on `startDay`, not `period`.
  */
 export interface PeriodTokens {
   readonly period: string;
@@ -137,6 +139,12 @@ export interface PeriodTokens {
   readonly totalTokens: number;
   /** Every provider in `providers`, zero when it had no sessions in the period. */
   readonly providerTokens: Readonly<Partial<Record<ProviderId, number>>>;
+  /**
+   * Providers with `coverage[].partial` whose `earliestDay` falls after this
+   * period's `startDay`: agentyear is missing their history for at least part
+   * of the period. Omitted when empty.
+   */
+  readonly partialProviders?: readonly ProviderId[];
 }
 
 export interface PeakDaySummary {
@@ -280,10 +288,15 @@ export interface RecapReport {
   readonly activeDays: number;
   readonly longestStreakDays: number;
   readonly currentStreakDays: number;
+  /** @deprecated Use byMonth. */
   readonly monthlyTokens: readonly number[];
   readonly monthlyOutputTokens: readonly number[];
   readonly peakMonthIndex: number | null;
-  /** Read with `coverage`: a period before a provider's `earliestDay` is missing history, not a quiet period. */
+  /**
+   * A zero before a provider's `earliestDay` alone can mean the user simply had
+   * not started yet. Missing history is flagged by `partialProviders`, from
+   * `coverage[].partial` and `partialReason`.
+   */
   readonly byWeek: readonly PeriodTokens[];
   readonly byMonth: readonly PeriodTokens[];
   readonly peakDay: PeakDaySummary | null;
