@@ -69,8 +69,7 @@ Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the di
 | Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` | `CODEX_HOME` |
 | OpenCode | `~/.local/share/opencode` and platform equivalents | `OPENCODE_DATA_DIR` |
 | Antigravity | `~/.gemini/antigravity/brain` and platform equivalents | `ANTIGRAVITY_DATA_DIR` |
-| Grok Build | `~/.t3/userdata/usage-cursor-account-cache-v*.json` (T3 Code's Cursor account cache) | `T3_HOME` |
-| Grok Bot | `~/.t3/userdata/usage-cursor-account-cache-v*.json` (T3 Code's Cursor account cache) | `T3_HOME` |
+| Grok Build, Grok Bot | `~/.t3/userdata/usage-cursor-account-cache-v*.json`, T3 Code's copy of your Cursor account usage | `T3_HOME` |
 | T3 Code scan cache | `~/.t3/userdata/usage-scan-cache-v*.json`, used to fill in pruned sessions | `T3_HOME` |
 
 The ledger lives in `~/.agentyear` (`AGENTYEAR_HOME` to move it).
