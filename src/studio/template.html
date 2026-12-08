@@ -584,6 +584,18 @@
         if (line) lines.push(line);
         return lines;
       }
+      // Keeps the greedy line count but narrows the measure until one more line would appear,
+      // so lines even out and a lone last word becomes rare.
+      function wrapBalanced(ctx, str, maxWidth, o) {
+        const count = wrap(ctx, str, maxWidth, o).length;
+        let lo = 0, hi = maxWidth;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) / 2;
+          if (wrap(ctx, str, mid, o).length > count) lo = mid;
+          else hi = mid;
+        }
+        return wrap(ctx, str, hi, o);
+      }
       function rule(ctx, x, y, w, color) {
         ctx.fillStyle = color;
         ctx.fillRect(x, y, w, 1);
@@ -1758,7 +1770,7 @@
         const cov = wrap(ctx, card.coverage, w, covO, " · ");
         const barcodeTop = PT + PH - 56 - cov.length * covO.lineHeight - 46 - 18 - 64;
         const note = { size: 24, family: "mono", color: ink, lineHeight: 34, align: "center" };
-        const noteLines = wrap(ctx, p.line, w - 40, note);
+        const noteLines = wrapBalanced(ctx, p.line, w - 40, note);
         const stampSize = Math.min(36, 36 * (w - 60) / measureStamp(ctx, p, 36).w);
         const stamp = measureStamp(ctx, p, stampSize);
         const stampBlockH = stamp.h + 26 + noteLines.length * note.lineHeight;
@@ -1883,7 +1895,7 @@
         drawStamp(ctx, p, RX + 10 + stamp.w / 2, T + 6 + stamp.h / 2, stampSize, -0.05);
         let sy = T + stamp.h + 24;
         const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
-        wrap(ctx, p.line, RR - RX, noteO).forEach(function (l) { draw(ctx, l, RX, sy, noteO); sy += noteO.lineHeight; });
+        wrapBalanced(ctx, p.line, RR - RX, noteO).forEach(function (l) { draw(ctx, l, RX, sy, noteO); sy += noteO.lineHeight; });
         sy += 10;
         dashedRule(ctx, RX, sy, RR - RX, 7);
         sy += 12;

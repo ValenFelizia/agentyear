@@ -1117,6 +1117,27 @@ describe("studio loopback server E2E", () => {
     expect(page.elementsById.get("btn-theme-receipt")!.getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("never leaves a lone word on the last line of the Receipt persona line, in either format", async () => {
+    const base = createSampleReport();
+    const lines = {
+      "btn-story": "You ran 2+ agents on 98% of your active days, and on most of those you kept three or more busy at once.",
+      "btn-horizontal": "You ran 2+ agents on 98% of your active days across nearly every week.",
+    };
+    for (const [format, line] of Object.entries(lines)) {
+      const page = await runStudioPage({ ...base, persona: { ...base.persona, line } });
+      page.elementsById.get(format)!.click();
+      page.drawnCanvasStrings.length = 0;
+      page.elementsById.get("btn-theme-receipt")!.click();
+      const printed = page.drawnCanvasStrings;
+      const start = printed.findIndex((s) => s.length > 0 && line.startsWith(s));
+      const wrapped: string[] = [];
+      for (let i = start; i >= 0 && wrapped.join(" ").length < line.length; i++) wrapped.push(printed[i]!);
+      expect(wrapped.join(" ")).toBe(line);
+      expect(wrapped).toHaveLength(2);
+      expect(wrapped.at(-1)).toContain(" ");
+    }
+  });
+
   it("folds agents past the fourth into one row so the agent mix always adds up to 100%", async () => {
     const providers = ["grok-build", "claude", "codex", "grok-bot", "antigravity", "opencode"] as const;
     const outputs = [39, 16, 14, 12, 10, 9];
