@@ -86,6 +86,7 @@ export interface SessionBuildInput {
   readonly trackRun?: boolean;
   readonly models: Readonly<Record<string, NormalizedTokens>>;
   readonly tokenDefinitionApplied: TokenDefinition;
+  readonly reportedCostUsd?: number | null;
   readonly behavior:
     | {
         readonly toolCalls: Readonly<Record<string, number>>;
@@ -178,7 +179,18 @@ export function buildSessionRecord(
   const activeDurationMs = input.activityTimestampsMs.length < 2 ? undefined : sumActivitySpans(activitySpans);
   const localDay = formatLocalDay(startedAtUtc, input.hostTimeZone);
   const primaryModel = pickPrimaryModel(nonEmptyModels);
-  const priced = priceSessionModels(nonEmptyModels);
+  const priced =
+    input.reportedCostUsd !== undefined
+      ? {
+          costUsd:
+            typeof input.reportedCostUsd === "number" &&
+            Number.isFinite(input.reportedCostUsd)
+              ? input.reportedCostUsd
+              : null,
+          cacheSavingsUsd: null,
+          pricingVersion: "reported",
+        }
+      : priceSessionModels(nonEmptyModels);
 
   let behavior: BehavioralSignals | null = null;
   if (input.behavior !== null) {

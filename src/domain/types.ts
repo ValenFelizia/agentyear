@@ -3,6 +3,8 @@ export const PROVIDER_IDS = [
   "codex",
   "opencode",
   "antigravity",
+  "grok-build",
+  "grok-bot",
 ] as const;
 
 export type ProviderId = (typeof PROVIDER_IDS)[number];

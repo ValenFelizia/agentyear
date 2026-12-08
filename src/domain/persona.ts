@@ -31,6 +31,8 @@ const PROVIDER_LABELS: Readonly<Record<ProviderId, string>> = {
   codex: "Codex",
   opencode: "OpenCode",
   antigravity: "Antigravity",
+  "grok-build": "Grok Build",
+  "grok-bot": "Grok Bot",
 };
 
 export interface DerivePersonasInput {
