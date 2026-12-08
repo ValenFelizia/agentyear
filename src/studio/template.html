@@ -1496,7 +1496,21 @@
           render();
           altLine.querySelector("button").focus();
         });
-        altLine.append("You're also " + article(other.title) + " ", link);
+        const runnersUp = r.runnersUp || [];
+        if (state.showAlternate || runnersUp.length === 0) {
+          altLine.append("You're also " + article(other.title) + " ", link);
+          return;
+        }
+        altLine.append(
+          "You were almost " + article(other.title) + " ",
+          link,
+          ", " + runnersUp[0].closenessPercent + "% of the way",
+        );
+        const next = runnersUp[1];
+        if (next) {
+          altLine.append(", and " + article(next.title) + " " + next.title + ", " + next.closenessPercent + "%");
+        }
+        altLine.append(".");
       }
 
       function renderBreakdown() {

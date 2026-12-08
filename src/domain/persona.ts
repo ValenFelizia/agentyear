@@ -6,6 +6,7 @@ import type {
   PersonaEvidence,
   PersonaId,
   PersonaResult,
+  PersonaRunnerUp,
   PersonaScore,
   ProviderId,
   ProviderSummary,
@@ -50,7 +51,10 @@ export interface DerivedPersonas {
   readonly persona: PersonaResult;
   readonly alternatePersona: PersonaResult | null;
   readonly personaScores: readonly PersonaScore[];
+  readonly runnersUp: readonly PersonaRunnerUp[];
 }
+
+const RUNNERS_UP_SHOWN = 2;
 
 interface PersonaSignals {
   readonly year: number;
@@ -436,6 +440,15 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
   };
 }
 
+/**
+ * A runner-up qualified too, so it never reads as 0%; and it lost, so it never reads as 100%,
+ * even when Loyalist (ranked last whatever its score) or a tie outscores the winner.
+ */
+function closenessPercent(score: number, winnerScore: number): number {
+  const ratio = winnerScore > 0 ? score / winnerScore : 1;
+  return Math.min(99, Math.max(1, Math.floor(ratio * 100)));
+}
+
 export function derivePersonas(input: DerivePersonasInput): DerivedPersonas {
   const signals = collectSignals(input);
   const [fallback, ...rules] = PERSONA_RULES;
@@ -473,5 +486,11 @@ export function derivePersonas(input: DerivePersonasInput): DerivedPersonas {
     persona: toResult(first?.rule ?? fallback, signals),
     alternatePersona: second ? toResult(second.rule, signals) : null,
     personaScores,
+    runnersUp: ranked.slice(1, 1 + RUNNERS_UP_SHOWN).map(({ rule, score }) => ({
+      id: rule.id,
+      title: rule.title,
+      accent: rule.accent,
+      closenessPercent: closenessPercent(score, first!.score),
+    })),
   };
 }

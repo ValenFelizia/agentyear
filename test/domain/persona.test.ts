@@ -168,11 +168,14 @@ describe("personas over synthetic heavy-cache profiles", () => {
     const report = synthesize({ days: range(0, 150), sessionsPerDay: 1, hour: 23, providers: ["claude", "codex"] });
     expect(report.persona.id).toBe("night-owl");
     expect(report.alternatePersona?.id).toBe("relentless-shipper");
+    // A tied runner-up still lost, so it never reads as 100% of the way.
+    expect(report.runnersUp[0]).toMatchObject({ id: "relentless-shipper", closenessPercent: 99 });
   });
 
   it("carries no alternate when only one persona qualifies, even in a short history", () => {
     const conductor = synthesize(PROFILES[0]!.profile);
     expect(conductor.alternatePersona).toBeNull();
+    expect(conductor.runnersUp).toEqual([]);
 
     const thin = synthesize({ days: [2], sessionsPerDay: 1, hour: 23 });
     expect(thin.persona.id).toBe("loyalist");
@@ -203,6 +206,8 @@ describe("personas over synthetic heavy-cache profiles", () => {
     const report = synthesize({ days: range(100, 30) });
     expect(report.persona.id).toBe("relentless-shipper");
     expect(report.alternatePersona?.id).toBe("loyalist");
+    // Loyalist outscores a winner at its threshold, yet stays below 100%.
+    expect(report.runnersUp).toEqual([expect.objectContaining({ id: "loyalist", closenessPercent: 99 })]);
   });
 
   it.each([

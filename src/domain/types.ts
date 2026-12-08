@@ -237,6 +237,14 @@ export interface PersonaScore {
   readonly score?: number;
 }
 
+export interface PersonaRunnerUp {
+  readonly id: PersonaId;
+  readonly title: string;
+  readonly accent: string;
+  /** Runner-up score as a share of the winner's, floored and kept within 1..99. */
+  readonly closenessPercent: number;
+}
+
 export interface DateSpan {
   readonly earliestDay: string | null;
   readonly latestDay: string | null;
@@ -273,5 +281,7 @@ export interface RecapReport {
   /** The runner-up qualifying persona, if any. */
   readonly alternatePersona: PersonaResult | null;
   readonly personaScores: readonly PersonaScore[];
+  /** Up to two qualifying personas after the winner, in rank order. */
+  readonly runnersUp: readonly PersonaRunnerUp[];
   readonly hasPartialCoverage: boolean;
 }

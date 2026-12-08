@@ -224,6 +224,7 @@ describe("aggregateRecap", () => {
         { id: "sprinter", qualified: false },
         { id: "loyalist", qualified: false },
       ],
+      runnersUp: [],
       hasPartialCoverage: false,
     });
   });

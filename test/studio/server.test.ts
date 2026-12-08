@@ -680,6 +680,68 @@ describe("studio loopback server E2E", () => {
     expect(unpricedSavings.hidden).toBe(true);
   });
 
+  it("says how close the next two qualifying personas came, below the card only", async () => {
+    // 60 straight nights: Night Owl scores 1, Conductor 0.5 (codex every other day), Relentless Shipper 1/3.
+    const totals = {
+      uncachedInputTokens: 1_000,
+      cachedInputTokens: 5_000,
+      cacheCreationTokens: 0,
+      outputTokens: 2_000,
+      reasoningTokens: 0,
+    };
+    const sessions = Array.from({ length: 60 }, (_, dayIdx) => {
+      const localDay = new Date(Date.UTC(2026, 0, 1) + dayIdx * 86_400_000).toISOString().slice(0, 10);
+      const providers = dayIdx % 2 === 0 ? (["claude", "codex"] as const) : (["claude"] as const);
+      return providers.map((provider, i) => ({
+        schemaVersion: 1 as const,
+        hostId: "host-1",
+        hostTimeZone: "UTC",
+        provider,
+        source: provider,
+        sessionId: `n-${dayIdx}-${i}`,
+        workspaceHash: null,
+        startedAtUtc: `${localDay}T23:00:00.000Z`,
+        endedAtUtc: `${localDay}T23:30:00.000Z`,
+        localDay,
+        primaryModel: `${provider}-model`,
+        models: { [`${provider}-model`]: totals },
+        totals,
+        tokenDefinitionApplied: "anthropic-split" as const,
+        costUsd: 0.5,
+        cacheSavingsUsd: 0.1,
+        pricingVersion: "test",
+        behavior: null,
+      }));
+    }).flat();
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      generatedAtUtc: "2026-03-10T12:00:00.000Z",
+      asOfLocalDay: "2026-03-10",
+      sessions,
+    });
+    expect(report.persona.id).toBe("night-owl");
+
+    const { elementsById, drawnCanvasStrings } = await runStudioPage(report);
+    const alt = elementsById.get("alt")!;
+    expect(alt.textContent).toBe(
+      "You were almost a Multi-Agent Conductor, 50% of the way, and a Relentless Shipper, 33%.",
+    );
+    expect(drawnCanvasStrings.join(" ")).not.toContain("almost");
+    expect(drawnCanvasStrings.join(" ")).not.toContain("of the way");
+
+    // The first runner-up is the link that swaps the card, and the link swaps it back.
+    alt.querySelector("button")!.click();
+    expect(drawnCanvasStrings).toContain("Multi-Agent Conductor".toUpperCase());
+    expect(alt.textContent).toBe("You're also a Night Owl");
+    alt.querySelector("button")!.click();
+    expect(alt.textContent).toContain("You were almost a Multi-Agent Conductor");
+
+    // A recap where nothing else qualifies shows no line at all.
+    const lone = await runStudioPage(createSampleReport());
+    expect(lone.elementsById.get("alt")!.textContent).toBe("");
+  });
+
   it("renders Multi-Agent Conductor evidence as a multi-agent day grid in Horizontal and Story formats", async () => {
     // 10 active days through day index 40: 6 days with 2 agents, 4 days with 1 agent => 60%.
     const activeOffsets = [2, 5, 8, 12, 15, 18, 22, 25, 28, 32];

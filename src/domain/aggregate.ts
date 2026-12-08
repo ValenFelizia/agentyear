@@ -648,7 +648,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     });
   }
 
-  const { persona, alternatePersona, personaScores } = derivePersonas({
+  const { persona, alternatePersona, personaScores, runnersUp } = derivePersonas({
     year: options.year,
     asOfLocalDay: effectiveAsOfDay,
     sessions: yearSessions,
@@ -686,6 +686,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     persona,
     alternatePersona,
     personaScores,
+    runnersUp,
     hasPartialCoverage: coverage.some((entry) => entry.partial),
   };
 }
