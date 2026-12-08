@@ -7,7 +7,6 @@ import {
   rename,
   stat,
   unlink,
-  writeFile,
 } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
@@ -334,15 +333,50 @@ function isSafeHostId(hostId: string): boolean {
   );
 }
 
+const PRIVATE_FILE_MODE = 0o600;
+const PRIVATE_DIR_MODE = 0o700;
+
+export interface AtomicWriteOptions {
+  /**
+   * agentyear's own state: always owner-only, tightening a wider existing
+   * file. Otherwise an existing file keeps its permission bits and a new one
+   * is owner-only.
+   */
+  readonly ownerOnly?: boolean;
+}
+
+async function existingFileMode(filePath: string): Promise<number | null> {
+  try {
+    return (await stat(filePath)).mode & 0o7777;
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
 export async function atomicWriteFile(
   filePath: string,
   content: string,
+  options: AtomicWriteOptions = {},
 ): Promise<void> {
-  await mkdir(path.dirname(filePath), { recursive: true });
+  await mkdir(path.dirname(filePath), { recursive: true, mode: PRIVATE_DIR_MODE });
+  const mode = options.ownerOnly === true
+    ? PRIVATE_FILE_MODE
+    : (await existingFileMode(filePath)) ?? PRIVATE_FILE_MODE;
   const rand = randomBytes(6).toString("hex");
   const tmpPath = `${filePath}.tmp-${process.pid}-${rand}`;
   try {
-    await writeFile(tmpPath, content, "utf8");
+    // Never wider than the destination while the content is on disk; the
+    // exact mode is set through the handle so the umask cannot change it.
+    const handle = await open(tmpPath, "wx", mode & PRIVATE_FILE_MODE);
+    try {
+      await handle.writeFile(content, "utf8");
+      await handle.chmod(mode);
+    } finally {
+      await handle.close();
+    }
     await rename(tmpPath, filePath);
   } catch (error) {
     await unlink(tmpPath).catch(() => {});
@@ -421,7 +455,7 @@ export async function withFileLock<T>(
   for (;;) {
     let acquired = false;
     try {
-      const handle = await open(lockPath, "wx");
+      const handle = await open(lockPath, "wx", PRIVATE_FILE_MODE);
       try {
         await handle.writeFile(lockToken, "utf8");
       } catch (error) {
@@ -521,7 +555,7 @@ export async function getOrCreateHostId(agentyearHome: string): Promise<string> 
     return existing;
   }
 
-  await mkdir(agentyearHome, { recursive: true });
+  await mkdir(agentyearHome, { recursive: true, mode: PRIVATE_DIR_MODE });
   return withFileLock(`${hostIdPath}.lock`, async () => {
     // Another process may have published the id while we waited for the lock.
     const published = await readHostId(hostIdPath);
@@ -530,8 +564,7 @@ export async function getOrCreateHostId(agentyearHome: string): Promise<string> 
     }
     // Missing or empty (left by a crash): publish a fresh id atomically.
     const hostId = randomUUID();
-    await atomicWriteFile(hostIdPath, `${hostId}
-`);
+    await atomicWriteFile(hostIdPath, `${hostId}\n`, { ownerOnly: true });
     return hostId;
   });
 }
@@ -677,7 +710,7 @@ export async function upsertLedgerSessions(
     }
 
     const filePath = path.join(hostDir, `${group.monthKey}.jsonl`);
-    await mkdir(hostDir, { recursive: true });
+    await mkdir(hostDir, { recursive: true, mode: PRIVATE_DIR_MODE });
 
     await withFileLock(`${filePath}.lock`, async () => {
       const { records: existingRecords, preservedLines } =
@@ -738,7 +771,7 @@ export async function upsertLedgerSessions(
           ...sorted.map((record) => JSON.stringify(toLedgerRow(record))),
           ...preservedLines,
         ];
-        await atomicWriteFile(filePath, `${lines.join("\n")}\n`);
+        await atomicWriteFile(filePath, `${lines.join("\n")}\n`, { ownerOnly: true });
         filesWritten += 1;
       }
     });
