@@ -836,7 +836,7 @@ describe("agentyear CLI E2E", () => {
       { hooks: { SessionEnd: [{ hooks: [{ type: "command", command: "X" }] }] } },
       null,
       2,
-    ).replace('"X"', "tok_7f3a9c");
+    ).replace('"X"', "position 21 tok_7f3a9c");
     await writeFile(path.join(home, ".claude", "settings.json"), settings);
     let output = "";
     const write = (text: string) => {
@@ -854,6 +854,7 @@ describe("agentyear CLI E2E", () => {
     expect(exitCode).toBe(1);
     expect(output).toContain("agentyear: Invalid JSON in settings file");
     expect(output).not.toContain("tok_7f3a9c");
+    expect(output).not.toContain(" at line");
   });
 
   it("previews keep --hook without printing the user's existing hook commands", async () => {
@@ -868,6 +869,7 @@ describe("agentyear CLI E2E", () => {
                 type: "command",
                 command: `curl -s https://hooks.example.test/end?token=${secretToken}`,
               },
+              { type: "command", command: `notify --key ${secretToken}` },
             ],
           },
           {
@@ -903,7 +905,7 @@ describe("agentyear CLI E2E", () => {
       expect(output).not.toContain(secretToken);
       expect(output).not.toContain("hooks.example.test");
       expect(output).not.toContain("Authorization");
-      expect(output).toContain('{"existingHooks":2}');
+      expect(output).toContain('{"existingHooks":3}');
       expect(output).toContain(AGENTYEAR_HOOK_COMMAND);
     }
     expect(prompts).toEqual(["Apply these settings changes?"]);

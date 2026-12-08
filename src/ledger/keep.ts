@@ -155,11 +155,14 @@ function describeJsonErrorLocation(
   error: unknown,
 ): string {
   const match =
-    error instanceof Error ? /\bposition (\d+)/.exec(error.message) : null;
-  if (match === null) {
+    error instanceof Error
+      ? / in JSON at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(error.message)
+      : null;
+  const position = match === null ? Number.NaN : Number(match[1]);
+  if (!(position <= trimmed.length)) {
     return "";
   }
-  const offset = raw.indexOf(trimmed) + Number(match[1]);
+  const offset = raw.indexOf(trimmed) + position;
   const lines = raw.slice(0, offset).split("\n");
   const column = (lines.at(-1)?.length ?? 0) + 1;
   return ` at line ${lines.length}, column ${column}`;
@@ -227,6 +230,15 @@ function hasAgentyearHook(entries: readonly unknown[]): boolean {
     }
   }
   return false;
+}
+
+function countHooks(entries: readonly unknown[]): number {
+  let count = 0;
+  for (const entry of entries) {
+    count +=
+      isRecord(entry) && Array.isArray(entry["hooks"]) ? entry["hooks"].length : 1;
+  }
+  return count;
 }
 
 function makeAgentyearHookEntry(): Record<string, unknown> {
@@ -405,9 +417,9 @@ export async function planKeepChanges(
         target: "claude-hook",
         filePath: claudeSettingsPath,
         description: `Install Claude Code ${CLAUDE_HOOK_EVENT} hook "${AGENTYEAR_HOOK_COMMAND}"`,
-        before: { existingHooks: currentList.length },
+        before: { existingHooks: countHooks(currentList) },
         after: {
-          existingHooks: currentList.length,
+          existingHooks: countHooks(currentList),
           added: makeAgentyearHookEntry(),
         },
       });
@@ -751,10 +763,10 @@ export async function runKeepUninstall(
           filePath,
           description: `Remove Claude Code ${event} hook "${AGENTYEAR_HOOK_COMMAND}"`,
           before: {
-            existingHooks: remaining.length,
+            existingHooks: countHooks(remaining),
             removed: AGENTYEAR_HOOK_COMMAND,
           },
-          after: { existingHooks: remaining.length },
+          after: { existingHooks: countHooks(remaining) },
         });
       }
     }
