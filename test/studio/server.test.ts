@@ -1058,6 +1058,8 @@ describe("studio loopback server E2E", () => {
     const hc = halfCent.drawnCanvasStrings;
     const [claudeLine, codexLine, hcSubtotal, hcTotal] = hc.filter((str) => /^\$\d+\.\d\d$/.test(str)).map(cents);
     expect(codexLine).toBe(0);
+    expect(hcTotal).toBe(15);
+    expect(hc).toContain("-$1.03");
     expect(claudeLine! + codexLine!).toBe(hcSubtotal);
     expect(hcSubtotal! - cents(hc.find((str) => str.startsWith("-$"))!.slice(1))).toBe(hcTotal);
 

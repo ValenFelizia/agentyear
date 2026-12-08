@@ -326,6 +326,10 @@
       function fmtCents(cents) {
         return (cents < 0 ? "-$" : "$") + (Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       }
+      // Snaps float noise first, so $0.145 is 14.5 cents and rounds up instead of to 14.499999.
+      function exactCents(usd) {
+        return Math.round(usd * 1e8) / 1e6;
+      }
       function finiteOrNull(n) {
         return typeof n === "number" && Number.isFinite(n) ? n : null;
       }
@@ -339,11 +343,11 @@
           .sort(function (a, b) { return num(b.totalTokens) - num(a.totalTokens); });
         const exact = rows.map(function (p) {
           const cost = finiteOrNull(p.costUsd);
-          return cost === null ? null : Math.round(Math.max(0, cost + num(p.cacheSavingsUsd)) * 1e8) / 1e6;
+          return cost === null ? null : exactCents(Math.max(0, cost + num(p.cacheSavingsUsd)));
         });
         const totalUsd = finiteOrNull(report.costUsd);
-        const total = totalUsd === null ? null : Math.round(totalUsd * 100);
-        const subtotal = totalUsd === null ? null : Math.round((totalUsd + num(report.cacheSavingsUsd)) * 100);
+        const total = totalUsd === null ? null : Math.round(exactCents(totalUsd));
+        const subtotal = totalUsd === null ? null : Math.round(exactCents(totalUsd + num(report.cacheSavingsUsd)));
         const discount = subtotal === null ? 0 : subtotal - total;
         const cents = exact.map(function (v) { return v === null ? null : Math.floor(v); });
         if (subtotal !== null) {
