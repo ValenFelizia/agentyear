@@ -13,7 +13,7 @@ const files = [
   ["site/index.html", "index.html"],
   ["docs/assets/card.png", "card.png"],
   ["docs/assets/card-numbers.png", "card-numbers.png"],
-  ["site/cards/sprinter.png", "cards/sprinter.png"],
+  ["docs/assets/card-alternate.png", "card-alternate.png"],
   [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-400-normal.woff2"), "fonts/schibsted-grotesk-400.woff2"],
   [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-500-normal.woff2"), "fonts/schibsted-grotesk-500.woff2"],
   [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-600-normal.woff2"), "fonts/schibsted-grotesk-600.woff2"],
@@ -25,7 +25,6 @@ const files = [
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(path.join(out, "fonts"), { recursive: true });
-mkdirSync(path.join(out, "cards"), { recursive: true });
 for (const [from, to] of files) {
   copyFileSync(path.resolve(root, from), path.join(out, to));
 }
