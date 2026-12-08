@@ -17,4 +17,3 @@
 
 ## On-demand references
 - Read `ARCHITECTURE.md` only when starting a new milestone or checking v0.1 scope boundaries.
-- Read `docs/context-audit.md` only when explicitly asked to audit or prune repo docs and instructions.
