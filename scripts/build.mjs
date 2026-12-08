@@ -30,6 +30,13 @@ const fonts = [
   ["Martian Mono", 500, "martian-mono/files/martian-mono-latin-500-normal.woff2"],
   ["Big Shoulders Display", 800, "big-shoulders-display/files/big-shoulders-display-latin-800-normal.woff2"],
   ["Big Shoulders Display", 900, "big-shoulders-display/files/big-shoulders-display-latin-900-normal.woff2"],
+  // boring-v0 theme
+  ["Geist", 400, "geist-sans/files/geist-sans-latin-400-normal.woff2"],
+  ["Geist", 500, "geist-sans/files/geist-sans-latin-500-normal.woff2"],
+  ["Geist", 600, "geist-sans/files/geist-sans-latin-600-normal.woff2"],
+  ["Geist Mono", 400, "geist-mono/files/geist-mono-latin-400-normal.woff2"],
+  ["Geist Mono", 500, "geist-mono/files/geist-mono-latin-500-normal.woff2"],
+  ["Instrument Serif", 400, "instrument-serif/files/instrument-serif-latin-400-normal.woff2"],
 ].map(([family, weight, file]) => ({
   family,
   weight: String(weight),

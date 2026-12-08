@@ -103,8 +103,9 @@
           <button id="btn-story" type="button" aria-pressed="false">Story</button>
         </div>
         <div class="seg" role="group" aria-label="Card theme">
-          <button id="btn-theme-editorial" type="button" aria-pressed="true">Editorial</button>
+          <button id="btn-theme-poster" type="button" aria-pressed="true">Poster</button>
           <button id="btn-theme-receipt" type="button" aria-pressed="false">Receipt</button>
+          <button id="btn-theme-boring-v0" type="button" aria-pressed="false" title="The launch look">Boring v0</button>
         </div>
         <button id="btn-hide-usd" type="button" aria-pressed="false">Hide USD</button>
       </div>
@@ -215,8 +216,7 @@
         cellBase: "#17171a",
       };
       // Type themes: fonts and the type specs for persona titles, hero numbers and prose lines.
-      // "poster" is live. "boring-v0" is the launch look (Geist + Instrument Serif), kept for the
-      // theme selector (#33). Its fonts are not embedded yet: re-add them in scripts/build.mjs to use it.
+      // "poster" backs the Poster and Receipt themes; "boring-v0" is the launch look (Geist + Instrument Serif).
       const TYPE_THEMES = {
         poster: {
           families: {
@@ -251,8 +251,9 @@
           prose: { family: "display", weight: 400 },
         },
       };
-      const TYPE = TYPE_THEMES.poster;
-      const FAMILY = TYPE.families;
+      // Swapped by renderCard for the active theme; the draw functions read these.
+      let TYPE = TYPE_THEMES.poster;
+      let FAMILY = TYPE.families;
       const PROVIDERS = {
         claude: { label: "Claude Code", color: "#d4a27f" },
         codex: { label: "Codex", color: "#e9e7e1" },
@@ -271,7 +272,7 @@
       const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
       const MS_PER_DAY = 86400000;
 
-      const state = { report: null, view: "persona", format: "horizontal", theme: "editorial", hideUsd: false, showAlternate: false };
+      const state = { report: null, view: "persona", format: "horizontal", theme: "poster", hideUsd: false, showAlternate: false };
 
       // ---------- formatting ----------
 
@@ -1914,8 +1915,9 @@
 
       // A theme draws the persona card model in its own layout, palette and type. It never chooses the data.
       const THEMES = {
-        editorial: { file: "", horizontal: drawHorizontal, story: drawStory },
-        receipt: { file: "-receipt", horizontal: drawReceiptHorizontal, story: drawReceiptStory },
+        poster: { file: "", type: TYPE_THEMES.poster, horizontal: drawHorizontal, story: drawStory },
+        receipt: { file: "-receipt", type: TYPE_THEMES.poster, horizontal: drawReceiptHorizontal, story: drawReceiptStory },
+        "boring-v0": { file: "-boring-v0", type: TYPE_THEMES["boring-v0"], horizontal: drawHorizontal, story: drawStory },
       };
       const NUMBERS = { horizontal: drawNumbersHorizontal, story: drawNumbersStory };
 
@@ -1928,6 +1930,8 @@
         const ctx = canvas.getContext("2d");
         ctx.fillStyle = C.bg;
         ctx.fillRect(0, 0, f.width, f.height);
+        TYPE = view === "numbers" ? TYPE_THEMES.poster : THEMES[theme].type;
+        FAMILY = TYPE.families;
         (view === "numbers" ? NUMBERS : THEMES[theme])[format](ctx, card);
       }
 

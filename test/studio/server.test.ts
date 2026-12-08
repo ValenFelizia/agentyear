@@ -117,8 +117,8 @@ describe("studio loopback server E2E", () => {
     expect(fonts).toBeDefined();
     const fontData = [...(fonts ?? "").matchAll(/"data":"([A-Za-z0-9+/=]+)"/g)];
     const families = new Set([...(fonts ?? "").matchAll(/"family":"([^"]+)"/g)].map(([, family]) => family));
-    expect(families).toEqual(new Set(["Schibsted Grotesk", "Martian Mono", "Big Shoulders Display"]));
-    expect(fontData).toHaveLength(7);
+    expect(families).toEqual(new Set(["Schibsted Grotesk", "Martian Mono", "Big Shoulders Display", "Geist", "Geist Mono", "Instrument Serif"]));
+    expect(fontData).toHaveLength(13);
     for (const [, base64] of fontData) {
       const bytes = Buffer.from(base64 ?? "", "base64");
       expect(bytes.subarray(0, 4).toString("ascii")).toBe("wOF2");
@@ -422,6 +422,7 @@ describe("studio loopback server E2E", () => {
     const html = await htmlRes.text();
 
     const drawnCanvasStrings: string[] = [];
+    const drawnTexts: { text: string; font: string }[] = [];
     const drawnRoundRects: { x: number; y: number; w: number; h: number; fillStyle: string }[] = [];
     const drawnFillRects: { x: number; w: number; h: number; fillStyle: string }[] = [];
     const openedUrls: string[] = [];
@@ -458,6 +459,7 @@ describe("studio loopback server E2E", () => {
       }),
       fillText: (str: string) => {
         drawnCanvasStrings.push(String(str));
+        drawnTexts.push({ text: String(str), font: String(canvasCtx.font) });
       },
     };
 
@@ -583,7 +585,7 @@ describe("studio loopback server E2E", () => {
     await Promise.all(fetchPromises);
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    return { elementsById, drawnCanvasStrings, drawnRoundRects, drawnFillRects, openedUrls };
+    return { elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, openedUrls };
   };
 
   it("draws the longest stretch duration on the card", async () => {
@@ -974,6 +976,38 @@ describe("studio loopback server E2E", () => {
       expect(noCacheWrite.drawnCanvasStrings.join(" ")).toContain("Cache read");
     },
   );
+
+  it("switches the persona card between the Poster, Receipt and Boring v0 themes", async () => {
+    const report = createSampleReport();
+    const page = await runStudioPage(report);
+    const title = report.persona.title;
+    const titleFont = () => page.drawnTexts.find((d) => d.text.toLowerCase() === title.toLowerCase())?.font ?? "";
+    const pressed = () => ["poster", "receipt", "boring-v0"].filter((id) => page.elementsById.get(`btn-theme-${id}`)!.getAttribute("aria-pressed") === "true");
+
+    expect(pressed()).toEqual(["poster"]);
+    expect(page.drawnCanvasStrings).toContain(title.toUpperCase());
+    expect(titleFont()).toContain("Big Shoulders Display");
+
+    page.drawnTexts.length = 0;
+    page.drawnCanvasStrings.length = 0;
+    page.elementsById.get("btn-theme-boring-v0")!.click();
+    expect(pressed()).toEqual(["boring-v0"]);
+    expect(page.drawnCanvasStrings).toContain(title);
+    expect(titleFont()).toContain("Instrument Serif");
+    expect(page.drawnTexts.some((d) => d.font.includes("Big Shoulders"))).toBe(false);
+
+    page.drawnTexts.length = 0;
+    page.elementsById.get("btn-theme-receipt")!.click();
+    expect(pressed()).toEqual(["receipt"]);
+    expect(page.drawnTexts.some((d) => d.font.includes("Instrument Serif"))).toBe(false);
+
+    // Numbers keeps its own look whatever theme was picked last.
+    page.elementsById.get("btn-theme-boring-v0")!.click();
+    page.drawnTexts.length = 0;
+    page.elementsById.get("btn-view-numbers")!.click();
+    expect(pressed()).toEqual([]);
+    expect(page.drawnTexts.some((d) => d.font.includes("Geist") || d.font.includes("Instrument Serif"))).toBe(false);
+  });
 
   it("prints the Receipt theme for every evidence kind in both formats, and Hide USD drops every price line", async () => {
     const base = createSampleReport();
