@@ -1,11 +1,8 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { hashWorkspacePath, normalizeTokens } from "../domain/normalize.js";
-import { sumTokens, totalTokenCount } from "../domain/tokens.js";
-import type {
-  NormalizedSessionRecord,
-  NormalizedTokens,
-} from "../domain/types.js";
+import { totalTokenCount } from "../domain/tokens.js";
+import type { NormalizedSessionRecord } from "../domain/types.js";
 import type {
   ProviderAdapter,
   ProviderScanOptions,
@@ -13,10 +10,11 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   recordHourHit,
+  type UsageEntry,
 } from "./shared.js";
 
 const SKIP_DIRS = new Set([
@@ -252,14 +250,14 @@ async function parseSessionFiles(
   files: readonly string[],
   options: ProviderScanOptions,
   warnings: string[],
-): Promise<NormalizedSessionRecord | null> {
+): Promise<NormalizedSessionRecord[]> {
   let startedAtMs: number | null = null;
   let endedAtMs: number | null = null;
   const activityTimestampsMs: number[] = [];
   let messageCount = 0;
   let rawWorkspacePath: string | null = null;
   let lastSeenModel: string | null = null;
-  const models: Record<string, NormalizedTokens> = {};
+  const usage: UsageEntry[] = [];
   const toolCalls: Record<string, number> = {};
   const hourCounts: Record<number, number> = {};
 
@@ -395,11 +393,7 @@ async function parseSessionFiles(
         );
 
         if (totalTokenCount(normalized) > 0) {
-          const modelId = stepModel ?? lastSeenModel ?? "unknown";
-          const existing = models[modelId];
-          models[modelId] = existing
-            ? sumTokens(existing, normalized)
-            : normalized;
+          usage.push({ atMs: timestampMs, model: stepModel ?? lastSeenModel ?? "unknown", tokens: normalized });
 
           if (!isDialogueStep && timestampMs !== null) {
             recordHourHit(hourCounts, timestampMs, options.hostTimeZone);
@@ -410,7 +404,7 @@ async function parseSessionFiles(
   }
 
   if (startedAtMs === null || endedAtMs === null) {
-    return null;
+    return [];
   }
 
   if (
@@ -421,10 +415,10 @@ async function parseSessionFiles(
       options.untilUtcMs,
     )
   ) {
-    return null;
+    return [];
   }
 
-  return buildSessionRecord({
+  return buildSessionRecords({
     hostId: options.hostId,
     hostTimeZone: options.hostTimeZone,
     provider: "antigravity",
@@ -434,7 +428,7 @@ async function parseSessionFiles(
     startedAtMs,
     endedAtMs,
     activityTimestampsMs,
-    models,
+    usage,
     tokenDefinitionApplied: "anthropic-split",
     behavior: {
       toolCalls,
@@ -475,15 +469,12 @@ export const antigravityAdapter: ProviderAdapter = {
       if (selectedFiles.length === 0) {
         continue;
       }
-      const record = await parseSessionFiles(
+      sessions.push(...await parseSessionFiles(
         sessionId,
         selectedFiles,
         options,
         warnings,
-      );
-      if (record !== null) {
-        sessions.push(record);
-      }
+      ));
     }
 
     sessions.sort((a, b) =>

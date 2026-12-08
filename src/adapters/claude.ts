@@ -1,11 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { normalizeTokens } from "../domain/normalize.js";
-import { sumTokens } from "../domain/tokens.js";
-import type {
-  NormalizedSessionRecord,
-  NormalizedTokens,
-} from "../domain/types.js";
+import type { NormalizedSessionRecord } from "../domain/types.js";
 import type {
   ProviderAdapter,
   ProviderScanOptions,
@@ -13,11 +9,12 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   recordHourHit,
   walkFiles,
+  type UsageEntry,
 } from "./shared.js";
 
 interface ClaudeRawUsage {
@@ -447,7 +444,7 @@ export const claudeAdapter: ProviderAdapter = {
         continue;
       }
 
-      const models: Record<string, NormalizedTokens> = {};
+      const usage: UsageEntry[] = [];
       const toolCalls: Record<string, number> = { ...session.toolCalls };
       const hourCounts: Record<number, number> = { ...session.userHourCounts };
       let messageCount = session.userMessageCount;
@@ -461,15 +458,15 @@ export const claudeAdapter: ProviderAdapter = {
           toolCalls[toolName] = (toolCalls[toolName] ?? 0) + 1;
         }
         if (turn.usage !== null) {
-          const normalized = normalizeTokens(turn.usage, "anthropic-split");
-          const existing = models[turn.model];
-          models[turn.model] = existing
-            ? sumTokens(existing, normalized)
-            : normalized;
+          usage.push({
+            atMs: turn.timestampMs,
+            model: turn.model,
+            tokens: normalizeTokens(turn.usage, "anthropic-split"),
+          });
         }
       }
 
-      const record = buildSessionRecord({
+      sessions.push(...buildSessionRecords({
         hostId: options.hostId,
         hostTimeZone: options.hostTimeZone,
         provider: "claude",
@@ -479,18 +476,14 @@ export const claudeAdapter: ProviderAdapter = {
         startedAtMs: session.startedAtMs,
         endedAtMs: session.endedAtMs,
         activityTimestampsMs: session.activityTimestampsMs,
-        models,
+        usage,
         tokenDefinitionApplied: "anthropic-split",
         behavior: {
           toolCalls,
           messageCount,
           hourCounts,
         },
-      });
-
-      if (record !== null) {
-        sessions.push(record);
-      }
+      }));
     }
 
     sessions.sort((a, b) => {

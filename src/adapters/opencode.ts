@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { normalizeTokens } from "../domain/normalize.js";
 import { groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
-import { sumTokens, totalTokenCount } from "../domain/tokens.js";
+import { totalTokenCount } from "../domain/tokens.js";
 import type {
   NormalizedSessionRecord,
   NormalizedTokens,
@@ -14,13 +14,14 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   pathExists,
   recordHourHit,
   walkFiles,
   withSessionAncestors,
+  type UsageEntry,
 } from "./shared.js";
 
 interface SessionAccumulator {
@@ -31,7 +32,7 @@ interface SessionAccumulator {
   startedAtMs: number | null;
   endedAtMs: number | null;
   readonly activityTimestampsMs: number[];
-  readonly models: Record<string, NormalizedTokens>;
+  readonly usage: UsageEntry[];
   readonly toolCalls: Record<string, number>;
   messageCount: number;
   readonly hourCounts: Record<number, number>;
@@ -107,7 +108,7 @@ function getOrCreateAccumulator(
       startedAtMs: null,
       endedAtMs: null,
       activityTimestampsMs: [],
-      models: {},
+      usage: [],
       toolCalls: {},
       messageCount: 0,
       hourCounts: {},
@@ -227,9 +228,7 @@ function applyMessageData(
 
   const tokens = extractNormalizedTokens(data);
   if (tokens !== null) {
-    const modelId = extractModelId(data);
-    const existing = acc.models[modelId];
-    acc.models[modelId] = existing ? sumTokens(existing, tokens) : tokens;
+    acc.usage.push({ atMs: hitMs, model: extractModelId(data), tokens });
     acc.hasTokens = true;
   }
 }
@@ -714,7 +713,7 @@ export const opencodeAdapter: ProviderAdapter = {
         continue;
       }
 
-      const record = buildSessionRecord({
+      records.push(...buildSessionRecords({
         hostId: options.hostId,
         hostTimeZone: options.hostTimeZone,
         provider: "opencode",
@@ -725,18 +724,14 @@ export const opencodeAdapter: ProviderAdapter = {
         endedAtMs,
         activityTimestampsMs: acc.activityTimestampsMs,
         trackRun: true,
-        models: acc.models,
+        usage: acc.usage,
         tokenDefinitionApplied: "anthropic-split",
         behavior: {
           toolCalls: acc.toolCalls,
           messageCount: acc.messageCount,
           hourCounts: acc.hourCounts,
         },
-      });
-
-      if (record !== null) {
-        records.push(record);
-      }
+      }));
     }
 
     const sessionRuns = withSessionAncestors(records, parents);

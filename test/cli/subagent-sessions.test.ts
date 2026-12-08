@@ -407,3 +407,27 @@ it("groups OpenCode SQLite children and legacy JSON children with a missing or o
     provider: "opencode", sessionCount: 2, earliestDay: "2026-01-01", latestDay: "2026-08-01",
   });
 });
+
+it("counts a session resumed after New Year in the year of each turn, live and from the ledger", async () => {
+  const ctx = await fixture();
+  const claudeDir = path.join(path.dirname(ctx.codexHome), ".claude", "projects", "fixture");
+  await mkdir(claudeDir, { recursive: true });
+  const transcript = path.join(claudeDir, "resumed.jsonl");
+  const turns = [["2026-12-30T12:00:00Z", 100], ["2027-01-02T12:00:00Z", 40]] as const;
+  await writeFile(transcript, turns.map(([timestamp, output], index) => JSON.stringify({
+    type: "assistant", sessionId: "resumed", timestamp,
+    message: { id: `msg-${index}`, role: "assistant", model: "claude-sonnet-4-6", usage: { output_tokens: output } },
+  })).join("\n"));
+  const expectEachYear = async () => {
+    expect(await ctx.recap("2026")).toMatchObject({
+      sessionCount: 1, totals: { outputTokens: 100 }, dateSpan: { latestDay: "2026-12-30" },
+    });
+    expect(await ctx.recap("2027")).toMatchObject({
+      sessionCount: 1, totals: { outputTokens: 40 }, dateSpan: { earliestDay: "2027-01-02" },
+    });
+  };
+  await expectEachYear();
+  await ctx.run(["snapshot", "--quiet"]);
+  await rm(transcript);
+  await expectEachYear();
+});

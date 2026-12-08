@@ -5,7 +5,13 @@ import {
   getLocalHour,
   hashWorkspacePath,
 } from "../domain/normalize.js";
-import { activitySpansFromTimestamps, findAncestorIds, pickPrimaryModel, sumActivitySpans } from "../domain/sessionRuns.js";
+import {
+  activitySpansFromTimestamps,
+  findAncestorIds,
+  isSessionAncestorId,
+  pickPrimaryModel,
+  sumActivitySpans,
+} from "../domain/sessionRuns.js";
 import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "../domain/tokens.js";
 import type {
   BehavioralSignals,
@@ -160,6 +166,15 @@ export async function walkFiles(
   return results;
 }
 
+export interface UsageEntry {
+  /** When the tokens were used; null attributes them to the session start. */
+  readonly atMs: number | null;
+  readonly model: string;
+  readonly tokens: NormalizedTokens;
+  /** Set only by providers that report cost, null when this entry reported none. */
+  readonly reportedCostUsd?: number | null;
+}
+
 export interface SessionBuildInput {
   readonly hostId: string;
   readonly hostTimeZone: string;
@@ -171,9 +186,8 @@ export interface SessionBuildInput {
   readonly endedAtMs: number;
   readonly activityTimestampsMs: readonly number[];
   readonly trackRun?: boolean;
-  readonly models: Readonly<Record<string, NormalizedTokens>>;
+  readonly usage: readonly UsageEntry[];
   readonly tokenDefinitionApplied: TokenDefinition;
-  readonly reportedCostUsd?: number | null;
   readonly behavior:
     | {
         readonly toolCalls: Readonly<Record<string, number>>;
@@ -193,10 +207,13 @@ export function withSessionAncestors(
   records: readonly NormalizedSessionRecord[],
   parents: ReadonlyMap<string, string>,
 ): NormalizedSessionRecord[] {
-  return records.map((record) => ({
-    ...record,
-    run: { ...record.run, ancestorIds: findAncestorIds(record.sessionId, parents) },
-  }));
+  return records.map((record) => {
+    const splitFrom = record.run?.ancestorIds[0];
+    const ancestorIds = splitFrom === undefined
+      ? findAncestorIds(record.sessionId, parents)
+      : [splitFrom, ...findAncestorIds(splitFrom, parents)];
+    return { ...record, run: { ...record.run, ancestorIds } };
+  });
 }
 
 function pickPeakLocalHour(
@@ -227,8 +244,102 @@ function pickPeakLocalHour(
   return getLocalHour(new Date(fallbackMs), hostTimeZone);
 }
 
-export function buildSessionRecord(
-  input: SessionBuildInput,
+type RecordInput = Omit<SessionBuildInput, "usage"> & {
+  readonly models: Readonly<Record<string, NormalizedTokens>>;
+  readonly reportedCostUsd?: number | null;
+};
+
+function summarizeUsage(usage: readonly UsageEntry[]): Pick<RecordInput, "models" | "reportedCostUsd"> {
+  const models: Record<string, NormalizedTokens> = {};
+  let reportedCostUsd: number | null | undefined;
+  for (const entry of usage) {
+    const existing = models[entry.model];
+    models[entry.model] = existing ? sumTokens(existing, entry.tokens) : entry.tokens;
+    if (typeof entry.reportedCostUsd === "number") {
+      reportedCostUsd = (reportedCostUsd ?? 0) + entry.reportedCostUsd;
+    } else if (entry.reportedCostUsd === null) {
+      reportedCostUsd ??= null;
+    }
+  }
+  return reportedCostUsd === undefined ? { models } : { models, reportedCostUsd };
+}
+
+/**
+ * Builds one record per local calendar year that has usage, so a session
+ * resumed after New Year counts each turn in the year it happened. The start
+ * year keeps the session ID. Later years get `<sessionId>@<year>` and, when the
+ * ID is ledger-safe, the original session as their first ancestor, so recaps
+ * group them with the session's subagent runs.
+ */
+export function buildSessionRecords(input: SessionBuildInput): NormalizedSessionRecord[] {
+  const startMs = Math.min(input.startedAtMs, input.endedAtMs);
+  const endMs = Math.max(input.startedAtMs, input.endedAtMs);
+  const sessionId = input.sessionId.trim();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || sessionId.length === 0) {
+    return [];
+  }
+
+  const localYear = (ms: number) => formatLocalDay(new Date(ms), input.hostTimeZone).slice(0, 4);
+  const startYear = localYear(startMs);
+  const yearOf = (ms: number | null) => {
+    if (ms === null || !Number.isFinite(ms)) return startYear;
+    const year = localYear(ms);
+    return year > startYear ? year : startYear;
+  };
+  const pieces = new Map<string, { usage: UsageEntry[]; activity: number[] }>([
+    [startYear, { usage: [], activity: [] }],
+  ]);
+  for (const entry of input.usage) {
+    const year = yearOf(entry.atMs);
+    let piece = pieces.get(year);
+    if (piece === undefined) {
+      piece = { usage: [], activity: [] };
+      pieces.set(year, piece);
+    }
+    piece.usage.push(entry);
+  }
+
+  if (pieces.size === 1) {
+    const record = buildSessionRecord({ ...input, ...summarizeUsage(input.usage) });
+    return record === null ? [] : [record];
+  }
+
+  for (const timestampMs of input.activityTimestampsMs) {
+    (pieces.get(yearOf(timestampMs)) ?? pieces.get(startYear)!).activity.push(timestampMs);
+  }
+  const years = [...pieces.keys()].sort();
+  const lastYear = years[years.length - 1];
+  const records: NormalizedSessionRecord[] = [];
+  for (const year of years) {
+    const piece = pieces.get(year)!;
+    const isStart = year === startYear;
+    let firstMs = Number.POSITIVE_INFINITY;
+    let lastMs = Number.NEGATIVE_INFINITY;
+    for (const ms of [...piece.activity, ...piece.usage.map((entry) => entry.atMs ?? startMs)]) {
+      firstMs = Math.min(firstMs, ms);
+      lastMs = Math.max(lastMs, ms);
+    }
+    const pieceStartMs = isStart ? startMs : firstMs;
+    const record = buildSessionRecord({
+      ...input,
+      ...summarizeUsage(piece.usage),
+      sessionId: isStart ? sessionId : `${sessionId}@${year}`,
+      startedAtMs: pieceStartMs,
+      endedAtMs: year === lastYear ? endMs : Math.max(pieceStartMs, lastMs),
+      activityTimestampsMs: piece.activity,
+      // Adapters count messages and tool calls per session, not per turn, so they stay with the start.
+      behavior: isStart ? input.behavior : null,
+    });
+    if (record === null) continue;
+    records.push(isStart || !isSessionAncestorId(sessionId)
+      ? record
+      : { ...record, run: { ...record.run, ancestorIds: [sessionId] } });
+  }
+  return records;
+}
+
+function buildSessionRecord(
+  input: RecordInput,
 ): NormalizedSessionRecord | null {
   if (
     !Number.isFinite(input.startedAtMs) ||
