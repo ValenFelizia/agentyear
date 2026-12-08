@@ -585,7 +585,7 @@
         return lines;
       }
       // Keeps the greedy line count but narrows the measure until one more line would appear,
-      // so lines even out and the last one never holds a lone word.
+      // so lines even out and a lone last word becomes rare.
       function wrapBalanced(ctx, str, maxWidth, o) {
         const count = wrap(ctx, str, maxWidth, o).length;
         let lo = 0, hi = maxWidth;

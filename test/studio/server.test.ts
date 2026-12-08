@@ -1133,7 +1133,7 @@ describe("studio loopback server E2E", () => {
       const wrapped: string[] = [];
       for (let i = start; i >= 0 && wrapped.join(" ").length < line.length; i++) wrapped.push(printed[i]!);
       expect(wrapped.join(" ")).toBe(line);
-      expect(wrapped.length).toBeGreaterThan(1);
+      expect(wrapped).toHaveLength(2);
       expect(wrapped.at(-1)).toContain(" ");
     }
   });
