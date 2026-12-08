@@ -23,6 +23,7 @@ import {
   withSessionAncestors,
   type UsageEntry,
 } from "./shared.js";
+import { isRecord, parseTimestampMs } from "../domain/parse.js";
 
 interface SessionAccumulator {
   readonly sessionId: string;
@@ -41,10 +42,6 @@ interface SessionAccumulator {
 
 type JsonRecord = Record<string, unknown>;
 
-function isJsonRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function firstNonEmptyString(...values: readonly unknown[]): string | null {
   for (const value of values) {
     if (typeof value === "string") {
@@ -53,32 +50,6 @@ function firstNonEmptyString(...values: readonly unknown[]): string | null {
         return trimmed;
       }
     }
-  }
-  return null;
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "bigint") {
-    const asNumber = Number(value);
-    return parseTimestampMs(asNumber);
-  }
-  if (typeof value === "number") {
-    if (!Number.isFinite(value) || value <= 0) {
-      return null;
-    }
-    // Treat Unix seconds (< 1e11, i.e. before year 5138 in seconds / before 1973 in ms) as seconds.
-    return value < 1e11 ? Math.floor(value * 1000) : Math.floor(value);
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-      return null;
-    }
-    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-      return parseTimestampMs(Number(trimmed));
-    }
-    const parsed = Date.parse(trimmed);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   }
   return null;
 }
@@ -161,7 +132,7 @@ function extractModelId(data: JsonRecord): string {
     if (trimmed.length > 0) {
       return trimmed;
     }
-  } else if (isJsonRecord(rawModel)) {
+  } else if (isRecord(rawModel)) {
     const nested = firstNonEmptyString(
       rawModel["id"],
       rawModel["modelID"],
@@ -178,11 +149,11 @@ function extractModelId(data: JsonRecord): string {
 
 function extractNormalizedTokens(data: JsonRecord): NormalizedTokens | null {
   const rawTokens = data["tokens"];
-  if (!isJsonRecord(rawTokens)) {
+  if (!isRecord(rawTokens)) {
     return null;
   }
 
-  const cache = isJsonRecord(rawTokens["cache"]) ? rawTokens["cache"] : null;
+  const cache = isRecord(rawTokens["cache"]) ? rawTokens["cache"] : null;
   const rawOutput = sanitizeNonNegInt(rawTokens["output"]);
   const rawReasoning = sanitizeNonNegInt(rawTokens["reasoning"]);
 
@@ -209,11 +180,11 @@ function applyMessageData(
   rowUpdatedMs: number | null,
   hostTimeZone: string,
 ): void {
-  const timeObj = isJsonRecord(data["time"]) ? data["time"] : null;
-  const createdMs = parseTimestampMs(timeObj?.["created"]) ?? rowCreatedMs;
+  const timeObj = isRecord(data["time"]) ? data["time"] : null;
+  const createdMs = parseTimestampMs(timeObj?.["created"], "secondsOrMillisecondsLoose") ?? rowCreatedMs;
   const completedMs =
-    parseTimestampMs(timeObj?.["completed"]) ??
-    parseTimestampMs(timeObj?.["updated"]) ??
+    parseTimestampMs(timeObj?.["completed"], "secondsOrMillisecondsLoose") ??
+    parseTimestampMs(timeObj?.["updated"], "secondsOrMillisecondsLoose") ??
     rowUpdatedMs;
 
   recordTimestamp(acc, createdMs);
@@ -312,7 +283,7 @@ function parseJsonString(
   }
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!isJsonRecord(parsed)) {
+    if (!isRecord(parsed)) {
       warnings.push(`Skipping non-object JSON in ${contextLabel}.`);
       return null;
     }
@@ -369,7 +340,8 @@ function readSqliteSchema(
         acc.rawWorkspacePath = workspacePath;
       }
       acc.sessionTimestampMs =
-        parseTimestampMs(row["time_created"]) ?? parseTimestampMs(row["time_updated"]);
+        parseTimestampMs(row["time_created"], "secondsOrMillisecondsLoose") ??
+        parseTimestampMs(row["time_updated"], "secondsOrMillisecondsLoose");
     }
   }
 
@@ -405,8 +377,8 @@ function readSqliteSchema(
     applyMessageData(
       acc,
       data,
-      parseTimestampMs(row["time_created"]),
-      parseTimestampMs(row["time_updated"]),
+      parseTimestampMs(row["time_created"], "secondsOrMillisecondsLoose"),
+      parseTimestampMs(row["time_updated"], "secondsOrMillisecondsLoose"),
       hostTimeZone,
     );
   }
@@ -591,9 +563,10 @@ async function scanLegacyStorage(
         if (workspacePath !== null) {
           acc.rawWorkspacePath = workspacePath;
         }
-        const timeObj = isJsonRecord(parsed["time"]) ? parsed["time"] : null;
+        const timeObj = isRecord(parsed["time"]) ? parsed["time"] : null;
         acc.sessionTimestampMs =
-          parseTimestampMs(timeObj?.["created"]) ?? parseTimestampMs(timeObj?.["updated"]);
+          parseTimestampMs(timeObj?.["created"], "secondsOrMillisecondsLoose") ??
+          parseTimestampMs(timeObj?.["updated"], "secondsOrMillisecondsLoose");
       } else if (category === "message") {
         const parentDirName = path.basename(path.dirname(filePath));
         const sessionId = firstNonEmptyString(

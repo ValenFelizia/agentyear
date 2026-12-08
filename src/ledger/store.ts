@@ -30,6 +30,7 @@ import {
   type SourceId,
   type TokenDefinition,
 } from "../domain/types.js";
+import { compareStrings, isRecord } from "../domain/parse.js";
 
 const MONTHLY_LEDGER_FILE_PATTERN = /^\d{4}-\d{2}\.jsonl$/;
 const MONTH_KEY_PATTERN = /^\d{4}-\d{2}$/;
@@ -57,10 +58,6 @@ export interface UpsertLedgerResult {
   readonly updated: number;
   readonly skipped: number;
   readonly filesWritten: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isFiniteNonNegativeNumber(value: unknown): value is number {
@@ -268,16 +265,6 @@ function sanitizeRecordForLedger(
     pricingVersion: record.pricingVersion,
     behavior,
   };
-}
-
-function compareStrings(a: string, b: string): number {
-  if (a < b) {
-    return -1;
-  }
-  if (a > b) {
-    return 1;
-  }
-  return 0;
 }
 
 function compareIsoTimestamps(a: string, b: string): number {

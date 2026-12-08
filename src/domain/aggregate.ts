@@ -18,6 +18,7 @@ import type {
   SourceId,
   ToolUsageSummary,
 } from "./types.js";
+import { compareStrings } from "./parse.js";
 
 const MS_PER_DAY = 86_400_000;
 const DEFAULT_TOP_TOOLS_LIMIT = 10;
@@ -64,10 +65,6 @@ export interface AggregateRecapOptions {
 export interface StreakSummary {
   readonly longestStreakDays: number;
   readonly currentStreakDays: number;
-}
-
-function compareStrings(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function pickLongerSession(

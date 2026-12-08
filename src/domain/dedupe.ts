@@ -1,6 +1,7 @@
 import { formatLocalDay } from "./normalize.js";
 import { baseSessionId, hasRecordedUsage, withRunMetadata } from "./sessionRuns.js";
 import type { NormalizedSessionRecord, RecordOrigin } from "./types.js";
+import { compareStrings } from "./parse.js";
 
 const ORIGIN_PRECEDENCE: Readonly<Record<RecordOrigin, number>> = {
   native: 3,
@@ -16,16 +17,6 @@ export interface SessionSourceBatch {
 export interface TaggedSessionRecord {
   readonly origin: RecordOrigin;
   readonly record: NormalizedSessionRecord;
-}
-
-function compareStrings(a: string, b: string): number {
-  if (a < b) {
-    return -1;
-  }
-  if (a > b) {
-    return 1;
-  }
-  return 0;
 }
 
 function compareIsoTimestamps(a: string, b: string): number {

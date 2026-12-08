@@ -26,6 +26,7 @@ import {
   CURSOR_ACCOUNT_PROVIDER_IDS,
   scanT3CursorAccountCache,
 } from "./t3CursorAccount.js";
+import { isRecord } from "../domain/parse.js";
 
 const CACHE_FILENAME_PATTERN = /^usage-scan-cache-v(\d+)\.json$/;
 const CURSOR_ACCOUNT_PROVIDER_SET: ReadonlySet<string> = new Set(
@@ -47,10 +48,6 @@ interface ParsedRow {
 interface SessionAccumulator {
   readonly dedupedRows: Map<string, ParsedRow>;
   readonly unkeyedRows: ParsedRow[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isProviderId(value: string): value is ProviderId {

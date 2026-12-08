@@ -16,6 +16,7 @@ import {
   recordHourHit,
   type UsageEntry,
 } from "./shared.js";
+import { isRecord, parseTimestampMs } from "../domain/parse.js";
 
 const SKIP_DIRS = new Set([
   "steps",
@@ -32,12 +33,6 @@ interface SessionTranscriptCandidates {
   readonly primary: string[];
   readonly full: string[];
   readonly chunks: string[];
-}
-
-type JsonRecord = Record<string, unknown>;
-
-function isJsonRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function firstNonEmptyString(...values: readonly unknown[]): string | null {
@@ -59,24 +54,6 @@ function firstNumber(...values: readonly unknown[]): number | undefined {
     }
   }
   return undefined;
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value) || value <= 0) {
-      return null;
-    }
-    return value < 1e11 ? Math.floor(value * 1000) : Math.floor(value);
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-      return null;
-    }
-    const parsed = Date.parse(trimmed);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  }
-  return null;
 }
 
 function formatError(error: unknown): string {
@@ -289,7 +266,7 @@ async function parseSessionFiles(
         continue;
       }
 
-      if (!isJsonRecord(parsed)) {
+      if (!isRecord(parsed)) {
         warnings.push(
           `Skipping non-object JSONL line ${i + 1} in Antigravity session ${sessionId}.`,
         );
@@ -306,6 +283,7 @@ async function parseSessionFiles(
 
       const timestampMs = parseTimestampMs(
         parsed["created_at"] ?? parsed["createdAt"] ?? parsed["timestamp"],
+        "secondsOrMilliseconds",
       );
       if (timestampMs !== null) {
         activityTimestampsMs.push(timestampMs);
@@ -330,7 +308,7 @@ async function parseSessionFiles(
       const rawToolCalls = parsed["tool_calls"];
       if (Array.isArray(rawToolCalls)) {
         for (const call of rawToolCalls) {
-          if (!isJsonRecord(call)) {
+          if (!isRecord(call)) {
             continue;
           }
           const toolName = firstNonEmptyString(call["name"], call["tool_name"]);
@@ -345,7 +323,7 @@ async function parseSessionFiles(
         lastSeenModel = stepModel;
       }
 
-      const usageObj = isJsonRecord(parsed["usage"]) ? parsed["usage"] : null;
+      const usageObj = isRecord(parsed["usage"]) ? parsed["usage"] : null;
       const rawInput = firstNumber(
         parsed["input_tokens"],
         usageObj?.["input_tokens"],
