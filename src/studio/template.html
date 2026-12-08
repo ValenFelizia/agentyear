@@ -107,6 +107,10 @@
           <button id="btn-theme-receipt" type="button" aria-pressed="false">Receipt</button>
           <button id="btn-theme-boring-v0" type="button" aria-pressed="false" title="The launch look">Boring v0</button>
         </div>
+        <div class="seg" role="group" aria-label="Chart period">
+          <button id="btn-period-week" type="button" aria-pressed="true">Weekly</button>
+          <button id="btn-period-month" type="button" aria-pressed="false">Monthly</button>
+        </div>
         <button id="btn-hide-usd" type="button" aria-pressed="false">Hide USD</button>
       </div>
       <div class="group">
@@ -272,7 +276,7 @@
       const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
       const MS_PER_DAY = 86400000;
 
-      const state = { report: null, view: "persona", format: "horizontal", theme: "poster", hideUsd: false, showAlternate: false };
+      const state = { report: null, view: "persona", format: "horizontal", theme: "poster", period: "week", hideUsd: false, showAlternate: false };
 
       // ---------- formatting ----------
 
@@ -406,7 +410,7 @@
         };
       }
 
-      function buildNumbersCard(report, persona, hideUsd) {
+      function buildNumbersCard(report, persona, hideUsd, period) {
         const t = report.totals || {};
         const uncached = num(t.uncachedInputTokens);
         const cacheRead = num(t.cachedInputTokens);
@@ -445,7 +449,6 @@
             costUsd: costUsd,
             fullyPriced: costUsd !== null && num(p.unpricedSessionCount) === 0,
             costText: hideUsd ? null : (fmtUsd(costUsd) ?? "—"),
-            dailyTokens: Array.isArray(p.dailyTokens) ? p.dailyTokens : [],
           };
         });
 
@@ -471,30 +474,23 @@
           }
         }
 
-        // The last week absorbs Dec 31 (and Dec 30 in leap years) so the year never ends on a one-day sliver.
-        const weekCount = 52;
-        const weeks = [];
-        for (let w = 0; w < weekCount; w += 1) {
-          weeks.push({ total: 0, segments: [] });
-        }
-        agents.forEach(function (a) {
-          const byWeek = new Array(weekCount).fill(0);
-          a.dailyTokens.forEach(function (v, dayIdx) {
-            byWeek[Math.min(weekCount - 1, Math.floor(dayIdx / 7))] += num(v);
-          });
-          for (let w = 0; w < weekCount; w += 1) {
-            if (byWeek[w] > 0) {
-              weeks[w].segments.push({ id: a.id, color: a.color, tokens: byWeek[w] });
-              weeks[w].total += byWeek[w];
-            }
-          }
+        const monthly = period === "month";
+        const periods = (monthly ? report.byMonth : report.byWeek) || [];
+        const bars = periods.map(function (b) {
+          const providerTokens = b.providerTokens || {};
+          return {
+            total: num(b.totalTokens),
+            segments: agents
+              .map(function (a) { return { id: a.id, color: a.color, tokens: num(providerTokens[a.id]) }; })
+              .filter(function (seg) { return seg.tokens > 0; }),
+          };
         });
-        const maxWeekTokens = weeks.reduce(function (max, wk) { return Math.max(max, wk.total); }, 0);
+        const maxBarTokens = bars.reduce(function (max, bar) { return Math.max(max, bar.total); }, 0);
 
         const yearStartMs = Date.UTC(report.year, 0, 1);
         const daysInYear = Math.round((Date.UTC(report.year + 1, 0, 1) - yearStartMs) / MS_PER_DAY);
         const monthOffsets = MONTHS.map(function (_, i) {
-          return (Date.UTC(report.year, i, 1) - yearStartMs) / MS_PER_DAY / daysInYear;
+          return monthly ? i / 12 : (Date.UTC(report.year, i, 1) - yearStartMs) / MS_PER_DAY / daysInYear;
         });
 
         const buckets = TOKEN_BUCKETS.map(function (b) {
@@ -521,8 +517,10 @@
           agents: agents,
           hideUsd: Boolean(hideUsd),
           costInsight: costInsight,
-          weeks: weeks,
-          maxWeekTokens: maxWeekTokens,
+          monthly: monthly,
+          chartLabel: monthly ? "Monthly processed tokens" : "Weekly processed tokens",
+          bars: bars,
+          maxBarTokens: maxBarTokens,
           monthOffsets: monthOffsets,
           buckets: buckets,
           readWriteInsight: readWriteInsight,
@@ -1122,13 +1120,13 @@
 
       // ---------- numbers card (horizontal 1200x675 & story 1080x1920) ----------
 
-      function drawWeeklyBars(ctx, card, x, top, w, h, gap, stubH, radius) {
-        const weeks = card.weeks;
-        const count = weeks.length;
-        const max = card.maxWeekTokens;
+      function drawPeriodBars(ctx, card, x, top, w, h, gap, stubH, radius) {
+        const bars = card.bars;
+        const count = bars.length;
+        const max = card.maxBarTokens;
         const bw = (w - gap * (count - 1)) / count;
         for (let i = 0; i < count; i += 1) {
-          const wk = weeks[i];
+          const wk = bars[i];
           const bx = x + i * (bw + gap);
           if (!(wk.total > 0) || !(max > 0)) {
             roundRect(ctx, bx, top + h - stubH, bw, stubH, radius, C.cellIdle);
@@ -1288,10 +1286,10 @@
 
         const chartBottom = tokensTop - 22;
         const chartLabelTop = Math.max(y, chartBottom - (labelH + 10 + 132 + H_SIZES.axisGap + axisH));
-        drawLabel(ctx, "Weekly processed tokens", X, chartLabelTop, H_SIZES);
+        drawLabel(ctx, card.chartLabel, X, chartLabelTop, H_SIZES);
         const chartTop = chartLabelTop + labelH + 10;
         const chartH = Math.max(64, chartBottom - chartTop - H_SIZES.axisGap - axisH);
-        drawWeeklyBars(ctx, card, X, chartTop, colW, chartH, 3, 2, 1);
+        drawPeriodBars(ctx, card, X, chartTop, colW, chartH, card.monthly ? 10 : 3, 2, 1);
         drawMonthAxis(ctx, card, X, chartTop + chartH + H_SIZES.axisGap, colW, H_SIZES);
 
         // Right column: By agent table + Insight 2.
@@ -1456,12 +1454,12 @@
         const tokensBlockH = labelH + 18 + barH + 24 + legH + rwH;
 
         const sectionGap = 56;
-        drawLabel(ctx, "Weekly processed tokens", X, y, S_SIZES);
+        drawLabel(ctx, card.chartLabel, X, y, S_SIZES);
         y += labelH + 20;
 
         const availableChartH = footRuleY - STORY_MIN_FOOT_GAP - y - axisH - sectionGap - tokensBlockH;
         const chartH = Math.max(120, Math.min(280, availableChartH));
-        drawWeeklyBars(ctx, card, X, y, w, chartH, 5, 4, 2);
+        drawPeriodBars(ctx, card, X, y, w, chartH, card.monthly ? 16 : 5, 4, 2);
         drawMonthAxis(ctx, card, X, y + chartH + S_SIZES.axisGap, w, S_SIZES);
         y += chartH + axisH + sectionGap;
 
@@ -1964,7 +1962,7 @@
 
       function currentCard() {
         if (state.view === "numbers") {
-          return buildNumbersCard(state.report, currentPersona(), state.hideUsd);
+          return buildNumbersCard(state.report, currentPersona(), state.hideUsd, state.period);
         }
         return buildCard(state.report, currentPersona(), state.hideUsd, state.format);
       }
@@ -1975,6 +1973,12 @@
         document.getElementById("btn-horizontal").setAttribute("aria-pressed", String(state.format === "horizontal"));
         document.getElementById("btn-story").setAttribute("aria-pressed", String(state.format === "story"));
         document.getElementById("btn-hide-usd").setAttribute("aria-pressed", String(state.hideUsd));
+        ["week", "month"].forEach(function (period) {
+          const btn = document.getElementById("btn-period-" + period);
+          btn.setAttribute("aria-pressed", String(state.view === "numbers" && state.period === period));
+          btn.disabled = state.view !== "numbers";
+          btn.title = state.view === "numbers" ? "" : "Switches the Numbers card chart";
+        });
         Object.keys(THEMES).forEach(function (id) {
           const btn = document.getElementById("btn-theme-" + id);
           btn.setAttribute("aria-pressed", String(state.view === "persona" && state.theme === id));
@@ -2143,7 +2147,9 @@
       }
 
       function exportName() {
-        const viewPart = state.view === "numbers" ? "-numbers" : THEMES[state.theme].file;
+        const viewPart = state.view === "numbers"
+          ? "-numbers" + (state.period === "month" ? "-monthly" : "")
+          : THEMES[state.theme].file;
         return "agentyear-" + state.report.year + viewPart + FORMATS[state.format].file + ".png";
       }
       function exportSize() {
@@ -2164,7 +2170,7 @@
             }).join(", ") || "None",
           ]);
           if (card.costInsight) rows.push(["Cost insight", card.costInsight]);
-          rows.push(["Chart", "Weekly processed tokens"]);
+          rows.push(["Chart", card.chartLabel]);
           rows.push([
             "Tokens by type",
             card.buckets.map(function (b) { return b.label + " " + b.tokensText; }).join(", ") || "None",
@@ -2277,6 +2283,13 @@
       Object.keys(THEMES).forEach(function (id) {
         document.getElementById("btn-theme-" + id).addEventListener("click", function () {
           state.theme = id;
+          render();
+          if (dialog.open) renderPrivacy();
+        });
+      });
+      ["week", "month"].forEach(function (period) {
+        document.getElementById("btn-period-" + period).addEventListener("click", function () {
+          state.period = period;
           render();
           if (dialog.open) renderPrivacy();
         });

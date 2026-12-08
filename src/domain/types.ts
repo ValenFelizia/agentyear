@@ -124,6 +124,21 @@ export interface ProviderSummary {
   readonly coverage: ProviderCoverage;
 }
 
+/**
+ * Processed tokens over one ISO week (Monday to Sunday, `2026-W01`) or one
+ * calendar month (`2026-01`) of local days in the host time zone, summed from
+ * `ProviderSummary.dailyTokens`. Only days inside the recap year count, so the
+ * first and last ISO weeks can be shorter than seven days.
+ */
+export interface PeriodTokens {
+  readonly period: string;
+  readonly startDay: string;
+  readonly endDay: string;
+  readonly totalTokens: number;
+  /** Every provider in `providers`, zero when it had no sessions in the period. */
+  readonly providerTokens: Readonly<Partial<Record<ProviderId, number>>>;
+}
+
 export interface PeakDaySummary {
   readonly localDay: string;
   readonly totalTokens: number;
@@ -268,6 +283,9 @@ export interface RecapReport {
   readonly monthlyTokens: readonly number[];
   readonly monthlyOutputTokens: readonly number[];
   readonly peakMonthIndex: number | null;
+  /** Read with `coverage`: a period before a provider's `earliestDay` is missing history, not a quiet period. */
+  readonly byWeek: readonly PeriodTokens[];
+  readonly byMonth: readonly PeriodTokens[];
   readonly peakDay: PeakDaySummary | null;
   readonly peakActivityHour: PeakActivityHour | null;
   readonly peakStartHour: PeakStartHour | null;

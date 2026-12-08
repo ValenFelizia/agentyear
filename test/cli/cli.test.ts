@@ -210,6 +210,74 @@ describe("agentyear CLI E2E", () => {
     expect(report.sessionCount).toBeGreaterThanOrEqual(4);
   });
 
+  it("buckets processed tokens into host-time-zone ISO weeks and calendar months in --json", async () => {
+    const ctx = await createFixtureIo({ hostTimeZone: "America/New_York" });
+    const claudeDir = path.join(ctx.io.homeDir, "claude");
+    const projects = path.join(claudeDir, "projects", "fixture");
+    await mkdir(projects, { recursive: true });
+    const sessions = [
+      ["new-year", "2026-01-01T17:00:00Z", 1],
+      ["tuesday", "2026-06-30T17:00:00Z", 10],
+      ["sunday-night", "2026-07-06T02:00:00Z", 100],
+      ["monday", "2026-07-06T17:00:00Z", 1_000],
+    ] as const;
+    for (const [sessionId, timestamp, output] of sessions) {
+      const line = JSON.stringify({
+        type: "assistant",
+        sessionId,
+        timestamp,
+        message: {
+          id: `msg-${sessionId}`,
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 0, output_tokens: output },
+        },
+      });
+      await writeFile(path.join(projects, `${sessionId}.jsonl`), line);
+    }
+
+    const io = {
+      ...ctx.io,
+      env: { AGENTYEAR_HOME: path.join(ctx.io.homeDir, "agentyear"), CLAUDE_CONFIG_DIR: claudeDir },
+    };
+    expect(await runCli(["--json", "--year", "2026"], io)).toBe(0);
+    const stdout = ctx.getStdout();
+    expect(stdout).not.toContain(ctx.io.homeDir);
+    expect(stdout).not.toContain(JSON.stringify(ctx.io.homeDir).slice(1, -1));
+    const report = JSON.parse(stdout) as RecapReport;
+    const week = (period: string) => report.byWeek.find((b) => b.period === period);
+    const month = (period: string) => report.byMonth.find((b) => b.period === period);
+
+    expect(report.byWeek).toHaveLength(53);
+    expect(report.byWeek[0]).toEqual({
+      period: "2026-W01",
+      startDay: "2026-01-01",
+      endDay: "2026-01-04",
+      totalTokens: 1,
+      providerTokens: { claude: 1 },
+    });
+    expect(week("2026-W27")).toEqual({
+      period: "2026-W27",
+      startDay: "2026-06-29",
+      endDay: "2026-07-05",
+      totalTokens: 110,
+      providerTokens: { claude: 110 },
+    });
+    expect(week("2026-W28")).toMatchObject({ startDay: "2026-07-06", totalTokens: 1_000 });
+    expect(report.byWeek.at(-1)).toMatchObject({
+      period: "2026-W53",
+      startDay: "2026-12-28",
+      endDay: "2026-12-31",
+    });
+
+    expect(report.byMonth.map((b) => b.period)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`),
+    );
+    expect(month("2026-01")).toMatchObject({ startDay: "2026-01-01", endDay: "2026-01-31", totalTokens: 1 });
+    expect(month("2026-06")).toMatchObject({ endDay: "2026-06-30", totalTokens: 10 });
+    expect(month("2026-07")).toMatchObject({ totalTokens: 1_100, providerTokens: { claude: 1_100 } });
+    expect(report.byMonth.reduce((sum, b) => sum + b.totalTokens, 0)).toBe(report.totalTokens);
+  });
+
   it("reports active time for a resumed session and backfills its archived copy without repricing", async () => {
     const ctx = await createFixtureIo();
     const agentyearHome = path.join(ctx.io.homeDir, "agentyear");

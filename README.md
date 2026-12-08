@@ -103,6 +103,8 @@ npx agentyear keep --uninstall  # revert settings and remove the hook, keep the 
 npx agentyear snapshot --quiet  # incremental ledger snapshot (what the hook runs)
 ```
 
+`--json` includes `byWeek` and `byMonth`: processed tokens per period, in total and per agent, for charting elsewhere. Weeks are ISO weeks (Monday to Sunday, labeled like `2026-W27`) and months are calendar months, both in your local time zone. Only days inside the recap year count, so the first and last week can be short. A period before an agent's `coverage[].earliestDay` means agentyear has no history for that agent yet, not that the agent was idle.
+
 Requires Node 22.13 or newer. No native compilation on Windows, macOS or Linux.
 
 ## How it compares

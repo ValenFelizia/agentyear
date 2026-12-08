@@ -898,8 +898,20 @@ describe("studio loopback server E2E", () => {
         expect(Math.min(...xs)).toBeLessThan(70);
         expect(Math.max(...xs)).toBeGreaterThan(720);
         expect(new Set(xs).size).toBeGreaterThanOrEqual(45);
-        expect(new Set(xs).size).toBeLessThanOrEqual(52);
+        expect(new Set(xs).size).toBeLessThanOrEqual(53);
       }
+
+      drawnCanvasStrings.length = 0;
+      drawnFillRects.length = 0;
+      elementsById.get("btn-period-month")!.click();
+      expect(drawnCanvasStrings).toContain("MONTHLY PROCESSED TOKENS");
+      for (const color of Object.values(agentColors)) {
+        const monthlyBarXs = drawnFillRects
+          .filter((r) => r.fillStyle === color && r.h > 0 && r.w > 40)
+          .map((r) => r.x);
+        expect(new Set(monthlyBarXs).size).toBe(12);
+      }
+      elementsById.get("btn-period-week")!.click();
 
       privacyBtn.click();
       const privacyWithUsd = collectText(privacyBody);
