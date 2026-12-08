@@ -14,6 +14,8 @@ const files = [
   ["docs/assets/card.png", "card.png"],
   ["docs/assets/card-numbers.png", "card-numbers.png"],
   ["docs/assets/card-alternate.png", "card-alternate.png"],
+  ["docs/assets/card-receipt.png", "card-receipt.png"],
+  ["docs/assets/card-boring-v0.png", "card-boring-v0.png"],
   [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-400-normal.woff2"), "fonts/schibsted-grotesk-400.woff2"],
   [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-500-normal.woff2"), "fonts/schibsted-grotesk-500.woff2"],
   [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-600-normal.woff2"), "fonts/schibsted-grotesk-600.woff2"],

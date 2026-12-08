@@ -47,7 +47,7 @@
 
     /* ---------- top bar ---------- */
     .top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
-    .brand { font: 900 26px/1 var(--display); letter-spacing: .01em; text-transform: uppercase; text-decoration: none; }
+    .brand { font: 900 28px/1 var(--display); letter-spacing: .005em; text-decoration: none; }
     .brand i { color: var(--gold); font-style: normal; }
     .top nav { display: flex; align-items: center; gap: 22px; font: 400 13px/1 var(--mono); color: var(--muted); }
     .top nav .gh { display: inline-flex; padding: 4px; margin: -4px; }
@@ -57,7 +57,7 @@
     /* ---------- hero ---------- */
     .hero { padding: 72px 0 40px; }
     h1 {
-      font: 800 clamp(52px, 7vw, 100px)/.9 var(--display); letter-spacing: 0; text-transform: uppercase;
+      font: 800 clamp(52px, 7vw, 100px)/.9 var(--display); letter-spacing: -.005em;
       margin: 0; max-width: 13ch; text-wrap: balance;
     }
     h1 em { font-style: normal; color: var(--gold); }
@@ -121,7 +121,7 @@
 
     /* ---------- sections ---------- */
     section.block { padding: 110px 0 0; }
-    h2 { font: 800 clamp(42px, 5.6vw, 76px)/.95 var(--display); letter-spacing: 0; text-transform: uppercase; margin: 0 0 44px; max-width: 18ch; text-wrap: balance; }
+    h2 { font: 800 clamp(42px, 5.6vw, 76px)/.95 var(--display); letter-spacing: 0; margin: 0 0 44px; max-width: 18ch; text-wrap: balance; }
     h2 em { font-style: normal; color: var(--gold); }
 
     .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px solid var(--line); }
@@ -139,7 +139,7 @@
     }
     .persona:not(:nth-child(3n+1)) { padding-left: 24px; border-left: 1px solid var(--line); }
     .persona h3 {
-      font: 800 34px/1 var(--display); margin: 0 0 10px; letter-spacing: .005em; text-transform: uppercase;
+      font: 800 34px/1 var(--display); margin: 0 0 10px; letter-spacing: .005em;
       text-decoration: underline; text-decoration-color: transparent; text-decoration-thickness: 2px; text-underline-offset: 6px;
       transition: text-decoration-color .25s ease, color .25s ease;
     }
@@ -147,6 +147,20 @@
     .persona h3::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); margin-right: 12px; vertical-align: 7px; }
     .persona p { margin: 0; color: var(--muted); font-size: 14.5px; max-width: 32ch; }
     .note { margin: 22px 0 0; font-size: 14px; color: var(--faint); }
+
+    .looks { display: grid; grid-template-columns: 1fr 1.35fr; gap: 60px; align-items: center; }
+    .looks h2 { margin-bottom: 22px; }
+    .looks p { color: var(--muted); max-width: 38ch; margin: 0 0 28px; }
+    .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+    .tabs button {
+      font: 400 13px/1 var(--mono); color: var(--muted); background: none; border: 0; border-radius: 7px;
+      padding: 9px 14px; cursor: pointer; transition: background .2s ease, color .2s ease;
+    }
+    .tabs button:hover { color: var(--text); }
+    .tabs button[aria-selected="true"] { background: var(--text); color: var(--bg); }
+    .tabs button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .look-frame { height: clamp(320px, 40vw, 540px); display: flex; align-items: center; justify-content: center; }
+    .look-frame img { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 10px; box-shadow: 0 30px 80px rgba(0,0,0,.55); }
 
     .privacy { display: grid; grid-template-columns: 1.1fr 1fr; gap: 60px; align-items: start; }
     .privacy h2 { margin-bottom: 0; }
@@ -171,7 +185,8 @@
       .steps, .personas { grid-template-columns: 1fr; }
       .step, .step + .step { padding: 24px 0; border-left: 0; border-bottom: 1px solid var(--line); }
       .persona, .persona:not(:nth-child(3n+1)) { padding: 22px 0; border-left: 0; }
-      .privacy { grid-template-columns: 1fr; gap: 36px; }
+      .privacy, .looks { grid-template-columns: 1fr; gap: 36px; }
+      .look-frame { height: 440px; }
       .facts li { grid-template-columns: 1fr; gap: 4px; }
       .top nav a.hide-sm { display: none; }
       pre.screen { font-size: 12px; min-height: 260px; }
@@ -189,6 +204,7 @@
       <nav>
         <a class="hide-sm" href="#how">How it works</a>
         <a class="hide-sm" href="#personas">Personas</a>
+        <a class="hide-sm" href="#themes">Themes</a>
         <a class="gh" href="https://github.com/ValenFelizia/agentyear" aria-label="agentyear on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
       </nav>
     </header>
@@ -250,6 +266,21 @@
           <div class="persona" style="--c:#ecebe6"><h3>Daily Builder</h3><p>No extremes, just showing up. The steady default.</p></div>
         </div>
         <p class="note">Each persona needs a minimum amount of data before it can show up, so a quiet month can't make you a Night Owl.</p>
+      </section>
+
+      <section class="block looks" id="themes">
+        <div>
+          <h2>Pick a <em>look.</em></h2>
+          <p>Same numbers, three ways to print them. Switch themes in the studio before you download.</p>
+          <div class="tabs" role="tablist" aria-label="Card themes">
+            <button type="button" role="tab" aria-selected="true" aria-controls="look-img" data-src="card.png" data-w="1200" data-h="675" data-alt="The Poster theme: a bold recap card for the Multi-Agent Conductor persona.">Poster</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="look-img" data-src="card-receipt.png" data-w="1080" data-h="1920" data-alt="The Receipt theme: per-agent line items, a cache discount, the total, and a Multi-Agent Conductor stamp.">Receipt</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="look-img" data-src="card-boring-v0.png" data-w="1200" data-h="675" data-alt="The Boring v0 theme: the original, quieter layout of the same recap.">Boring v0</button>
+          </div>
+        </div>
+        <div class="look-frame" role="tabpanel">
+          <img id="look-img" src="card.png" width="1200" height="675" loading="lazy" alt="The Poster theme: a bold recap card for the Multi-Agent Conductor persona.">
+        </div>
       </section>
 
       <section class="block privacy" id="privacy">
@@ -374,6 +405,18 @@
       finalState(); // readable before JS timing kicks in or if it never does
       screen.innerHTML = PROMPT + '<span class="caret">&nbsp;</span>';
       card.classList.remove("show"); back.classList.remove("show");
+
+      // ---------- theme tabs ----------
+      var lookImg = document.getElementById("look-img");
+      var tabs = document.querySelectorAll(".tabs button");
+      tabs.forEach(function (tab) {
+        new Image().src = tab.dataset.src; // preload so switching doesn't flash
+        tab.addEventListener("click", function () {
+          tabs.forEach(function (t) { t.setAttribute("aria-selected", String(t === tab)); });
+          lookImg.src = tab.dataset.src; lookImg.alt = tab.dataset.alt;
+          lookImg.width = +tab.dataset.w; lookImg.height = +tab.dataset.h;
+        });
+      });
     })();
   </script>
   <script data-goatcounter="https://agentyear.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
