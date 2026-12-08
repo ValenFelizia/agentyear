@@ -10,13 +10,13 @@
   <a href="https://github.com/ValenFelizia/agentyear/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ValenFelizia/agentyear/ci.yml?branch=main&label=CI"></a>
   <a href="./LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-3b3b3b"></a>
   <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.13-3b3b3b">
-  <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity-3b3b3b">
+  <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity%20%C2%B7%20Grok%20Build%20%C2%B7%20Grok%20Bot-3b3b3b">
 </p>
 
 <h3 align="center">Your year with AI coding agents, wrapped.</h3>
 
 <p align="center">
-  Like Spotify Wrapped for Claude Code, Codex, OpenCode and Antigravity.<br>
+  Like Spotify Wrapped for Claude Code, Codex, OpenCode, Antigravity, Grok Build and Grok Bot.<br>
   One command. Nothing leaves your machine.<br>
   <a href="https://valenfelizia.github.io/agentyear/">valenfelizia.github.io/agentyear</a>
 </p>
@@ -69,6 +69,8 @@ Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the di
 | Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` | `CODEX_HOME` |
 | OpenCode | `~/.local/share/opencode` and platform equivalents | `OPENCODE_DATA_DIR` |
 | Antigravity | `~/.gemini/antigravity/brain` and platform equivalents | `ANTIGRAVITY_DATA_DIR` |
+| Grok Build | `~/.t3/userdata/usage-cursor-account-cache-v*.json` (T3 Code's Cursor account cache) | `T3_HOME` |
+| Grok Bot | `~/.t3/userdata/usage-cursor-account-cache-v*.json` (T3 Code's Cursor account cache) | `T3_HOME` |
 | T3 Code scan cache | `~/.t3/userdata/usage-scan-cache-v*.json`, used to fill in pruned sessions | `T3_HOME` |
 
 The ledger lives in `~/.agentyear` (`AGENTYEAR_HOME` to move it).

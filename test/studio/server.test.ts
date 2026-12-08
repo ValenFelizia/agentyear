@@ -893,4 +893,94 @@ describe("studio loopback server E2E", () => {
       expect(noCacheWrite.drawnCanvasStrings.join(" ")).toContain("Cache read");
     },
   );
+
+  it("renders Grok Build and Grok Bot labels and distinct colors in the studio", async () => {
+    const grokReport = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      generatedAtUtc: "2026-12-06T12:00:00.000Z",
+      sessions: [
+        {
+          schemaVersion: 1,
+          hostId: "host-1",
+          hostTimeZone: "UTC",
+          provider: "grok-build",
+          source: "t3-cache",
+          sessionId: "grok-build-1",
+          workspaceHash: null,
+          startedAtUtc: "2026-09-10T10:00:00.000Z",
+          endedAtUtc: "2026-09-10T10:05:00.000Z",
+          activeDurationMs: 300_000,
+          localDay: "2026-09-10",
+          primaryModel: "grok-4.7",
+          models: {
+            "grok-4.7": {
+              uncachedInputTokens: 100_000,
+              cachedInputTokens: 50_000,
+              cacheCreationTokens: 0,
+              outputTokens: 20_000,
+              reasoningTokens: 0,
+            },
+          },
+          totals: {
+            uncachedInputTokens: 100_000,
+            cachedInputTokens: 50_000,
+            cacheCreationTokens: 0,
+            outputTokens: 20_000,
+            reasoningTokens: 0,
+          },
+          tokenDefinitionApplied: "anthropic-split",
+          costUsd: 1.25,
+          cacheSavingsUsd: null,
+          pricingVersion: "reported",
+          behavior: null,
+        },
+        {
+          schemaVersion: 1,
+          hostId: "host-1",
+          hostTimeZone: "UTC",
+          provider: "grok-bot",
+          source: "t3-cache",
+          sessionId: "grok-bot-1",
+          workspaceHash: null,
+          startedAtUtc: "2026-09-11T10:00:00.000Z",
+          endedAtUtc: "2026-09-11T10:05:00.000Z",
+          activeDurationMs: 300_000,
+          localDay: "2026-09-11",
+          primaryModel: "grok-bot-default",
+          models: {
+            "grok-bot-default": {
+              uncachedInputTokens: 20_000,
+              cachedInputTokens: 10_000,
+              cacheCreationTokens: 0,
+              outputTokens: 5_000,
+              reasoningTokens: 0,
+            },
+          },
+          totals: {
+            uncachedInputTokens: 20_000,
+            cachedInputTokens: 10_000,
+            cacheCreationTokens: 0,
+            outputTokens: 5_000,
+            reasoningTokens: 0,
+          },
+          tokenDefinitionApplied: "anthropic-split",
+          costUsd: 0.4,
+          cacheSavingsUsd: null,
+          pricingVersion: "reported",
+          behavior: null,
+        },
+      ],
+    });
+
+    const page = await runStudioPage(grokReport);
+    page.drawnCanvasStrings.length = 0;
+    page.drawnFillRects.length = 0;
+    page.elementsById.get("btn-view-numbers")!.click();
+
+    expect(page.drawnCanvasStrings).toContain("Grok Build");
+    expect(page.drawnCanvasStrings).toContain("Grok Bot");
+    expect(page.drawnFillRects.some((r) => r.fillStyle === "#8db89a")).toBe(true);
+    expect(page.drawnFillRects.some((r) => r.fillStyle === "#d68f9e")).toBe(true);
+  });
 });
