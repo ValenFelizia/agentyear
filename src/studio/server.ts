@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -107,7 +108,7 @@ export async function loadStudioTemplate(): Promise<string> {
 const STUDIO_CSP =
   "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
 
-const STUDIO_URL_PATTERN = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/?$/;
+const STUDIO_URL_PATTERN = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/\?token=([A-Za-z0-9_-]{43})$/;
 const DEFAULT_DETACHED_START_TIMEOUT_MS = 10_000;
 
 function parseDetachedResponse(raw: unknown): DetachedStudioResponse | null {
@@ -128,6 +129,7 @@ function parseDetachedResponse(raw: unknown): DetachedStudioResponse | null {
   }
   const match = STUDIO_URL_PATTERN.exec(candidate["url"]);
   const urlPort = match?.[1] !== undefined ? Number(match[1]) : NaN;
+  const token = match?.[2];
   const port = candidate["port"];
   const pid = candidate["pid"];
   if (
@@ -135,6 +137,7 @@ function parseDetachedResponse(raw: unknown): DetachedStudioResponse | null {
     port < 1 ||
     port > 65535 ||
     port !== urlPort ||
+    token === undefined ||
     !Number.isSafeInteger(pid) ||
     pid <= 0
   ) {
@@ -142,10 +145,28 @@ function parseDetachedResponse(raw: unknown): DetachedStudioResponse | null {
   }
   return {
     ok: true,
-    url: `http://${LOOPBACK_HOST}:${port}`,
+    url: studioLaunchUrl(port, token),
     port,
     pid,
   };
+}
+
+function studioLaunchUrl(port: number, token: string): string {
+  return `http://${LOOPBACK_HOST}:${port}/?token=${token}`;
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+function readCookie(header: string | undefined, name: string): string | undefined {
+  for (const pair of header?.split(";") ?? []) {
+    const separator = pair.indexOf("=");
+    if (separator !== -1 && pair.slice(0, separator).trim() === name) {
+      return pair.slice(separator + 1).trim();
+    }
+  }
+  return undefined;
 }
 
 function writeJsonError(
@@ -175,6 +196,11 @@ export async function startStudioServer(
   const idleTimeoutMs = options.idleTimeoutMs ?? 0;
   const html = options.templateHtml ?? (await loadStudioTemplate());
   const reportJson = JSON.stringify(options.report);
+  const token = randomBytes(32).toString("base64url");
+  const tokenDigest = digest(token);
+  // Hashing first gives timingSafeEqual equal-length inputs whatever the caller sent.
+  const isToken = (candidate: string | null | undefined): boolean =>
+    typeof candidate === "string" && timingSafeEqual(digest(candidate), tokenDigest);
 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let closePromise: Promise<void> | null = null;
@@ -203,10 +229,32 @@ export async function startStudioServer(
       return;
     }
 
-    let pathname: string;
+    let requestUrl: URL;
     try {
-      pathname = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`).pathname;
+      requestUrl = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`);
     } catch {
+      writeJsonError(res, 404, "Not Found");
+      return;
+    }
+    const { pathname } = requestUrl;
+    // Cookies ignore ports, so the name carries it to keep concurrent Studios apart.
+    const cookieName = `agentyear_studio_${boundPort}`;
+
+    if (pathname === "/" && requestUrl.searchParams.has("token")) {
+      if (!isToken(requestUrl.searchParams.get("token"))) {
+        writeJsonError(res, 404, "Not Found");
+        return;
+      }
+      res.writeHead(303, {
+        Location: "/",
+        "Set-Cookie": `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/`,
+        "Cache-Control": "no-store",
+      });
+      res.end();
+      return;
+    }
+
+    if (!isToken(readCookie(req.headers.cookie, cookieName))) {
       writeJsonError(res, 404, "Not Found");
       return;
     }
@@ -302,7 +350,7 @@ export async function startStudioServer(
 
   const { port } = address as AddressInfo;
   boundPort = port;
-  const url = `http://${LOOPBACK_HOST}:${port}`;
+  const url = studioLaunchUrl(port, token);
 
   resetIdleTimer();
 
@@ -439,11 +487,12 @@ export function openBrowser(url: string): void {
 
   const match = STUDIO_URL_PATTERN.exec(url);
   const port = match?.[1] !== undefined ? Number(match[1]) : NaN;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Invalid studio URL: ${url}`);
+  const token = match?.[2];
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || token === undefined) {
+    throw new Error("Invalid studio URL.");
   }
-  // Rebuild from the validated port so nothing else from the input reaches the shell.
-  const safeUrl = `http://${LOOPBACK_HOST}:${port}`;
+  // Rebuild from the validated parts so nothing else from the input reaches the shell.
+  const safeUrl = studioLaunchUrl(port, token);
 
   let command: string;
   let args: string[];

@@ -531,7 +531,7 @@ describe("agentyear CLI E2E", () => {
     expect(exitCode).toBe(0);
     expectOnlySanitizedWarnings(ctx.getStderr(), ctx.fixturesRoot);
     expect(openedUrls).toHaveLength(1);
-    expect(openedUrls[0]).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(openedUrls[0]).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]{43}$/);
     expect(ctx.getStdout()).toContain(openedUrls[0]!);
   });
 
@@ -614,14 +614,22 @@ describe("agentyear CLI E2E", () => {
         expect(stdout).toContain("Output tokens");
         expectOnlySanitizedWarnings(stderr, fixturesRoot);
 
-        const urlMatch = /Studio running at (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout);
+        const urlMatch =
+          /Studio running at (http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]{43}) /.exec(stdout);
         expect(urlMatch).not.toBeNull();
         expect(studioPid).not.toBeNull();
         const studioUrl = urlMatch![1]!;
 
+        const unauthenticated = await fetch(`${new URL(studioUrl).origin}/api/recap.json`);
+        expect(unauthenticated.status).toBe(404);
+        await unauthenticated.text();
+
+        const launch = await fetch(studioUrl, { redirect: "manual" });
+        expect(launch.status).toBe(303);
+        const cookie = (launch.headers.get("set-cookie") ?? "").split(";")[0]!;
         const [htmlRes, apiRes] = await Promise.all([
-          fetch(`${studioUrl}/`),
-          fetch(`${studioUrl}/api/recap.json`),
+          fetch(`${new URL(studioUrl).origin}/`, { headers: { Cookie: cookie } }),
+          fetch(`${new URL(studioUrl).origin}/api/recap.json`, { headers: { Cookie: cookie } }),
         ]);
         expect(htmlRes.status).toBe(200);
         expect(htmlRes.headers.get("content-security-policy")).toContain(

@@ -69,7 +69,7 @@ Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the di
 
 ## Private by design
 
-- No account, no telemetry, no upload. The studio runs on `127.0.0.1` and stops on Ctrl+C or after 10 idle minutes. In non-interactive shells (such as coding agents), the studio runs in the background so the command exits right away.
+- No account, no telemetry, no upload. The studio runs on `127.0.0.1`, opens through a per-launch secret link, and stops on Ctrl+C or after 10 idle minutes. In non-interactive shells (such as coding agents), the studio runs in the background so the command exits right away.
 - Workspace paths are hashed before they reach the ledger, the JSON output or the card.
 - Numbers are honest about coverage. The card leads with output tokens instead of cache-inflated totals, and lists the real date range found for each agent.
 

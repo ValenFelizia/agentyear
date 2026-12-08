@@ -12,6 +12,7 @@ import {
   type DetachedStudioOptions,
   type StudioServerHandle,
 } from "../../src/studio/server.js";
+import { openStudioSession } from "./session.js";
 
 const handles: StudioServerHandle[] = [];
 const builtTemplate = new URL("../../dist/studio/template.html", import.meta.url);
@@ -97,6 +98,8 @@ function getWithHost(
   });
 }
 
+const LAUNCH_URL_PATTERN = /^http:\/\/127\.0\.0\.1:(\d+)\/\?token=[A-Za-z0-9_-]{43}$/;
+
 describe("studio loopback server E2E", () => {
   it.skipIf(!existsSync(builtTemplate))("ships a self-contained studio with valid scripts and embedded fonts", async () => {
     const html = await readFile(builtTemplate, "utf8");
@@ -138,9 +141,10 @@ describe("studio loopback server E2E", () => {
     const handle = await startStudioServer({ report });
     handles.push(handle);
 
+    const studioFetch = await openStudioSession(handle.url);
     const [htmlRes, apiRes] = await Promise.all([
-      fetch(`${handle.url}/`),
-      fetch(`${handle.url}/api/recap.json`),
+      studioFetch("/"),
+      studioFetch("/api/recap.json"),
     ]);
     expect(htmlRes.status).toBe(200);
     expect(apiRes.status).toBe(200);
@@ -194,23 +198,24 @@ describe("studio loopback server E2E", () => {
     });
     handles.push(handle);
 
-    expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(handle.url).toMatch(LAUNCH_URL_PATTERN);
     expect(handle.port).toBeGreaterThan(0);
-    expect(handle.url).toBe(`http://127.0.0.1:${handle.port}`);
+    expect(LAUNCH_URL_PATTERN.exec(handle.url)?.[1]).toBe(String(handle.port));
+    const studioFetch = await openStudioSession(handle.url);
 
-    const rootRes = await fetch(`${handle.url}/`);
+    const rootRes = await studioFetch("/");
     expect(rootRes.status).toBe(200);
     expect(rootRes.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(rootRes.headers.get("cache-control")).toBe("no-store");
     expect(await rootRes.text()).toBe(customHtml);
 
-    const indexRes = await fetch(`${handle.url}/index.html`);
+    const indexRes = await studioFetch("/index.html");
     expect(indexRes.status).toBe(200);
     expect(indexRes.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(indexRes.headers.get("cache-control")).toBe("no-store");
     expect(await indexRes.text()).toBe(customHtml);
 
-    const apiRes = await fetch(`${handle.url}/api/recap.json`);
+    const apiRes = await studioFetch("/api/recap.json");
     expect(apiRes.status).toBe(200);
     expect(apiRes.headers.get("content-type")).toBe(
       "application/json; charset=utf-8",
@@ -231,7 +236,7 @@ describe("studio loopback server E2E", () => {
       { name: "CustomProbe", calls: 1 },
     ]);
 
-    const missingRes = await fetch(`${handle.url}/missing`);
+    const missingRes = await studioFetch("/missing");
     expect(missingRes.status).toBe(404);
     expect(missingRes.headers.get("content-type")).toBe(
       "application/json; charset=utf-8",
@@ -239,9 +244,7 @@ describe("studio loopback server E2E", () => {
     expect(missingRes.headers.get("cache-control")).toBe("no-store");
     expect(await missingRes.json()).toEqual({ error: "Not Found" });
 
-    const methodRes = await fetch(`${handle.url}/api/recap.json`, {
-      method: "POST",
-    });
+    const methodRes = await studioFetch("/api/recap.json", { method: "POST" });
     expect(methodRes.status).toBe(405);
     expect(methodRes.headers.get("content-type")).toBe(
       "application/json; charset=utf-8",
@@ -254,7 +257,7 @@ describe("studio loopback server E2E", () => {
     // Subsequent close calls remain idempotent.
     await handle.close();
 
-    await expect(fetch(`${handle.url}/api/recap.json`)).rejects.toThrow();
+    await expect(studioFetch("/api/recap.json")).rejects.toThrow();
   });
 
   it("closes automatically after idleTimeoutMs expires", async () => {
@@ -266,13 +269,14 @@ describe("studio loopback server E2E", () => {
     });
     handles.push(handle);
 
-    const firstRes = await fetch(`${handle.url}/api/recap.json`);
+    const studioFetch = await openStudioSession(handle.url);
+    const firstRes = await studioFetch("/api/recap.json");
     expect(firstRes.status).toBe(200);
     await firstRes.text();
 
     await new Promise((resolve) => setTimeout(resolve, 200));
 
-    await expect(fetch(`${handle.url}/api/recap.json`)).rejects.toThrow();
+    await expect(studioFetch("/api/recap.json")).rejects.toThrow();
   });
 
   it.skipIf(!existsSync(builtDetached) || !existsSync(builtServer))(
@@ -291,10 +295,11 @@ describe("studio loopback server E2E", () => {
       });
 
       try {
-        expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+        expect(handle.url).toMatch(LAUNCH_URL_PATTERN);
         expect(handle.pid).toBeGreaterThan(0);
 
-        const res = await fetch(`${handle.url}/api/recap.json`);
+        const studioFetch = await openStudioSession(handle.url);
+        const res = await studioFetch("/api/recap.json");
         expect(res.status).toBe(200);
         expect((await res.json()) as RecapReport).toEqual(report);
 
@@ -310,7 +315,7 @@ describe("studio loopback server E2E", () => {
           }
         }
         expect(stopped).toBe(true);
-        await expect(fetch(`${handle.url}/api/recap.json`)).rejects.toThrow();
+        await expect(studioFetch("/api/recap.json")).rejects.toThrow();
       } finally {
         try {
           process.kill(handle.pid);
@@ -346,14 +351,59 @@ describe("studio loopback server E2E", () => {
       expect(localhostAlias.status).toBe(403);
     }
 
-    const html = await getWithHost(handle.port, "/", `127.0.0.1:${handle.port}`);
+    const studioFetch = await openStudioSession(handle.url);
+    const html = await studioFetch("/");
     expect(html.status).toBe(200);
-    expect(html.headers["x-content-type-options"]).toBe("nosniff");
-    expect(html.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(html.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(html.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
 
-    const api = await getWithHost(handle.port, "/api/recap.json", `127.0.0.1:${handle.port}`);
+    const api = await studioFetch("/api/recap.json");
     expect(api.status).toBe(200);
-    expect(api.headers["x-content-type-options"]).toBe("nosniff");
+    expect(api.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("serves no page or recap to a request without the launch secret", async () => {
+    const report = createSampleReport();
+    const handle = await startStudioServer({
+      report,
+      templateHtml: "<!doctype html><title>secret-test</title>",
+    });
+    handles.push(handle);
+    const origin = `http://127.0.0.1:${handle.port}`;
+    const wrongToken = "A".repeat(43);
+    const cookieName = `agentyear_studio_${handle.port}`;
+
+    const denied: Response[] = await Promise.all([
+      fetch(`${origin}/`),
+      fetch(`${origin}/index.html`),
+      fetch(`${origin}/api/recap.json`),
+      fetch(`${origin}/?token=${wrongToken}`, { redirect: "manual" }),
+      fetch(`${origin}/?token=`, { redirect: "manual" }),
+      fetch(`${origin}/api/recap.json`, { headers: { Cookie: `${cookieName}=${wrongToken}` } }),
+      fetch(`${origin}/api/recap.json?token=${new URL(handle.url).searchParams.get("token")}`),
+    ]);
+    for (const res of denied) {
+      expect(res.status).toBe(404);
+      expect(res.headers.get("set-cookie")).toBeNull();
+      const body = await res.text();
+      expect(JSON.parse(body)).toEqual({ error: "Not Found" });
+      expect(body).not.toContain(report.topTools[0]!.name);
+    }
+
+    const studioFetch = await openStudioSession(handle.url);
+    const granted = await studioFetch("/api/recap.json");
+    expect(granted.status).toBe(200);
+    expect((await granted.json()) as RecapReport).toEqual(report);
+  });
+
+  it("opens only a launch URL that carries a well-formed secret", () => {
+    expect(() => openBrowser("http://127.0.0.1:3000")).toThrow(/Invalid studio URL/);
+    expect(() => openBrowser("http://127.0.0.1:3000/?token=short")).toThrow(
+      /Invalid studio URL/,
+    );
+    expect(() => openBrowser(`http://127.0.0.1:3000/?token=${"A".repeat(42)}&`)).toThrow(
+      /Invalid studio URL/,
+    );
   });
 
   it("rejects studio URLs with paths, whitespace, or out-of-range ports in openBrowser", () => {
@@ -416,7 +466,8 @@ describe("studio loopback server E2E", () => {
     const handle = await startStudioServer({ report, templateHtml });
     handles.push(handle);
 
-    const htmlRes = await fetch(`${handle.url}/`);
+    const studioFetch = await openStudioSession(handle.url);
+    const htmlRes = await studioFetch("/");
     expect(htmlRes.status).toBe(200);
     const html = await htmlRes.text();
 
@@ -558,7 +609,7 @@ describe("studio loopback server E2E", () => {
         fonts: { add: () => {} },
       },
       fetch: (input: string, init?: RequestInit) => {
-        const p = fetch(`${handle.url}${input}`, init);
+        const p = studioFetch(input, init);
         fetchPromises.push(p);
         return p;
       },
