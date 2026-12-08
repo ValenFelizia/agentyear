@@ -22,6 +22,7 @@ import {
   isWithinWindow,
   type VersionedFile,
 } from "./shared.js";
+import { scanT3AntigravityCache } from "./t3AntigravityCache.js";
 import {
   CURSOR_ACCOUNT_PROVIDER_IDS,
   scanT3CursorAccountCache,
@@ -424,7 +425,12 @@ export const t3CacheAdapter: ProviderAdapter = {
     }
 
     const cursorAccount = await scanT3CursorAccountCache(options);
-    const allSessions = [...sessionRecords, ...cursorAccount.sessions];
+    const antigravity = await scanT3AntigravityCache(options);
+    const allSessions = [
+      ...sessionRecords,
+      ...cursorAccount.sessions,
+      ...antigravity.sessions,
+    ];
     allSessions.sort((a, b) => {
       if (a.startedAtUtc !== b.startedAtUtc) {
         return a.startedAtUtc < b.startedAtUtc ? -1 : 1;
@@ -437,8 +443,8 @@ export const t3CacheAdapter: ProviderAdapter = {
 
     return {
       sessions: allSessions,
-      coverage: [...coverage, ...cursorAccount.coverage],
-      warnings: [...warnings, ...cursorAccount.warnings],
+      coverage: [...coverage, ...cursorAccount.coverage, ...antigravity.coverage],
+      warnings: [...warnings, ...cursorAccount.warnings, ...antigravity.warnings],
     };
   },
 };
