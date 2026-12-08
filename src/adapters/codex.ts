@@ -21,6 +21,7 @@ import {
   withSessionAncestors,
   type UsageEntry,
 } from "./shared.js";
+import { fileStem, isRecord, parseTimestampMs } from "../domain/parse.js";
 
 const FILE_TIME_SLACK_MS = 24 * 60 * 60 * 1000;
 
@@ -45,10 +46,6 @@ interface CodexTokenCounts {
   readonly cacheCreationTokens: number;
   readonly outputTokens: number;
   readonly reasoningTokens: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readNonEmptyString(value: unknown): string | null {
@@ -96,30 +93,6 @@ function readNonNegativeInt(value: unknown): number | undefined {
     return undefined;
   }
   return Math.floor(value);
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim().length > 0) {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return null;
-}
-
-function extractFileStem(filePath: string): string {
-  const base = path.basename(filePath);
-  if (base.endsWith(".jsonl.zst")) {
-    return base.slice(0, -".jsonl.zst".length);
-  }
-  if (base.endsWith(".jsonl")) {
-    return base.slice(0, -".jsonl".length);
-  }
-  return base;
 }
 
 function extractCodexUsage(raw: unknown): CodexTokenCounts | null {
@@ -292,7 +265,7 @@ export async function scanCodexRollouts(
     const fileLabel = path.basename(filePath);
     const { content } = result;
 
-    let sessionId = extractFileStem(filePath);
+    let sessionId = fileStem(filePath, [".jsonl.zst", ".jsonl"]);
     let rawWorkspacePath: string | null = null;
     let activeModel = "unknown";
     let startedAtMs = Number.POSITIVE_INFINITY;
@@ -347,7 +320,7 @@ export async function scanCodexRollouts(
       if (entryType === "event_msg" && payload?.type === "thread_settings_applied") {
         continue;
       }
-      const entryTimestampMs = parseTimestampMs(parsed.timestamp);
+      const entryTimestampMs = parseTimestampMs(parsed.timestamp, "milliseconds");
       touchTimestamp(entryTimestampMs);
       if (
         entryTimestampMs !== null &&
@@ -379,7 +352,7 @@ export async function scanCodexRollouts(
           if (metaModel !== null && activeModel === "unknown") {
             activeModel = metaModel;
           }
-          touchTimestamp(parseTimestampMs(payload.timestamp));
+          touchTimestamp(parseTimestampMs(payload.timestamp, "milliseconds"));
           break;
         }
 

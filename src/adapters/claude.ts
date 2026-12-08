@@ -16,6 +16,7 @@ import {
   walkFiles,
   type UsageEntry,
 } from "./shared.js";
+import { fileStem, isRecord, parseTimestampMs } from "../domain/parse.js";
 
 interface ClaudeRawUsage {
   readonly inputTokens: number | undefined;
@@ -46,10 +47,6 @@ interface ClaudeSessionAccumulator {
   readonly assistantTurns: Map<string, ClaudeAssistantTurn>;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readNonEmptyString(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
@@ -63,27 +60,6 @@ function readOptionalNumber(value: unknown): number | undefined {
     return undefined;
   }
   return Math.floor(value);
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim().length > 0) {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return null;
-}
-
-function extractFileStem(filePath: string): string {
-  const base = path.basename(filePath);
-  if (base.endsWith(".jsonl")) {
-    return base.slice(0, -".jsonl".length);
-  }
-  return base;
 }
 
 function extractClaudeUsage(raw: unknown): ClaudeRawUsage | null {
@@ -268,7 +244,7 @@ export const claudeAdapter: ProviderAdapter = {
     for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
       const filePath = files[fileIndex]!;
       const fileLabel = path.basename(filePath);
-      const fallbackSessionId = extractFileStem(filePath);
+      const fallbackSessionId = fileStem(filePath, [".jsonl"]);
 
       let content: string;
       try {
@@ -318,7 +294,7 @@ export const claudeAdapter: ProviderAdapter = {
           session.rawWorkspacePath = cwd;
         }
 
-        const timestampMs = parseTimestampMs(parsed.timestamp);
+        const timestampMs = parseTimestampMs(parsed.timestamp, "milliseconds");
         if (isUser || isAssistant) {
           updateTimestampBounds(session, timestampMs);
         }

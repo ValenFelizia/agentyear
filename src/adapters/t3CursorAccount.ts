@@ -13,6 +13,7 @@ import {
   isWithinWindow,
   type UsageEntry,
 } from "./shared.js";
+import { isRecord } from "../domain/parse.js";
 
 const CURSOR_ACCOUNT_CACHE_FILENAME_PATTERN =
   /^usage-cursor-account-cache-v(\d+)\.json$/;
@@ -48,10 +49,6 @@ type FileDecodeResult =
       readonly ok: false;
       readonly warning: string;
     };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isNonNegativeFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;

@@ -18,6 +18,7 @@ import {
   type IncomingLedgerRecord,
   type UpsertLedgerResult,
 } from "./store.js";
+import { isRecord } from "../domain/parse.js";
 
 export const AGENTYEAR_HOOK_COMMAND = "npx --yes agentyear snapshot --quiet";
 /** Fires once per Claude Code session (Stop fires on every assistant turn). */
@@ -114,10 +115,6 @@ export interface UninstallResult {
   readonly revertedChanges: readonly PlannedFileChange[];
   readonly hookRemoved: boolean;
   readonly ledgerPreserved: boolean;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function pathExists(targetPath: string): Promise<boolean> {
