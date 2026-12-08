@@ -21,11 +21,11 @@ let studio;
 try {
   studio = await startStudioServer({ report });
   const page = await browser.newPage();
-  const origin = studio.url;
+  const { origin } = new URL(studio.url);
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
   );
-  await page.goto(origin);
+  await page.goto(studio.url);
   await mkdir(new URL("../docs/assets/", import.meta.url), { recursive: true });
   async function saveCard(filename) {
     const save = page.waitForEvent("download");

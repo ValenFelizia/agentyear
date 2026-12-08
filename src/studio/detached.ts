@@ -27,7 +27,8 @@ function isValidRequest(value: unknown): value is DetachedStudioRequest {
     Number.isFinite(candidate["idleTimeoutMs"]) &&
     candidate["idleTimeoutMs"] > 0 &&
     (candidate["templateHtml"] === undefined ||
-      typeof candidate["templateHtml"] === "string")
+      typeof candidate["templateHtml"] === "string") &&
+    (candidate["launchDir"] === undefined || typeof candidate["launchDir"] === "string")
   );
 }
 
@@ -62,6 +63,7 @@ if (typeof process.send !== "function") {
           report: raw.report,
           idleTimeoutMs: raw.idleTimeoutMs,
           templateHtml: raw.templateHtml,
+          launchDir: raw.launchDir,
           onClose: () => {
             process.off("SIGINT", shutdown);
             process.off("SIGTERM", shutdown);
@@ -83,6 +85,7 @@ if (typeof process.send !== "function") {
           url: handle.url,
           port: handle.port,
           pid: process.pid,
+          launchFile: handle.launchFile,
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

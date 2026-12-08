@@ -7,7 +7,7 @@ export async function openStudioSession(launchUrl: string): Promise<StudioFetch>
   expect(launch.status).toBe(303);
   expect(launch.headers.get("location")).toBe("/");
   const setCookie = launch.headers.get("set-cookie") ?? "";
-  expect(setCookie).toMatch(/; HttpOnly; SameSite=Strict; Path=\/$/);
+  expect(setCookie).toMatch(/; HttpOnly; SameSite=Lax; Path=\/$/);
   const cookie = setCookie.split(";")[0]!;
   const { origin } = new URL(launchUrl);
   return (pathname, init) =>

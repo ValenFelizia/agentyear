@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { request } from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { aggregateRecap } from "../../src/domain/aggregate.js";
@@ -260,6 +262,24 @@ describe("studio loopback server E2E", () => {
     await expect(studioFetch("/api/recap.json")).rejects.toThrow();
   });
 
+  it("does not let requests without the session cookie keep an idle Studio alive", async () => {
+    const handle = await startStudioServer({
+      report: createSampleReport(),
+      idleTimeoutMs: 150,
+      templateHtml: "<!doctype html><title>idle-auth-test</title>",
+    });
+    handles.push(handle);
+    const studioFetch = await openStudioSession(handle.url);
+    const origin = new URL(handle.url).origin;
+
+    for (let i = 0; i < 8; i += 1) {
+      await fetch(`${origin}/api/recap.json`).then((res) => res.text()).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    await expect(studioFetch("/api/recap.json")).rejects.toThrow();
+  });
+
   it("closes automatically after idleTimeoutMs expires", async () => {
     const report = createSampleReport();
     const handle = await startStudioServer({
@@ -327,14 +347,6 @@ describe("studio loopback server E2E", () => {
     10_000,
   );
 
-  it("refuses to launch non-loopback URLs in openBrowser", () => {
-    expect(() => openBrowser("https://example.com")).toThrow(/127\.0\.0\.1/);
-    expect(() => openBrowser("http://0.0.0.0:3000")).toThrow(/127\.0\.0\.1/);
-    expect(() => openBrowser("http://127.0.0.1:3000 & calc")).toThrow(
-      /Invalid studio URL/,
-    );
-  });
-
   it("rejects requests whose Host header is not the exact bound loopback origin", async () => {
     const handle = await startStudioServer({
       report: createSampleReport(),
@@ -396,29 +408,76 @@ describe("studio loopback server E2E", () => {
     expect((await granted.json()) as RecapReport).toEqual(report);
   });
 
-  it("opens only a launch URL that carries a well-formed secret", () => {
-    expect(() => openBrowser("http://127.0.0.1:3000")).toThrow(/Invalid studio URL/);
-    expect(() => openBrowser("http://127.0.0.1:3000/?token=short")).toThrow(
-      /Invalid studio URL/,
-    );
-    expect(() => openBrowser(`http://127.0.0.1:3000/?token=${"A".repeat(42)}&`)).toThrow(
-      /Invalid studio URL/,
-    );
+  it("redeems the launch link once for a separate session cookie", async () => {
+    const report = createSampleReport();
+    const handle = await startStudioServer({
+      report,
+      templateHtml: "<!doctype html><title>single-use-test</title>",
+    });
+    handles.push(handle);
+    const token = new URL(handle.url).searchParams.get("token")!;
+
+    const launch = await fetch(handle.url, { redirect: "manual" });
+    expect(launch.status).toBe(303);
+    expect(launch.headers.get("set-cookie")).toMatch(/; HttpOnly; SameSite=Lax; Path=\/$/);
+    const cookie = (launch.headers.get("set-cookie") ?? "").split(";")[0]!;
+    expect(cookie.slice(cookie.indexOf("=") + 1)).not.toBe(token);
+
+    const replay = await fetch(handle.url, { redirect: "manual" });
+    expect(replay.status).toBe(404);
+    expect(replay.headers.get("set-cookie")).toBeNull();
+    expect(await replay.text()).not.toContain(report.topTools[0]!.name);
+
+    const reopened = await fetch(handle.url, { headers: { Cookie: cookie } });
+    expect(reopened.status).toBe(200);
+    expect(await reopened.text()).toContain("single-use-test");
+
+    const api = await fetch(`${new URL(handle.url).origin}/api/recap.json`, {
+      headers: { Cookie: cookie },
+    });
+    expect(api.status).toBe(200);
+    expect((await api.json()) as RecapReport).toEqual(report);
   });
 
-  it("rejects studio URLs with paths, whitespace, or out-of-range ports in openBrowser", () => {
-    expect(() => openBrowser("http://127.0.0.1:3000/%COMSPEC%")).toThrow(
-      /Invalid studio URL/,
-    );
-    expect(() => openBrowser("http://127.0.0.1:3000/a b")).toThrow(
-      /Invalid studio URL/,
-    );
-    expect(() => openBrowser("http://127.0.0.1:3000/?q=1")).toThrow(
-      /Invalid studio URL/,
-    );
-    expect(() => openBrowser("http://127.0.0.1:0")).toThrow(/Invalid studio URL/);
-    expect(() => openBrowser("http://127.0.0.1:65536")).toThrow(
-      /Invalid studio URL/,
+  it("writes a private launch file that redirects to the link and is deleted once redeemed", async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "agentyear-launch-"));
+    try {
+      const launchDir = path.join(home, "studio");
+      const handle = await startStudioServer({
+        report: createSampleReport(),
+        templateHtml: "<!doctype html><title>launch-file-test</title>",
+        launchDir,
+      });
+      handles.push(handle);
+
+      const launchFile = handle.launchFile!;
+      expect(path.dirname(launchFile)).toBe(launchDir);
+      const page = await readFile(launchFile, "utf8");
+      expect(page).toContain(`location.replace(${JSON.stringify(handle.url)})`);
+      expect(page).toContain(`<meta http-equiv="refresh" content="0;url=${handle.url}">`);
+      // Windows has no POSIX modes; the file inherits the user profile's ACLs instead.
+      if (process.platform !== "win32") {
+        expect((await stat(launchDir)).mode & 0o777).toBe(0o700);
+        expect((await stat(launchFile)).mode & 0o777).toBe(0o600);
+      }
+
+      await openStudioSession(handle.url);
+      expect(existsSync(launchFile)).toBe(false);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("opens only a launch file, never the secret link itself", () => {
+    const launchUrl = `http://127.0.0.1:3000/?token=${"A".repeat(43)}`;
+    expect(() => openBrowser(launchUrl)).toThrow(/Invalid studio launch file/);
+    expect(() => openBrowser(`file://${launchUrl}`)).toThrow(/Invalid studio launch file/);
+    for (const url of ["https://example.com/x.html", "http://127.0.0.1:3000 & calc.html"]) {
+      expect(() => openBrowser(url)).toThrow(/Invalid studio launch file/);
+    }
+    expect(() => openBrowser("launch-abc.html")).toThrow(/Invalid studio launch file/);
+    expect(() => openBrowser(path.resolve("launch-abc.exe"))).toThrow(
+      /Invalid studio launch file/,
     );
   });
 
