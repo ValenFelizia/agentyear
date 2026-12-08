@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { normalizeTokens } from "../domain/normalize.js";
+import { isRecord } from "../domain/parse.js";
 import type {
   NormalizedSessionRecord,
   NormalizedTokens,
@@ -41,10 +42,6 @@ interface DecodedFile {
   readonly rows: UsageRow[];
   readonly malformedRows: number;
   readonly malformedDatabases: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isCount(value: unknown): value is number {
