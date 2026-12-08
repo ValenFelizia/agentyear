@@ -10,7 +10,14 @@ import type {
   ProviderScanOptions,
   ProviderScanResult,
 } from "./interface.js";
-import { decompressRollout, parseRolloutLine } from "./codexRollout.js";
+import {
+  decompressRollout,
+  decompressRolloutHeader,
+  parseRolloutLine,
+  ROLLOUT_LIMITS,
+  RolloutLimitError,
+  type RolloutLimits,
+} from "./codexRollout.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
   buildSessionRecords,
@@ -29,14 +36,21 @@ type RolloutRead =
   | { kind: "content"; content: Buffer }
   | { kind: "warning"; warning: string };
 
-async function readRollout(filePath: string): Promise<RolloutRead> {
+async function readRollout(filePath: string, limits: RolloutLimits): Promise<RolloutRead> {
   const compressed = filePath.endsWith(".jsonl.zst");
+  const fileLabel = path.basename(filePath);
   try {
-    const bytes = await readFile(filePath);
-    return { kind: "content", content: compressed ? decompressRollout(bytes) : bytes };
-  } catch {
+    if (!compressed) return { kind: "content", content: await readFile(filePath) };
+    if ((await stat(filePath)).size > limits.maxCompressedBytes) {
+      throw new RolloutLimitError("archive", limits.maxCompressedBytes);
+    }
+    return { kind: "content", content: decompressRollout(await readFile(filePath), limits) };
+  } catch (error) {
+    if (error instanceof RolloutLimitError) {
+      return { kind: "warning", warning: `codex: skipped ${fileLabel}: ${error.message}` };
+    }
     const operation = compressed ? "decompress" : "read";
-    return { kind: "warning", warning: `codex: failed to ${operation} ${path.basename(filePath)}` };
+    return { kind: "warning", warning: `codex: failed to ${operation} ${fileLabel}` };
   }
 }
 
@@ -64,12 +78,12 @@ function readParentId(payload: Record<string, unknown>): string | undefined {
   return isSessionAncestorId(parentId) ? parentId : undefined;
 }
 
-async function readRolloutHeader(filePath: string): Promise<unknown> {
+async function readRolloutHeader(filePath: string, limits: RolloutLimits): Promise<unknown> {
   try {
     if (filePath.endsWith(".zst")) {
-      const content = decompressRollout(await readFile(filePath));
-      const newline = content.indexOf(10);
-      return parseRolloutLine(content, 0, newline === -1 ? content.length : newline);
+      if ((await stat(filePath)).size > limits.maxCompressedBytes) return null;
+      const header = decompressRolloutHeader(await readFile(filePath), limits);
+      return parseRolloutLine(header, 0, header.length);
     }
     const chunks: Buffer[] = [];
     for await (const chunk of createReadStream(filePath)) {
@@ -243,13 +257,14 @@ export interface CodexRolloutScan {
 export async function scanCodexRollouts(
   options: ProviderScanOptions,
   files: readonly CodexRollout[],
+  limits: RolloutLimits = ROLLOUT_LIMITS,
 ): Promise<CodexRolloutScan> {
   const warnings: string[] = [];
   const sessions: NormalizedSessionRecord[] = [];
   const parents = new Map<string, string>();
-  for (const { filePath, metadataOnly } of files) {
+  rollouts: for (const { filePath, metadataOnly } of files) {
     if (metadataOnly) {
-      const header = await readRolloutHeader(filePath);
+      const header = await readRolloutHeader(filePath, limits);
       if (isRecord(header) && header.type === "session_meta" && isRecord(header.payload)) {
         const id = readNonEmptyString(header.payload.id) ?? readNonEmptyString(header.payload.session_id);
         const parentId = readParentId(header.payload);
@@ -257,7 +272,7 @@ export async function scanCodexRollouts(
       }
       continue;
     }
-    const result = await readRollout(filePath);
+    const result = await readRollout(filePath, limits);
     if (result.kind === "warning") {
       warnings.push(result.warning);
       continue;
@@ -299,6 +314,11 @@ export async function scanCodexRollouts(
       const jsonEnd = content[lineEnd - 1] === 13 ? lineEnd - 1 : lineEnd;
       if (jsonEnd <= lineStart) {
         continue;
+      }
+      if (jsonEnd - lineStart > limits.maxRecordBytes) {
+        const { message } = new RolloutLimitError(`line ${lineNumber}`, limits.maxRecordBytes);
+        warnings.push(`codex: skipped ${fileLabel}: ${message}`);
+        continue rollouts;
       }
 
       let parsed: unknown;

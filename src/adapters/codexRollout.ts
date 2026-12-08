@@ -1,38 +1,138 @@
 import zlib from "node:zlib";
-import { decompress } from "fzstd";
+import { Decompress } from "fzstd";
 
-function isSingleZstdFrame(bytes: Buffer): boolean {
-  // RFC 8878 §3.1.1. Walk the frame headers because the built-in decoder can
-  // return partial output for truncated and concatenated streams.
-  if (bytes.length < 8 || bytes.readUInt32LE(0) !== 0xfd2fb528) return false;
-  const descriptor = bytes.readUInt8(4);
-  const singleSegment = (descriptor & 0x20) !== 0;
-  const sizeFlag = descriptor >>> 6;
-  const contentSizeBytes = sizeFlag === 0 ? Number(singleSegment) : 1 << sizeFlag;
-  const dictionaryFlag = descriptor & 3;
-  const dictionaryBytes = dictionaryFlag === 0 ? 0 : 1 << (dictionaryFlag - 1);
-  const checksumBytes = (descriptor & 4) === 0 ? 0 : 4;
-  let offset = 5 + Number(!singleSegment) + contentSizeBytes + dictionaryBytes;
-  while (offset + 3 <= bytes.length) {
-    const block = bytes.readUIntLE(offset, 3);
-    const blockType = (block >>> 1) & 3;
-    if (blockType === 3) return false;
-    offset += 3 + (blockType === 1 ? 1 : block >>> 3);
-    if ((block & 1) !== 0) return offset + checksumBytes === bytes.length;
-  }
-  return false;
+const MiB = 1024 * 1024;
+
+export interface RolloutLimits {
+  readonly maxCompressedBytes: number;
+  readonly maxDecodedBytes: number;
+  readonly maxRecordBytes: number;
 }
 
-export function decompressRollout(bytes: Buffer): Buffer {
-  if (typeof zlib.zstdDecompressSync === "function" && isSingleZstdFrame(bytes)) {
+// Codex archives compress JSONL roughly 5-10x, and its largest real sessions
+// stay in the tens of MiB decoded, with single records (inline images, long
+// tool output) of a few MiB. These bounds sit an order of magnitude above that.
+export const ROLLOUT_LIMITS: RolloutLimits = {
+  maxCompressedBytes: 128 * MiB,
+  maxDecodedBytes: 512 * MiB,
+  maxRecordBytes: 64 * MiB,
+};
+
+export class RolloutLimitError extends Error {
+  constructor(what: string, limitBytes: number) {
+    const limit = limitBytes % MiB === 0 ? `${limitBytes / MiB} MiB` : `${limitBytes} bytes`;
+    super(`${what} over ${limit} limit`);
+  }
+}
+
+// RFC 8878 §3.1. Walk every frame header because the built-in decoder can
+// return partial output for truncated and concatenated streams, and the JS
+// decoder allocates each frame's whole window up front.
+function readZstdFrameWindows(bytes: Buffer): number[] | null {
+  const windows: number[] = [];
+  let offset = 0;
+  while (offset < bytes.length) {
+    if (offset + 8 > bytes.length) return null;
+    const magic = bytes.readUInt32LE(offset);
+    if ((magic & 0xfffffff0) >>> 0 === 0x184d2a50) {
+      offset += 8 + bytes.readUInt32LE(offset + 4);
+      continue;
+    }
+    if (magic !== 0xfd2fb528) return null;
+    const descriptor = bytes.readUInt8(offset + 4);
+    const singleSegment = (descriptor & 0x20) !== 0;
+    const sizeFlag = descriptor >>> 6;
+    const contentSizeBytes = sizeFlag === 0 ? Number(singleSegment) : 1 << sizeFlag;
+    const dictionaryFlag = descriptor & 3;
+    const dictionaryBytes = dictionaryFlag === 0 ? 0 : 1 << (dictionaryFlag - 1);
+    const checksumBytes = (descriptor & 4) === 0 ? 0 : 4;
+    const contentSizeOffset = offset + 5 + Number(!singleSegment) + dictionaryBytes;
+    let blockOffset = contentSizeOffset + contentSizeBytes;
+    if (blockOffset > bytes.length) return null;
+    if (singleSegment) {
+      const contentSize = contentSizeBytes === 8
+        ? Number(bytes.readBigUInt64LE(contentSizeOffset))
+        : bytes.readUIntLE(contentSizeOffset, contentSizeBytes) + (contentSizeBytes === 2 ? 256 : 0);
+      windows.push(contentSize);
+    } else {
+      const windowDescriptor = bytes.readUInt8(offset + 5);
+      const base = 2 ** (10 + (windowDescriptor >>> 3));
+      windows.push(base + (base / 8) * (windowDescriptor & 7));
+    }
+    let lastBlock = false;
+    while (!lastBlock && blockOffset + 3 <= bytes.length) {
+      const block = bytes.readUIntLE(blockOffset, 3);
+      const blockType = (block >>> 1) & 3;
+      if (blockType === 3) return null;
+      blockOffset += 3 + (blockType === 1 ? 1 : block >>> 3);
+      lastBlock = (block & 1) !== 0;
+    }
+    offset = blockOffset + checksumBytes;
+    if (!lastBlock || offset > bytes.length) return null;
+  }
+  return windows.length > 0 ? windows : null;
+}
+
+const STOP = Symbol("stop");
+
+// Streams the JS decoder so the output budget holds per block, not per file.
+function decodeWithBudget(
+  bytes: Buffer,
+  windows: readonly number[],
+  limits: RolloutLimits,
+  stopAtNewline: boolean,
+): Buffer {
+  const budget = stopAtNewline ? limits.maxRecordBytes : limits.maxDecodedBytes;
+  if (windows.some((window) => window > limits.maxDecodedBytes)) {
+    throw new RolloutLimitError("zstd window", limits.maxDecodedBytes);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const decoder = new Decompress((chunk) => {
+    chunks.push(chunk);
+    total += chunk.length;
+    if (stopAtNewline && chunk.includes(10)) throw STOP;
+    if (total > budget) {
+      throw new RolloutLimitError(stopAtNewline ? "first line" : "decoded rollout", budget);
+    }
+  });
+  try {
+    decoder.push(bytes, true);
+  } catch (error) {
+    if (error !== STOP) throw error;
+  }
+  return Buffer.concat(chunks, total);
+}
+
+export function decompressRollout(bytes: Buffer, limits: RolloutLimits = ROLLOUT_LIMITS): Buffer {
+  const windows = readZstdFrameWindows(bytes);
+  if (windows === null) throw new Error("Incomplete zstd stream");
+  if (typeof zlib.zstdDecompressSync === "function" && windows.length === 1) {
     try {
-      return zlib.zstdDecompressSync(bytes, { chunkSize: 256 * 1024 });
-    } catch {
+      return zlib.zstdDecompressSync(bytes, {
+        chunkSize: 256 * 1024,
+        maxOutputLength: limits.maxDecodedBytes,
+      });
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE") {
+        throw new RolloutLimitError("decoded rollout", limits.maxDecodedBytes);
+      }
       // Retain the existing decoder for frames the built-in cannot read.
     }
   }
-  const raw = decompress(bytes);
-  return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  return decodeWithBudget(bytes, windows, limits, false);
+}
+
+export function decompressRolloutHeader(bytes: Buffer, limits: RolloutLimits = ROLLOUT_LIMITS): Buffer {
+  const windows = readZstdFrameWindows(bytes);
+  if (windows === null) throw new Error("Incomplete zstd stream");
+  const content = decodeWithBudget(bytes, windows, limits, true);
+  const newline = content.indexOf(10);
+  const header = newline === -1 ? content : content.subarray(0, newline);
+  if (header.length > limits.maxRecordBytes) {
+    throw new RolloutLimitError("first line", limits.maxRecordBytes);
+  }
+  return header;
 }
 
 // Compact records can be projected without allocating ignored JSON values.

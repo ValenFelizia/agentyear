@@ -5,7 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { codexAdapter } from "../../src/adapters/codex.js";
+import {
+  codexAdapter,
+  findCodexRollouts,
+  mergeCodexRolloutScans,
+  scanCodexRollouts,
+} from "../../src/adapters/codex.js";
 import { hashWorkspacePath } from "../../src/domain/normalize.js";
 
 const FIXTURE_ROOT = fileURLToPath(
@@ -203,6 +208,46 @@ describe("codexAdapter", () => {
       expect(zstResult.warnings).toEqual([]);
       expect(zstResult.sessions).toEqual(plainResult.sessions);
       expect(zstResult.coverage).toEqual(plainResult.coverage);
+    });
+
+    it.each([
+      ["built-in", 1],
+      ["JS fallback", 2],
+    ])("skips an archive that decodes past the output limit with the %s decoder", async (_decoder, frameCount) => {
+      const frame = await readFile(new URL("../fixtures/codex-rollout-bomb.jsonl.zst", import.meta.url));
+      const root = await makeTempDir();
+      await writeFile(
+        path.join(root, "rollout-2026-06-18-bomb.jsonl.zst"),
+        Buffer.concat(Array.from({ length: frameCount }, () => frame)),
+      );
+      await writeFile(
+        path.join(root, "rollout-2026-06-18-codex-001.jsonl"),
+        await readFile(path.join(FIXTURE_ROOT, "sessions", "2026", "06", "rollout-2026-06-18-codex-001.jsonl")),
+      );
+      const options = {
+        roots: [root],
+        sinceUtcMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        untilUtcMs: Date.parse("2026-12-31T23:59:59.999Z"),
+        hostId: HOST_ID,
+        hostTimeZone: TIME_ZONE,
+      };
+      const scan = async (maxDecodedBytes: number) => mergeCodexRolloutScans([
+        await scanCodexRollouts(options, await findCodexRollouts(options), {
+          maxCompressedBytes: 1024 * 1024,
+          maxDecodedBytes,
+          maxRecordBytes: 64 * 1024,
+        }),
+      ]);
+
+      const unbounded = await scan(16 * 1024 * 1024);
+      expect(unbounded.warnings).toEqual([]);
+      expect(unbounded.sessions.map((s) => s.sessionId).sort()).toEqual(["codex-bomb", "codex-sess-001"].sort());
+
+      const bounded = await scan(1024 * 1024);
+      expect(bounded.warnings).toEqual([
+        "codex: skipped rollout-2026-06-18-bomb.jsonl.zst: decoded rollout over 1 MiB limit",
+      ]);
+      expect(bounded.sessions.map((s) => s.sessionId)).toEqual(["codex-sess-001"]);
     });
 
     it("skips an old rollout and keeps behavior and activity across the cutoff", async () => {
