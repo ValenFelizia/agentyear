@@ -148,6 +148,23 @@ function resolveT3UserdataDir(
   return path.join(homeDir, ".t3", "userdata");
 }
 
+// Parser messages can quote the input, and settings files can hold hook secrets.
+function describeJsonErrorLocation(
+  raw: string,
+  trimmed: string,
+  error: unknown,
+): string {
+  const match =
+    error instanceof Error ? /\bposition (\d+)/.exec(error.message) : null;
+  if (match === null) {
+    return "";
+  }
+  const offset = raw.indexOf(trimmed) + Number(match[1]);
+  const lines = raw.slice(0, offset).split("\n");
+  const column = (lines.at(-1)?.length ?? 0) + 1;
+  return ` at line ${lines.length}, column ${column}`;
+}
+
 async function readJsonObject(
   filePath: string,
 ): Promise<{ readonly exists: boolean; readonly data: Record<string, unknown> }> {
@@ -175,8 +192,9 @@ async function readJsonObject(
   try {
     parsed = JSON.parse(trimmed);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Invalid JSON in settings file "${filePath}": ${message}`);
+    throw new Error(
+      `Invalid JSON in settings file "${filePath}"${describeJsonErrorLocation(raw, trimmed, error)}.`,
+    );
   }
 
   if (!isRecord(parsed)) {
@@ -387,8 +405,11 @@ export async function planKeepChanges(
         target: "claude-hook",
         filePath: claudeSettingsPath,
         description: `Install Claude Code ${CLAUDE_HOOK_EVENT} hook "${AGENTYEAR_HOOK_COMMAND}"`,
-        before: existingList,
-        after: [...currentList, makeAgentyearHookEntry()],
+        before: { existingHooks: currentList.length },
+        after: {
+          existingHooks: currentList.length,
+          added: makeAgentyearHookEntry(),
+        },
       });
     }
   }
@@ -729,8 +750,11 @@ export async function runKeepUninstall(
           target: "claude-hook",
           filePath,
           description: `Remove Claude Code ${event} hook "${AGENTYEAR_HOOK_COMMAND}"`,
-          before: beforeList,
-          after: remaining.length > 0 ? remaining : undefined,
+          before: {
+            existingHooks: remaining.length,
+            removed: AGENTYEAR_HOOK_COMMAND,
+          },
+          after: { existingHooks: remaining.length },
         });
       }
     }
