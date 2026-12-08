@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promise
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   codexAdapter,
@@ -293,6 +294,44 @@ describe("codexAdapter", () => {
       ]);
       expect(result.sessions.map((s) => s.sessionId)).toEqual(["rollout-current"]);
     });
+
+    it.skipIf(typeof zlib.zstdCompressSync !== "function")(
+      "reads only the first line of a compressed rollout that only its header is read from",
+      async () => {
+        const root = await makeTempDir();
+        const sinceUtcMs = Date.now() + 3 * 86_400_000;
+        const timestamp = new Date(sinceUtcMs - 86_400_000).toISOString();
+        const line = (payload: unknown) => JSON.stringify({ timestamp, type: "session_meta", payload });
+        await writeFile(
+          path.join(root, "rollout-old-long-header.jsonl.zst"),
+          zlib.zstdCompressSync(line({ id: "old-long", parent_thread_id: "root", note: "x".repeat(4096) })),
+        );
+        await writeFile(
+          path.join(root, "rollout-old-large-body.jsonl.zst"),
+          zlib.zstdCompressSync(`${line({ id: "old-zst", parent_thread_id: "root" })}\n${"y".repeat(4 * 1024 * 1024)}\n`, {
+            params: { [zlib.constants.ZSTD_c_windowLog]: 17 },
+          }),
+        );
+        const child = path.join(root, "rollout-child.jsonl");
+        await writeFile(child, [
+          JSON.stringify({ timestamp: new Date(sinceUtcMs + 1000).toISOString(), type: "session_meta", payload: { id: "child", parent_thread_id: "old-zst" } }),
+          JSON.stringify({
+            timestamp: new Date(sinceUtcMs + 1000).toISOString(),
+            type: "event_msg",
+            payload: { type: "token_count", info: { last_token_usage: { output_tokens: 1 } } },
+          }),
+        ].join("\n"));
+        await utimes(child, new Date(sinceUtcMs + 1000), new Date(sinceUtcMs + 1000));
+
+        const result = await scanWithLimits(root, sinceUtcMs, sinceUtcMs + 86_400_000);
+        expect(result.warnings).toEqual([
+          "codex: skipped rollout-old-long-header.jsonl.zst: first line over 1024 bytes limit",
+        ]);
+        expect(result.sessionRuns?.map((run) => [run.sessionId, run.run?.ancestorIds])).toEqual([
+          ["child", ["old-zst", "root"]],
+        ]);
+      },
+    );
 
     it("keeps no ancestry from a parent rollout skipped for a late oversized record", async () => {
       const root = await makeTempDir();
