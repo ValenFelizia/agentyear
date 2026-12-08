@@ -6,6 +6,10 @@
 - `main` uses **Squash and merge**, so each PR lands as one clean Conventional Commit on `main`.
 - Keep PRs focused on a single milestone, feature, or fix.
 
+## Issue Types
+
+- Every issue needs a GitHub issue type: `Bug` for unexpected behavior, `Task` for a specific piece of work, `Feature` for a new capability or request. Agents creating issues must set it explicitly with `--type` (for example `gh issue create --type Task ...`). Never leave it unset.
+
 ## Conventional Commits
 
 PR titles (and commit messages going forward) follow [Conventional Commits](https://www.conventionalcommits.org/):
