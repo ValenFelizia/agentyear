@@ -161,7 +161,11 @@ describe("codexAdapter", () => {
       );
     });
 
-    it.each([1, 2])("reads a rollout with %i zstd frame(s) like plain JSONL", async (frameCount) => {
+    it.each([
+      ["one zstd frame", 1, false],
+      ["two zstd frames", 2, false],
+      ["a leading skippable frame", 1, true],
+    ])("reads a rollout with %s like plain JSONL", async (_layout, frameCount, skippable) => {
       const sourceFixture = path.join(
         FIXTURE_ROOT,
         "sessions",
@@ -175,7 +179,11 @@ describe("codexAdapter", () => {
         import.meta.url,
       ));
       const rawBytes = Buffer.concat(Array.from({ length: frameCount }, () => rawFrame));
-      const compressedBytes = Buffer.concat(Array.from({ length: frameCount }, () => compressedFrame));
+      const skippableFrame = Buffer.from([0x50, 0x2a, 0x4d, 0x18, 4, 0, 0, 0, 1, 2, 3, 4]);
+      const compressedBytes = Buffer.concat([
+        ...(skippable ? [skippableFrame] : []),
+        ...Array.from({ length: frameCount }, () => compressedFrame),
+      ]);
 
       const plainDir = await makeTempDir();
       const zstDir = await makeTempDir();
@@ -248,6 +256,70 @@ describe("codexAdapter", () => {
         "codex: skipped rollout-2026-06-18-bomb.jsonl.zst: decoded rollout over 1 MiB limit",
       ]);
       expect(bounded.sessions.map((s) => s.sessionId)).toEqual(["codex-sess-001"]);
+    });
+
+    const scanWithLimits = async (root: string, sinceUtcMs: number, untilUtcMs: number) => {
+      const options = { roots: [root], sinceUtcMs, untilUtcMs, hostId: HOST_ID, hostTimeZone: TIME_ZONE };
+      return mergeCodexRolloutScans([
+        await scanCodexRollouts(options, await findCodexRollouts(options), {
+          maxCompressedBytes: 1024,
+          maxDecodedBytes: 1024 * 1024,
+          maxRecordBytes: 1024,
+        }),
+      ]);
+    };
+
+    it("warns about over-limit rollouts that only their header is read from", async () => {
+      const root = await makeTempDir();
+      const sinceUtcMs = Date.now() + 3 * 86_400_000;
+      const current = path.join(root, "rollout-current.jsonl");
+      await writeFile(path.join(root, "rollout-old-archive.jsonl.zst"), Buffer.alloc(2048));
+      await writeFile(path.join(root, "rollout-old-plain.jsonl"), JSON.stringify({
+        timestamp: new Date(sinceUtcMs - 86_400_000).toISOString(),
+        type: "session_meta",
+        payload: { id: "old-plain", parent_thread_id: "root", note: "x".repeat(4096) },
+      }));
+      await writeFile(current, JSON.stringify({
+        timestamp: new Date(sinceUtcMs + 1000).toISOString(),
+        type: "event_msg",
+        payload: { type: "token_count", info: { last_token_usage: { output_tokens: 1 } } },
+      }));
+      await utimes(current, new Date(sinceUtcMs + 1000), new Date(sinceUtcMs + 1000));
+
+      const result = await scanWithLimits(root, sinceUtcMs, sinceUtcMs + 86_400_000);
+      expect([...result.warnings].sort()).toEqual([
+        "codex: skipped rollout-old-archive.jsonl.zst: archive over 1024 bytes limit",
+        "codex: skipped rollout-old-plain.jsonl: first line over 1024 bytes limit",
+      ]);
+      expect(result.sessions.map((s) => s.sessionId)).toEqual(["rollout-current"]);
+    });
+
+    it("keeps no ancestry from a parent rollout skipped for a late oversized record", async () => {
+      const root = await makeTempDir();
+      const timestamp = "2026-06-18T00:00:00.000Z";
+      const line = (type: string, payload: unknown) => JSON.stringify({ timestamp, type, payload });
+      const usage = { type: "token_count", info: { last_token_usage: { output_tokens: 1 } } };
+      await writeFile(path.join(root, "rollout-2026-06-18-parent.jsonl"), [
+        line("session_meta", { id: "parent", parent_thread_id: "grandparent" }),
+        line("event_msg", usage),
+        line("event_msg", { type: "agent_message", message: "x".repeat(4096) }),
+      ].join("\n"));
+      await writeFile(path.join(root, "rollout-2026-06-18-child.jsonl"), [
+        line("session_meta", { id: "child", parent_thread_id: "parent" }),
+        line("event_msg", usage),
+      ].join("\n"));
+
+      const result = await scanWithLimits(
+        root,
+        Date.parse("2026-01-01T00:00:00.000Z"),
+        Date.parse("2026-12-31T23:59:59.999Z"),
+      );
+      expect(result.warnings).toEqual([
+        "codex: skipped rollout-2026-06-18-parent.jsonl: line 3 over 1024 bytes limit",
+      ]);
+      expect(result.sessionRuns?.map((run) => [run.sessionId, run.run?.ancestorIds])).toEqual([
+        ["child", ["parent"]],
+      ]);
     });
 
     it("skips an old rollout and keeps behavior and activity across the cutoff", async () => {

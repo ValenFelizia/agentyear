@@ -28,13 +28,15 @@ export class RolloutLimitError extends Error {
 // RFC 8878 §3.1. Walk every frame header because the built-in decoder can
 // return partial output for truncated and concatenated streams, and the JS
 // decoder allocates each frame's whole window up front.
-function readZstdFrameWindows(bytes: Buffer): number[] | null {
+function readZstdFrameWindows(bytes: Buffer): { windows: number[]; skippable: boolean } | null {
   const windows: number[] = [];
+  let skippable = false;
   let offset = 0;
   while (offset < bytes.length) {
     if (offset + 8 > bytes.length) return null;
     const magic = bytes.readUInt32LE(offset);
     if ((magic & 0xfffffff0) >>> 0 === 0x184d2a50) {
+      skippable = true;
       offset += 8 + bytes.readUInt32LE(offset + 4);
       continue;
     }
@@ -70,7 +72,7 @@ function readZstdFrameWindows(bytes: Buffer): number[] | null {
     offset = blockOffset + checksumBytes;
     if (!lastBlock || offset > bytes.length) return null;
   }
-  return windows.length > 0 ? windows : null;
+  return windows.length > 0 ? { windows, skippable } : null;
 }
 
 const STOP = Symbol("stop");
@@ -105,9 +107,11 @@ function decodeWithBudget(
 }
 
 export function decompressRollout(bytes: Buffer, limits: RolloutLimits = ROLLOUT_LIMITS): Buffer {
-  const windows = readZstdFrameWindows(bytes);
-  if (windows === null) throw new Error("Incomplete zstd stream");
-  if (typeof zlib.zstdDecompressSync === "function" && windows.length === 1) {
+  const frames = readZstdFrameWindows(bytes);
+  if (frames === null) throw new Error("Incomplete zstd stream");
+  const { windows, skippable } = frames;
+  // The built-in decoder returns nothing past a leading skippable frame.
+  if (typeof zlib.zstdDecompressSync === "function" && windows.length === 1 && !skippable) {
     try {
       return zlib.zstdDecompressSync(bytes, {
         chunkSize: 256 * 1024,
@@ -124,9 +128,9 @@ export function decompressRollout(bytes: Buffer, limits: RolloutLimits = ROLLOUT
 }
 
 export function decompressRolloutHeader(bytes: Buffer, limits: RolloutLimits = ROLLOUT_LIMITS): Buffer {
-  const windows = readZstdFrameWindows(bytes);
-  if (windows === null) throw new Error("Incomplete zstd stream");
-  const content = decodeWithBudget(bytes, windows, limits, true);
+  const frames = readZstdFrameWindows(bytes);
+  if (frames === null) throw new Error("Incomplete zstd stream");
+  const content = decodeWithBudget(bytes, frames.windows, limits, true);
   const newline = content.indexOf(10);
   const header = newline === -1 ? content : content.subarray(0, newline);
   if (header.length > limits.maxRecordBytes) {

@@ -78,25 +78,32 @@ function readParentId(payload: Record<string, unknown>): string | undefined {
   return isSessionAncestorId(parentId) ? parentId : undefined;
 }
 
+// Throws RolloutLimitError so a skipped header is reported like a skipped scan.
 async function readRolloutHeader(filePath: string, limits: RolloutLimits): Promise<unknown> {
   try {
     if (filePath.endsWith(".zst")) {
-      if ((await stat(filePath)).size > limits.maxCompressedBytes) return null;
+      if ((await stat(filePath)).size > limits.maxCompressedBytes) {
+        throw new RolloutLimitError("archive", limits.maxCompressedBytes);
+      }
       const header = decompressRolloutHeader(await readFile(filePath), limits);
       return parseRolloutLine(header, 0, header.length);
     }
     const chunks: Buffer[] = [];
+    let length = 0;
     for await (const chunk of createReadStream(filePath)) {
       const newline = chunk.indexOf(10);
-      if (newline !== -1) {
-        chunks.push(chunk.subarray(0, newline));
-        break;
+      const line = newline === -1 ? chunk : chunk.subarray(0, newline);
+      chunks.push(line);
+      length += line.length;
+      if (length > limits.maxRecordBytes) {
+        throw new RolloutLimitError("first line", limits.maxRecordBytes);
       }
-      chunks.push(chunk);
+      if (newline !== -1) break;
     }
-    const firstLine = Buffer.concat(chunks);
+    const firstLine = Buffer.concat(chunks, length);
     return parseRolloutLine(firstLine, 0, firstLine.length);
-  } catch {
+  } catch (error) {
+    if (error instanceof RolloutLimitError) throw error;
     // Unreadable out-of-window headers contribute no ancestry.
   }
   return null;
@@ -264,7 +271,13 @@ export async function scanCodexRollouts(
   const parents = new Map<string, string>();
   rollouts: for (const { filePath, metadataOnly } of files) {
     if (metadataOnly) {
-      const header = await readRolloutHeader(filePath, limits);
+      let header: unknown;
+      try {
+        header = await readRolloutHeader(filePath, limits);
+      } catch (error) {
+        warnings.push(`codex: skipped ${path.basename(filePath)}: ${(error as Error).message}`);
+        continue;
+      }
       if (isRecord(header) && header.type === "session_meta" && isRecord(header.payload)) {
         const id = readNonEmptyString(header.payload.id) ?? readNonEmptyString(header.payload.session_id);
         const parentId = readParentId(header.payload);
@@ -291,6 +304,8 @@ export async function scanCodexRollouts(
     const toolCalls: Record<string, number> = {};
     const seenCallIds = new Set<string>();
     const usage: UsageEntry[] = [];
+    // Published only once the whole file passes the record limit.
+    const fileParents = new Map<string, string>();
     let lastTotalSignature: string | null = null;
     let prevTotalUsage: CodexTokenCounts | null = null;
 
@@ -363,7 +378,7 @@ export async function scanCodexRollouts(
             sessionId = metaId;
           }
           const parentId = readParentId(payload);
-          if (parentId !== undefined) parents.set(sessionId, parentId);
+          if (parentId !== undefined) fileParents.set(sessionId, parentId);
           const metaCwd = readNonEmptyString(payload.cwd);
           if (metaCwd !== null && rawWorkspacePath === null) {
             rawWorkspacePath = metaCwd;
@@ -484,6 +499,7 @@ export async function scanCodexRollouts(
           break;
       }
     }
+    for (const [child, parent] of fileParents) parents.set(child, parent);
 
     if (!Number.isFinite(startedAtMs) || !Number.isFinite(endedAtMs)) {
       continue;
