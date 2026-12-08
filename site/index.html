@@ -257,7 +257,7 @@
           <h2>Nothing leaves <em>your machine.</em></h2>
         </div>
         <ul class="facts">
-          <li><b>No account</b><span>No sign-in, no API keys, no telemetry.</span></li>
+          <li><b>No account</b><span>No sign-in, no API keys, no telemetry. (This page counts anonymous visits with GoatCounter, without cookies. The CLI never calls home.)</span></li>
           <li><b>No upload</b><span>Your logs are read locally. The card is drawn in your browser.</span></li>
           <li><b>Local studio</b><span>Served on <code>127.0.0.1</code>, gone on Ctrl+C or after 10 idle minutes.</span></li>
           <li><b>Open source</b><span>MIT licensed. No native dependencies; Node 22+ or Bun, on macOS, Linux and Windows.</span></li>
@@ -277,8 +277,8 @@
     <footer>
       <span>agentyear · MIT</span>
       <nav>
-        <a href="https://github.com/ValenFelizia/agentyear">GitHub</a>
-        <a href="https://www.npmjs.com/package/agentyear">npm</a>
+        <a href="https://github.com/ValenFelizia/agentyear" data-goatcounter-click="out-github">GitHub</a>
+        <a href="https://www.npmjs.com/package/agentyear" data-goatcounter-click="out-npm">npm</a>
         <a href="https://github.com/ValenFelizia/agentyear/issues">Issues</a>
       </nav>
     </footer>
@@ -291,6 +291,7 @@
       // ---------- copy buttons ----------
       document.querySelectorAll("[data-copy]").forEach(function (btn) {
         btn.addEventListener("click", function () {
+          if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: "copy-npx", title: "Copy npx agentyear", event: true });
           var label = btn.querySelector(".copy");
           var done = function () {
             btn.setAttribute("data-copied", "");
@@ -375,5 +376,6 @@
       card.classList.remove("show"); back.classList.remove("show");
     })();
   </script>
+  <script data-goatcounter="https://agentyear.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>
