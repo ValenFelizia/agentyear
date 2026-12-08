@@ -79,7 +79,14 @@ function deriveSessionId(filePath: string): string {
     }
   }
 
-  return `ag-${hashWorkspacePath(deriveFallbackSessionDir(resolved)) ?? "unknown"}`;
+  return opaqueAntigravitySessionId(deriveFallbackSessionDir(resolved));
+}
+
+/** Keeps a UUID session id and hashes anything else, which may be a path or repo name. */
+export function opaqueAntigravitySessionId(rawId: string): string {
+  return SESSION_UUID_PATTERN.test(rawId)
+    ? rawId
+    : `ag-${hashWorkspacePath(rawId) ?? "unknown"}`;
 }
 
 function deriveFallbackSessionDir(resolvedFilePath: string): string {
