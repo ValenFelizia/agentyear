@@ -165,6 +165,22 @@ describe("computeStreaks", () => {
 });
 
 describe("aggregateRecap", () => {
+  it.each([
+    { year: 2027, count: 53, first: "2026-W53", last: "2027-W52" },
+    { year: 2025, count: 53, first: "2025-W01", last: "2026-W01" },
+    { year: 2026, count: 53, first: "2026-W01", last: "2026-W53" },
+  ])("labels $year ISO weeks from $first to $last", ({ year, count, first, last }) => {
+    const { byWeek } = aggregateRecap({
+      year,
+      hostTimeZone: "UTC",
+      sessions: [],
+      generatedAtUtc: `${year}-12-31T20:00:00.000Z`,
+    });
+    expect(byWeek).toHaveLength(count);
+    expect(byWeek[0]).toMatchObject({ period: first, startDay: `${year}-01-01` });
+    expect(byWeek.at(-1)).toMatchObject({ period: last, endDay: `${year}-12-31` });
+  });
+
   it("produces an empty year report with all nulls, zeros, and the fallback persona", () => {
     const report = aggregateRecap({
       year: 2026,
@@ -173,7 +189,10 @@ describe("aggregateRecap", () => {
       generatedAtUtc: "2026-12-06T20:00:00.000Z",
     });
 
-    const { persona, ...rest } = report;
+    const { persona, byWeek, byMonth, ...rest } = report;
+    expect(byWeek).toHaveLength(53);
+    expect(byMonth).toHaveLength(12);
+    expect([...byWeek, ...byMonth].every((b) => b.totalTokens === 0)).toBe(true);
     expect(persona).toMatchObject({
       id: "daily-builder",
       line: "No sessions recorded in 2026 yet.",

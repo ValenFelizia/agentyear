@@ -585,7 +585,7 @@ describe("studio loopback server E2E", () => {
     await Promise.all(fetchPromises);
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    return { elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, openedUrls };
+    return { html, elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, openedUrls };
   };
 
   it("draws the longest stretch duration on the card", async () => {
@@ -854,6 +854,31 @@ describe("studio loopback server E2E", () => {
   });
 
   it.skipIf(!existsSync(builtAggregate))(
+    "outlines Numbers chart periods with missing agent history and captions the cutoff",
+    async () => {
+      const { createDemoReport } = (await import(demoHistoryModule.href)) as {
+        createDemoReport: (options?: { claudeHistoryFrom?: string }) => RecapReport;
+      };
+      const { elementsById, drawnCanvasStrings, drawnRoundRects } = await runStudioPage(
+        createDemoReport({ claudeHistoryFrom: "2026-03-04" }),
+      );
+      const outlinedTracks = () => drawnRoundRects.filter((r) => r.h > 60 && r.w < 80);
+
+      drawnCanvasStrings.length = 0;
+      drawnRoundRects.length = 0;
+      elementsById.get("btn-view-numbers")!.click();
+      expect(drawnCanvasStrings).toContain("NO FULL HISTORY BEFORE MAR 4");
+      expect(outlinedTracks()).toHaveLength(10);
+
+      drawnCanvasStrings.length = 0;
+      drawnRoundRects.length = 0;
+      elementsById.get("btn-period-month")!.click();
+      expect(drawnCanvasStrings).toContain("NO FULL HISTORY BEFORE MAR 4");
+      expect(outlinedTracks()).toHaveLength(3);
+    },
+  );
+
+  it.skipIf(!existsSync(builtAggregate))(
     "renders the Numbers card in Horizontal and Story formats, respects Hide USD, and omits zero cache-write legends",
     async () => {
       const { createDemoReport } = (await import(demoHistoryModule.href)) as {
@@ -861,7 +886,11 @@ describe("studio loopback server E2E", () => {
       };
       const report = createDemoReport();
 
-      const { elementsById, drawnCanvasStrings, drawnFillRects, openedUrls } = await runStudioPage(report);
+      const { html, elementsById, drawnCanvasStrings, drawnFillRects, openedUrls } = await runStudioPage(report);
+      for (const period of ["week", "month"]) {
+        expect(html).toMatch(new RegExp(`<button id="btn-period-${period}"[^>]*\\bdisabled\\b`));
+        expect(elementsById.get(`btn-period-${period}`)!.disabled).toBe(true);
+      }
       const numbersBtn = elementsById.get("btn-view-numbers")!;
       const storyBtn = elementsById.get("btn-story")!;
       const hideUsdBtn = elementsById.get("btn-hide-usd")!;
@@ -898,8 +927,20 @@ describe("studio loopback server E2E", () => {
         expect(Math.min(...xs)).toBeLessThan(70);
         expect(Math.max(...xs)).toBeGreaterThan(720);
         expect(new Set(xs).size).toBeGreaterThanOrEqual(45);
-        expect(new Set(xs).size).toBeLessThanOrEqual(52);
+        expect(new Set(xs).size).toBeLessThanOrEqual(53);
       }
+
+      drawnCanvasStrings.length = 0;
+      drawnFillRects.length = 0;
+      elementsById.get("btn-period-month")!.click();
+      expect(drawnCanvasStrings).toContain("MONTHLY PROCESSED TOKENS");
+      for (const color of Object.values(agentColors)) {
+        const monthlyBarXs = drawnFillRects
+          .filter((r) => r.fillStyle === color && r.h > 0 && r.w > 40)
+          .map((r) => r.x);
+        expect(new Set(monthlyBarXs).size).toBe(12);
+      }
+      elementsById.get("btn-period-week")!.click();
 
       privacyBtn.click();
       const privacyWithUsd = collectText(privacyBody);

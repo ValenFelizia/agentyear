@@ -10,6 +10,7 @@ import type {
   PeakActivityHour,
   PeakDaySummary,
   PeakStartHour,
+  PeriodTokens,
   ProviderCoverage,
   ProviderId,
   ProviderSummary,
@@ -192,6 +193,67 @@ export function computeStreaks(
     longestStreakDays,
     currentStreakDays,
   };
+}
+
+function isoWeekOf(dayMs: number): string {
+  const mondayFirstWeekday = (new Date(dayMs).getUTCDay() + 6) % 7;
+  const thursday = new Date(dayMs + (3 - mondayFirstWeekday) * MS_PER_DAY);
+  const isoYear = thursday.getUTCFullYear();
+  const week = Math.floor((thursday.getTime() - Date.UTC(isoYear, 0, 1)) / MS_PER_DAY / 7) + 1;
+  return `${String(isoYear).padStart(4, "0")}-W${String(week).padStart(2, "0")}`;
+}
+
+function monthOf(dayMs: number): string {
+  return new Date(dayMs).toISOString().slice(0, 7);
+}
+
+function bucketDailyTokens(
+  year: number,
+  providers: readonly ProviderSummary[],
+  coverage: readonly ProviderCoverage[],
+  periodOf: (dayMs: number) => string,
+): PeriodTokens[] {
+  const yearStartMs = Date.UTC(year, 0, 1);
+  const daysInYear = Math.round((Date.UTC(year + 1, 0, 1) - yearStartMs) / MS_PER_DAY);
+  const buckets: {
+    period: string;
+    startDay: string;
+    endDay: string;
+    totalTokens: number;
+    providerTokens: Partial<Record<ProviderId, number>>;
+  }[] = [];
+  for (let dayIndex = 0; dayIndex < daysInYear; dayIndex += 1) {
+    const dayMs = yearStartMs + dayIndex * MS_PER_DAY;
+    const day = new Date(dayMs).toISOString().slice(0, 10);
+    const period = periodOf(dayMs);
+    let bucket = buckets[buckets.length - 1];
+    if (bucket === undefined || bucket.period !== period) {
+      bucket = {
+        period,
+        startDay: day,
+        endDay: day,
+        totalTokens: 0,
+        providerTokens: Object.fromEntries(providers.map((p) => [p.provider, 0])),
+      };
+      buckets.push(bucket);
+    }
+    bucket.endDay = day;
+    for (const provider of providers) {
+      const tokens = provider.dailyTokens[dayIndex] ?? 0;
+      bucket.providerTokens[provider.provider] =
+        (bucket.providerTokens[provider.provider] ?? 0) + tokens;
+      bucket.totalTokens += tokens;
+    }
+  }
+  return buckets.map((bucket) => {
+    const partialProviders = coverage
+      .filter(
+        (cov) =>
+          cov.partial && cov.earliestDay !== null && cov.earliestDay > bucket.startDay,
+      )
+      .map((cov) => cov.provider);
+    return partialProviders.length > 0 ? { ...bucket, partialProviders } : bucket;
+  });
 }
 
 interface DayAccumulator {
@@ -677,6 +739,8 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     monthlyTokens,
     monthlyOutputTokens,
     peakMonthIndex,
+    byWeek: bucketDailyTokens(options.year, providers, coverage, isoWeekOf),
+    byMonth: bucketDailyTokens(options.year, providers, coverage, monthOf),
     peakDay,
     peakActivityHour,
     peakStartHour,

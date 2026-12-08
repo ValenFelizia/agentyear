@@ -63,6 +63,7 @@ export {
   type PeakActivityHour,
   type PeakDaySummary,
   type PeakStartHour,
+  type PeriodTokens,
   type PersonaEvidence,
   type PersonaId,
   type PersonaResult,

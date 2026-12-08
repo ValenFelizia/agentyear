@@ -14,7 +14,7 @@ const AGENTS = [
 const NIGHT_HOURS = [22, 22, 22, 23, 23, 0, 1, 2, 3];
 const DAY_HOURS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 18, 19, 19, 20, 20, 21, 21, 21];
 
-export function createDemoReport() {
+export function createDemoReport({ claudeHistoryFrom } = {}) {
   let seed = 2026;
   function random(max) {
     seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
@@ -76,9 +76,25 @@ export function createDemoReport() {
     }
   }
 
+  const kept = claudeHistoryFrom
+    ? sessions.filter((s) => s.provider !== "claude" || s.localDay >= claudeHistoryFrom)
+    : sessions;
   return aggregateRecap({
     year: YEAR,
-    sessions,
+    sessions: kept,
+    ...(claudeHistoryFrom
+      ? {
+          coverage: [{
+            provider: "claude",
+            sources: ["claude"],
+            sessionCount: 0,
+            earliestDay: null,
+            latestDay: null,
+            partial: true,
+            partialReason: "Older transcripts were pruned",
+          }],
+        }
+      : {}),
     hostTimeZone: "UTC",
     generatedAtUtc: `${YEAR}-12-31T23:59:59Z`,
   });

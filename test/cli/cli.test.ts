@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli, sanitizeWarning } from "../../src/cli.js";
-import type { RecapReport } from "../../src/domain/types.js";
+import type { PeriodTokens, RecapReport } from "../../src/domain/types.js";
 
 const PACKAGE_JSON_URL = new URL("../../package.json", import.meta.url);
 const BUILT_CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
@@ -208,6 +208,127 @@ describe("agentyear CLI E2E", () => {
     const report = JSON.parse(ctx.getStdout()) as RecapReport;
     expect(report.year).toBe(2026);
     expect(report.sessionCount).toBeGreaterThanOrEqual(4);
+  });
+
+  it("buckets processed tokens into host-time-zone ISO weeks and calendar months in --json", async () => {
+    const ctx = await createFixtureIo({ hostTimeZone: "America/New_York" });
+    const claudeDir = path.join(ctx.io.homeDir, "claude");
+    const projects = path.join(claudeDir, "projects", "fixture");
+    await mkdir(projects, { recursive: true });
+    const sessions = [
+      ["new-year", "2026-01-01T17:00:00Z", 1],
+      ["tuesday", "2026-06-30T17:00:00Z", 10],
+      ["sunday-night", "2026-07-06T02:00:00Z", 100],
+      ["monday", "2026-07-06T17:00:00Z", 1_000],
+    ] as const;
+    for (const [sessionId, timestamp, output] of sessions) {
+      const line = JSON.stringify({
+        type: "assistant",
+        sessionId,
+        timestamp,
+        message: {
+          id: `msg-${sessionId}`,
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 0, output_tokens: output },
+        },
+      });
+      await writeFile(path.join(projects, `${sessionId}.jsonl`), line);
+    }
+
+    const io = {
+      ...ctx.io,
+      env: { AGENTYEAR_HOME: path.join(ctx.io.homeDir, "agentyear"), CLAUDE_CONFIG_DIR: claudeDir },
+    };
+    expect(await runCli(["--json", "--year", "2026"], io)).toBe(0);
+    const stdout = ctx.getStdout();
+    expect(stdout).not.toContain(ctx.io.homeDir);
+    expect(stdout).not.toContain(JSON.stringify(ctx.io.homeDir).slice(1, -1));
+    const report = JSON.parse(stdout) as RecapReport;
+    const week = (period: string) => report.byWeek.find((b) => b.period === period);
+    const month = (period: string) => report.byMonth.find((b) => b.period === period);
+
+    expect(report.byWeek).toHaveLength(53);
+    expect(report.byWeek[0]).toEqual({
+      period: "2026-W01",
+      startDay: "2026-01-01",
+      endDay: "2026-01-04",
+      totalTokens: 1,
+      providerTokens: { claude: 1 },
+    });
+    expect(week("2026-W27")).toEqual({
+      period: "2026-W27",
+      startDay: "2026-06-29",
+      endDay: "2026-07-05",
+      totalTokens: 110,
+      providerTokens: { claude: 110 },
+    });
+    expect(week("2026-W28")).toMatchObject({ startDay: "2026-07-06", totalTokens: 1_000 });
+    expect(report.byWeek.at(-1)).toMatchObject({
+      period: "2026-W53",
+      startDay: "2026-12-28",
+      endDay: "2026-12-31",
+    });
+
+    expect(report.byMonth.map((b) => b.period)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`),
+    );
+    expect(month("2026-01")).toMatchObject({ startDay: "2026-01-01", endDay: "2026-01-31", totalTokens: 1 });
+    expect(month("2026-06")).toMatchObject({ endDay: "2026-06-30", totalTokens: 10 });
+    expect(month("2026-07")).toMatchObject({ totalTokens: 1_100, providerTokens: { claude: 1_100 } });
+    for (const buckets of [report.byWeek, report.byMonth]) {
+      expect(buckets.reduce((sum, b) => sum + b.totalTokens, 0)).toBe(report.totalTokens);
+      for (const provider of report.providers) {
+        expect(buckets.reduce((sum, b) => sum + (b.providerTokens[provider.provider] ?? 0), 0)).toBe(
+          provider.totalTokens,
+        );
+      }
+    }
+  });
+
+  it("flags periods before a partial agent's history starts with partialProviders in --json", async () => {
+    const ctx = await createFixtureIo({ hostTimeZone: "America/New_York" });
+    const claudeDir = path.join(ctx.io.homeDir, "claude");
+    const projects = path.join(claudeDir, "projects", "fixture");
+    await mkdir(projects, { recursive: true });
+    const sessions = [
+      ["first-kept", "2026-03-04T17:00:00Z"],
+      ["later", "2026-06-10T17:00:00Z"],
+    ] as const;
+    for (const [sessionId, timestamp] of sessions) {
+      const line = JSON.stringify({
+        type: "assistant",
+        sessionId,
+        timestamp,
+        message: {
+          id: `msg-${sessionId}`,
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 0, output_tokens: 10 },
+        },
+      });
+      await writeFile(path.join(projects, `${sessionId}.jsonl`), line);
+    }
+    await writeFile(path.join(projects, "damaged.jsonl"), "{not json\n");
+
+    const io = {
+      ...ctx.io,
+      env: { AGENTYEAR_HOME: path.join(ctx.io.homeDir, "agentyear"), CLAUDE_CONFIG_DIR: claudeDir },
+    };
+    expect(await runCli(["--json", "--year", "2026"], io)).toBe(0);
+    const report = JSON.parse(ctx.getStdout()) as RecapReport;
+    expect(report.coverage).toMatchObject([{ provider: "claude", partial: true, earliestDay: "2026-03-04" }]);
+
+    const flagged = (buckets: readonly PeriodTokens[]) =>
+      buckets.filter((b) => b.partialProviders !== undefined).map((b) => b.period);
+    expect(flagged(report.byWeek)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `2026-W${String(i + 1).padStart(2, "0")}`),
+    );
+    expect(report.byWeek.find((b) => b.period === "2026-W10")).toMatchObject({
+      startDay: "2026-03-02",
+      partialProviders: ["claude"],
+      totalTokens: 10,
+    });
+    expect(flagged(report.byMonth)).toEqual(["2026-01", "2026-02", "2026-03"]);
+    expect(report.byMonth.find((b) => b.period === "2026-04")).not.toHaveProperty("partialProviders");
   });
 
   it("reports active time for a resumed session and backfills its archived copy without repricing", async () => {
