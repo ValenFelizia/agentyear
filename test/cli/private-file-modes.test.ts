@@ -1,6 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
 import {
   chmod,
+  chown,
   copyFile,
   mkdir,
   mkdtemp,
@@ -98,7 +100,20 @@ async function entriesOpenToOthers(dir: string): Promise<{ count: number; open: 
   return { count, open };
 }
 
-describe.skipIf(process.platform === "win32")(
+/**
+ * A group the user belongs to that new files in the temp dir would not get, so
+ * keeping it proves the rewrite restored it. Null when the user has only one.
+ */
+function secondaryGroup(): number | null {
+  if (process.platform === "win32") {
+    return null;
+  }
+  const tmpGid = statSync(os.tmpdir()).gid;
+  const groups = execFileSync("id", ["-G"], { encoding: "utf8" }).trim().split(/\s+/).map(Number);
+  return groups.find((gid) => gid !== process.getegid?.() && gid !== tmpGid) ?? null;
+}
+
+describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
   "private file modes (POSIX permission bits; Windows ignores them)",
   () => {
     it("keeps owner-only settings owner-only through keep and keep --uninstall under umask 022", async () => {
@@ -130,6 +145,44 @@ describe.skipIf(process.platform === "win32")(
 
       runCliUnderUmask022(sandbox, ["keep", "--yes"]);
       expect(await fileMode(claudeSettings)).toBe("640");
+    });
+
+    it("keeps a group-writable settings file 0660 although the umask is 022", async () => {
+      const sandbox = await createSandbox();
+      const claudeSettings = path.join(sandbox.claudeDir, "settings.json");
+      await writeFile(claudeSettings, `${JSON.stringify({ cleanupPeriodDays: 30 }, null, 2)}\n`);
+      await chmod(claudeSettings, 0o660);
+
+      runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+      expect(await fileMode(claudeSettings)).toBe("660");
+    });
+
+    it.skipIf(secondaryGroup() === null)(
+      "keeps the group of a group-readable settings file",
+      async () => {
+        const sandbox = await createSandbox();
+        const claudeSettings = path.join(sandbox.claudeDir, "settings.json");
+        await writeFile(claudeSettings, `${JSON.stringify({ cleanupPeriodDays: 30 }, null, 2)}\n`);
+        const gid = secondaryGroup() as number;
+        await chown(claudeSettings, -1, gid);
+        await chmod(claudeSettings, 0o640);
+
+        runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+        const after = await stat(claudeSettings);
+        expect(after.gid).toBe(gid);
+        expect((after.mode & 0o777).toString(8)).toBe("640");
+      },
+    );
+
+    it("tightens an existing group-readable agentyear config to owner-only", async () => {
+      const sandbox = await createSandbox();
+      const configPath = path.join(sandbox.agentyearHome, "config.json");
+      await mkdir(sandbox.agentyearHome, { recursive: true });
+      await writeFile(configPath, "{}\n");
+      await chmod(configPath, 0o644);
+
+      runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+      expect(await fileMode(configPath)).toBe("600");
     });
 
     it("creates new Claude settings and a fresh agentyear home owner-only on keep", async () => {

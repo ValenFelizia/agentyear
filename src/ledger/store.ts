@@ -345,9 +345,16 @@ export interface AtomicWriteOptions {
   readonly ownerOnly?: boolean;
 }
 
-async function existingFileMode(filePath: string): Promise<number | null> {
+interface ExistingFile {
+  readonly mode: number;
+  readonly gid: number;
+}
+
+async function existingFile(filePath: string): Promise<ExistingFile | null> {
   try {
-    return (await stat(filePath)).mode & 0o7777;
+    const stats = await stat(filePath);
+    // Special bits never carry over: sticky on a regular file fails on BSD/macOS.
+    return { mode: stats.mode & 0o777, gid: stats.gid };
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
       return null;
@@ -356,30 +363,54 @@ async function existingFileMode(filePath: string): Promise<number | null> {
   }
 }
 
+/** Filesystems without POSIX permissions (vfat, exFAT, some CIFS, FUSE, WSL DrvFS). */
+const CHMOD_UNSUPPORTED = new Set(["ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"]);
+
 export async function atomicWriteFile(
   filePath: string,
   content: string,
   options: AtomicWriteOptions = {},
 ): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true, mode: PRIVATE_DIR_MODE });
-  const mode = options.ownerOnly === true
-    ? PRIVATE_FILE_MODE
-    : (await existingFileMode(filePath)) ?? PRIVATE_FILE_MODE;
+  const existing = options.ownerOnly === true ? null : await existingFile(filePath);
+  let mode = existing?.mode ?? PRIVATE_FILE_MODE;
   const rand = randomBytes(6).toString("hex");
   const tmpPath = `${filePath}.tmp-${process.pid}-${rand}`;
+  let created = false;
   try {
-    // Never wider than the destination while the content is on disk; the
-    // exact mode is set through the handle so the umask cannot change it.
+    // Created at `mode & 0o600`, so the temp file is never wider than the
+    // destination, even where the chmod below is rejected and skipped.
     const handle = await open(tmpPath, "wx", mode & PRIVATE_FILE_MODE);
+    created = true;
     try {
       await handle.writeFile(content, "utf8");
-      await handle.chmod(mode);
+      const written = await handle.stat();
+      if (existing !== null && process.platform !== "win32" && written.gid !== existing.gid) {
+        try {
+          await handle.chown(-1, existing.gid);
+        } catch {
+          // The new group must not gain the access the original group had.
+          mode &= ~0o070;
+        }
+      }
+      // Set through the handle so the umask cannot change it.
+      if ((written.mode & 0o777) !== mode) {
+        try {
+          await handle.chmod(mode);
+        } catch (error) {
+          if (!CHMOD_UNSUPPORTED.has(String(errorCode(error)))) {
+            throw error;
+          }
+        }
+      }
     } finally {
       await handle.close();
     }
     await rename(tmpPath, filePath);
   } catch (error) {
-    await unlink(tmpPath).catch(() => {});
+    if (created) {
+      await unlink(tmpPath).catch(() => {});
+    }
     throw error;
   }
 }
