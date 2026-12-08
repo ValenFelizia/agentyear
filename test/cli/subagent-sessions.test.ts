@@ -513,7 +513,7 @@ it("splits a resumed Codex subagent by year and still groups each year's piece u
   await expectEachYear();
 });
 
-it("replaces a pre-split ledger row of a session resumed after New Year with its start-year piece", async () => {
+it.each([[[]], [["--year", "2026"]]])("replaces a pre-split ledger row of a session resumed after New Year with its start-year piece (snapshot %j)", async (snapshotArgs: string[]) => {
   const ctx = await fixture();
   const transcript = await writeClaudeTranscript(ctx, "legacy", claudeTranscript("legacy", [
     ["2026-12-30T12:00:00Z", 100], ["2027-01-02T12:00:00Z", 40],
@@ -531,7 +531,7 @@ it("replaces a pre-split ledger row of a session resumed after New Year with its
   await rm(path.join(ledgerDir, "2027-01.jsonl"));
 
   const live = await ctx.recap("2026");
-  await ctx.run(["snapshot", "--quiet"]);
+  await ctx.run(["snapshot", "--quiet", ...snapshotArgs]);
   await rm(transcript);
   expect(await ctx.recap("2026")).toMatchObject({ sessionCount: 1, totals: { outputTokens: 100 }, costUsd: live.costUsd });
   expect(await ctx.recap("2027")).toMatchObject({ sessionCount: 1, totals: { outputTokens: 40 } });
