@@ -30,7 +30,6 @@ function makeBehavior(
 ): BehavioralSignals {
   return {
     toolCalls: { Read: 3 },
-    durationMs: 60_000,
     messageCount: 10,
     peakLocalHour: 14,
     ...overrides,

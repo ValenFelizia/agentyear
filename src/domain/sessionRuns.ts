@@ -194,7 +194,6 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
       toolCalls,
       messageCount: anchor.behavior?.messageCount ?? 0,
       peakLocalHour: anchor.behavior?.peakLocalHour ?? getLocalHour(anchor.startedAtUtc, anchor.hostTimeZone),
-      durationMs: Date.parse(endedAtUtc) - Date.parse(anchor.startedAtUtc) || null,
     } : null,
   };
 }

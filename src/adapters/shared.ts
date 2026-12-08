@@ -394,10 +394,8 @@ function buildSessionRecord(
 
   let behavior: BehavioralSignals | null = null;
   if (input.behavior !== null) {
-    const durationMs = endMs > startMs ? endMs - startMs : null;
     behavior = {
       toolCalls: input.behavior.toolCalls,
-      durationMs,
       messageCount: Math.max(0, Math.floor(input.behavior.messageCount)),
       peakLocalHour: pickPeakLocalHour(
         input.behavior.hourCounts,

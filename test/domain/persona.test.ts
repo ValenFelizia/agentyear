@@ -88,7 +88,7 @@ function synthesize(profile: Profile): RecapReport {
         pricingVersion: "test",
         behavior: profile.messagePeakHour === undefined
           ? null
-          : { peakLocalHour: profile.messagePeakHour, messageCount: 10, toolCalls: {}, durationMs: 0 },
+          : { peakLocalHour: profile.messagePeakHour, messageCount: 10, toolCalls: {} },
       });
     }
   }
