@@ -1,0 +1,18 @@
+{
+  "version": 3,
+  "strings": [
+    "grok-4.7",
+    "55555555-5555-4555-8555-555555555555"
+  ],
+  "accounts": {
+    "api-key:synthetic-cred-future-0000000000000004": {
+      "accountKey": "synthetic-account-key-future-4444",
+      "sinceMs": 1788220800000,
+      "untilMs": 1795132800000,
+      "fetchedAtMs": 1795132800000,
+      "records": [
+        [1791190800000, 0, 1, 9000, 0, 0, 1000, 9.99, "synthetic-dedupe-v3-01"]
+      ]
+    }
+  }
+}

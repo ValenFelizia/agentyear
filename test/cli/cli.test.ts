@@ -1114,4 +1114,59 @@ describe("agentyear CLI E2E", () => {
     expect(report.coverage).toEqual([]);
     expect(stdout).not.toContain(emptyHome);
   });
+
+  it("includes Grok Build and Grok Bot from T3_HOME Cursor account cache in --json output without leaking cache secrets", async () => {
+    const emptyHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-grok-cli-"));
+    tempDirs.push(emptyHome);
+
+    const fixturesRoot = path.resolve("test/fixtures");
+    let stdout = "";
+    let stderr = "";
+    const exitCode = await runCli(["--json", "--year", "2026"], {
+      env: {
+        AGENTYEAR_HOME: path.join(emptyHome, "agentyear"),
+        CLAUDE_CONFIG_DIR: path.join(emptyHome, "no-claude"),
+        CODEX_HOME: path.join(emptyHome, "no-codex"),
+        OPENCODE_DATA_DIR: path.join(emptyHome, "no-opencode"),
+        ANTIGRAVITY_DATA_DIR: path.join(emptyHome, "no-antigravity"),
+        T3_HOME: path.join(fixturesRoot, "t3-cursor-account"),
+      },
+      homeDir: emptyHome,
+      stdout: (text) => {
+        stdout += text;
+      },
+      stderr: (text) => {
+        stderr += text;
+      },
+      isTTY: false,
+      now: new Date("2026-12-06T12:00:00Z"),
+      hostTimeZone: "UTC",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(stderr).toBe("");
+
+    const report = JSON.parse(stdout) as RecapReport;
+    const grokBuild = report.providers.find((p) => p.provider === "grok-build");
+    const grokBot = report.providers.find((p) => p.provider === "grok-bot");
+
+    expect(grokBuild).toMatchObject({
+      provider: "grok-build",
+      sessionCount: 3,
+      unpricedSessionCount: 1,
+      costUsd: 2,
+      cacheSavingsUsd: null,
+    });
+    expect(grokBot).toMatchObject({
+      provider: "grok-bot",
+      sessionCount: 1,
+      unpricedSessionCount: 0,
+      cacheSavingsUsd: null,
+    });
+    expect(grokBot?.costUsd).toBeCloseTo(0.55, 10);
+    expect(stdout).not.toContain("synthetic-cred");
+    expect(stdout).not.toContain("synthetic-account-key");
+    expect(stdout).not.toContain("synthetic-dedupe");
+    expect(stdout).not.toContain(fixturesRoot);
+  });
 });

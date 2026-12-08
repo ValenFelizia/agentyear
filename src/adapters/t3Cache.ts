@@ -20,9 +20,21 @@ import {
   deriveProviderCoverage,
   isWithinWindow,
 } from "./shared.js";
+import {
+  CURSOR_ACCOUNT_PROVIDER_IDS,
+  scanT3CursorAccountCache,
+} from "./t3CursorAccount.js";
 
 const CACHE_FILENAME_PATTERN = /^usage-scan-cache-v(\d+)\.json$/;
-const PROVIDER_ID_SET: ReadonlySet<string> = new Set(PROVIDER_IDS);
+const CURSOR_ACCOUNT_PROVIDER_SET: ReadonlySet<string> = new Set(
+  CURSOR_ACCOUNT_PROVIDER_IDS,
+);
+const SCAN_CACHE_PROVIDER_IDS: readonly ProviderId[] = PROVIDER_IDS.filter(
+  (provider) => !CURSOR_ACCOUNT_PROVIDER_SET.has(provider),
+);
+const SCAN_CACHE_PROVIDER_SET: ReadonlySet<string> = new Set(
+  SCAN_CACHE_PROVIDER_IDS,
+);
 
 interface ParsedRow {
   readonly tsMs: number;
@@ -40,7 +52,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isProviderId(value: string): value is ProviderId {
-  return PROVIDER_ID_SET.has(value);
+  return SCAN_CACHE_PROVIDER_SET.has(value);
 }
 
 function parseCacheVersion(fileName: string): number | null {
@@ -389,7 +401,7 @@ export const t3CacheAdapter: ProviderAdapter = {
 
     const sessionRecords: NormalizedSessionRecord[] = [];
 
-    for (const provider of PROVIDER_IDS) {
+    for (const provider of SCAN_CACHE_PROVIDER_IDS) {
       const providerSessions = byProvider.get(provider);
       if (!providerSessions) {
         continue;
@@ -454,18 +466,8 @@ export const t3CacheAdapter: ProviderAdapter = {
       }
     }
 
-    sessionRecords.sort((a, b) => {
-      if (a.startedAtUtc !== b.startedAtUtc) {
-        return a.startedAtUtc < b.startedAtUtc ? -1 : 1;
-      }
-      if (a.provider !== b.provider) {
-        return a.provider < b.provider ? -1 : 1;
-      }
-      return a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0;
-    });
-
     const coverage: ProviderCoverage[] = [];
-    for (const provider of PROVIDER_IDS) {
+    for (const provider of SCAN_CACHE_PROVIDER_IDS) {
       const hasSessions = sessionRecords.some((s) => s.provider === provider);
       const coveredSinceMs = providerCoveredSince.get(provider);
 
@@ -504,10 +506,22 @@ export const t3CacheAdapter: ProviderAdapter = {
       );
     }
 
+    const cursorAccount = await scanT3CursorAccountCache(options);
+    const allSessions = [...sessionRecords, ...cursorAccount.sessions];
+    allSessions.sort((a, b) => {
+      if (a.startedAtUtc !== b.startedAtUtc) {
+        return a.startedAtUtc < b.startedAtUtc ? -1 : 1;
+      }
+      if (a.provider !== b.provider) {
+        return a.provider < b.provider ? -1 : 1;
+      }
+      return a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0;
+    });
+
     return {
-      sessions: sessionRecords,
-      coverage,
-      warnings,
+      sessions: allSessions,
+      coverage: [...coverage, ...cursorAccount.coverage],
+      warnings: [...warnings, ...cursorAccount.warnings],
     };
   },
 };

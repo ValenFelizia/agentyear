@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "strings": [
+    "grok-4.7",
+    "grok-bot-default",
+    "11111111-1111-4111-8111-111111111111",
+    "33333333-3333-4333-8333-333333333333"
+  ],
+  "accounts": {
+    "api-key:synthetic-cred-gamma-0000000000000003": {
+      "accountKey": "synthetic-account-key-gamma-3333",
+      "sinceMs": 1788220800000,
+      "untilMs": 1795132800000,
+      "fetchedAtMs": 1795132800000,
+      "records": [
+        [1789034400000, 0, 2, 1000000, 50000, 0, 100000, 1.25, "synthetic-dedupe-v2-01"],
+        [1789034520000, 0, 2, 20000, 0, 0, 5000, null, "synthetic-dedupe-v2-02"],
+        [1789034700000, 1, 2, 4000, 8000, 0, 1200, 0.4, "synthetic-dedupe-v2-03"],
+        [1791190800000, 1, 2, 1000, 2000, 0, 300, 0.15, "synthetic-dedupe-v2-04"],
+        [1789228800000, 0, 3, 3000, 6000, 0, 900, null, "synthetic-dedupe-v2-05"]
+      ]
+    }
+  }
+}
