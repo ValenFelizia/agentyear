@@ -102,6 +102,10 @@
           <button id="btn-horizontal" type="button" aria-pressed="true">Horizontal</button>
           <button id="btn-story" type="button" aria-pressed="false">Story</button>
         </div>
+        <div class="seg" role="group" aria-label="Card theme">
+          <button id="btn-theme-editorial" type="button" aria-pressed="true">Editorial</button>
+          <button id="btn-theme-receipt" type="button" aria-pressed="false">Receipt</button>
+        </div>
         <button id="btn-hide-usd" type="button" aria-pressed="false">Hide USD</button>
       </div>
       <div class="group">
@@ -267,7 +271,7 @@
       const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
       const MS_PER_DAY = 86400000;
 
-      const state = { report: null, view: "persona", format: "horizontal", hideUsd: false, showAlternate: false };
+      const state = { report: null, view: "persona", format: "horizontal", theme: "editorial", hideUsd: false, showAlternate: false };
 
       // ---------- formatting ----------
 
@@ -319,9 +323,31 @@
         return coverage.length > 0 ? "Coverage: " + coverage.join(" · ") : "Coverage: no agent history found";
       }
 
+      // Each line is priced before cache, so the lines add up to the subtotal and the cache discount leads to the total.
+      function buildLineItems(report, hideUsd) {
+        return (Array.isArray(report.providers) ? report.providers : [])
+          .filter(function (p) { return num(p.totalTokens) > 0; })
+          .slice()
+          .sort(function (a, b) { return num(b.totalTokens) - num(a.totalTokens); })
+          .map(function (p) {
+            const cost = typeof p.costUsd === "number" && Number.isFinite(p.costUsd) ? p.costUsd + num(p.cacheSavingsUsd) : null;
+            return { label: providerLabel(p.provider), tokens: fmtTokens(p.totalTokens), price: hideUsd ? null : (fmtUsd(cost) ?? "—") };
+          });
+      }
+
+      function buildBill(report) {
+        const total = typeof report.costUsd === "number" && Number.isFinite(report.costUsd) ? report.costUsd : null;
+        const savings = num(report.cacheSavingsUsd);
+        return {
+          subtotal: total === null ? "—" : fmtUsd(total + savings),
+          discount: total !== null && savings > 0 ? "-" + fmtUsd(savings) : null,
+          total: fmtUsd(total) ?? "—",
+        };
+      }
+
       function buildCard(report, persona, hideUsd, format) {
         const providers = Array.isArray(report.providers) ? report.providers.filter(function (p) { return num(p.share) > 0; }) : [];
-        const stats = [
+        const activity = [
           ["Sessions", fmtCount(report.sessionCount)],
           ["Active days", fmtCount(report.activeDays)],
           ["Best streak", fmtCount(report.longestStreakDays) + (report.longestStreakDays === 1 ? " day" : " days")],
@@ -329,6 +355,7 @@
           ["Longest stretch", formatActiveDuration(report.longestStretch?.durationMs) ?? "—"],
           ["Top model", report.topModel?.model ?? "—"],
         ];
+        const stats = activity.slice();
         if (!hideUsd) stats.push(["Est. API value", fmtUsd(report.costUsd) ?? "—"]);
         if (!hideUsd && format === "story") stats.push(["Cache savings", fmtUsd(report.cacheSavingsUsd) ?? "—"]);
         return {
@@ -337,6 +364,10 @@
           persona: persona,
           hero: fmtTokens(report.totals && report.totals.outputTokens),
           stats: stats,
+          activityStats: activity,
+          lineItems: buildLineItems(report, hideUsd),
+          processed: fmtTokens(report.totalTokens),
+          bill: hideUsd ? null : buildBill(report),
           mix: providers.slice(0, 4).map(function (p) {
             return { id: p.provider, label: providerLabel(p.provider), color: providerColor(p.provider), share: num(p.share) };
           }),
@@ -1422,14 +1453,394 @@
         }
       }
 
-      // ---------- the one renderer: preview and export share this canvas ----------
+      // ---------- receipt theme ----------
 
-      const RENDERERS = {
-        persona: { horizontal: drawHorizontal, story: drawStory },
-        numbers: { horizontal: drawNumbersHorizontal, story: drawNumbersStory },
+      const R_INK = { desk: "#151514", paper: "#f1ede3", ink: "#25231f", soft: "#79746a", faint: "#cdc7b9" };
+
+      function hashString(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i += 1) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+      function seededRandom(seed) {
+        let s = seed || 1;
+        return function () {
+          s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      }
+      function stampInk(accent) {
+        return mix(accent, "#2a1d14", 0.45);
+      }
+
+      // Torn edges run along the receipt's short sides: top and bottom in Story, left and right in Horizontal.
+      function drawPaper(ctx, x, y, w, h, tooth, sideways, seed) {
+        const steps = Math.round((sideways ? h : w) / tooth);
+        const step = (sideways ? h : w) / steps;
+        ctx.fillStyle = R_INK.paper;
+        ctx.beginPath();
+        if (sideways) {
+          ctx.moveTo(x, y);
+          for (let i = 0; i < steps; i += 1) ctx.lineTo(x + (i % 2 === 0 ? tooth * 0.5 : 0), y + (i + 0.5) * step);
+          ctx.lineTo(x, y + h);
+          for (let i = steps - 1; i >= 0; i -= 1) ctx.lineTo(x + w - (i % 2 === 0 ? tooth * 0.5 : 0), y + (i + 0.5) * step);
+          ctx.lineTo(x + w, y);
+        } else {
+          ctx.moveTo(x, y);
+          for (let i = 0; i < steps; i += 1) ctx.lineTo(x + (i + 0.5) * step, y + (i % 2 === 0 ? tooth * 0.5 : 0));
+          ctx.lineTo(x + w, y + h);
+          for (let i = steps - 1; i >= 0; i -= 1) ctx.lineTo(x + (i + 0.5) * step, y + h - (i % 2 === 0 ? tooth * 0.5 : 0));
+          ctx.lineTo(x, y + h);
+        }
+        ctx.closePath();
+        ctx.fill();
+        const rand = seededRandom(seed);
+        const specks = Math.round((w * h) / 900);
+        for (let i = 0; i < specks; i += 1) {
+          ctx.fillStyle = "rgba(60,52,40," + (0.03 + rand() * 0.05).toFixed(3) + ")";
+          ctx.fillRect(x + tooth + rand() * (w - 2 * tooth), y + tooth + rand() * (h - 2 * tooth), 1 + rand() * 1.5, 1 + rand() * 1.5);
+        }
+      }
+
+      function dashedRule(ctx, x, y, w, dash) {
+        ctx.fillStyle = R_INK.soft;
+        for (let cx = x; cx < x + w; cx += dash * 2) ctx.fillRect(cx, y, Math.min(dash, x + w - cx), Math.max(1.5, dash / 5));
+      }
+
+      function receiptRow(ctx, left, right, x, r, top, o, rightO) {
+        const rw = right ? width(ctx, right, rightO || o) : 0;
+        draw(ctx, left, x, top, Object.assign({ maxWidth: r - x - rw - o.size }, o));
+        if (right) draw(ctx, right, r, top, Object.assign({}, rightO || o, { align: "right" }));
+        return o.lineHeight || normalLineHeight(ctx, o);
+      }
+
+      // Every evidence kind prints as bars whose inked part is the persona's proof, or as plain lines.
+      function weeklyCounts(days, lastDayIndex, pick) {
+        const weeks = new Array(Math.ceil(Math.min(days.length, lastDayIndex + 1) / 7)).fill(0);
+        days.forEach(function (v, i) { if (i <= lastDayIndex && pick(v, i)) weeks[Math.floor(i / 7)] += 1; });
+        return weeks;
+      }
+      function gridActive(ev) {
+        const days = Array.isArray(ev.dailyOutputTokens) ? ev.dailyOutputTokens : [];
+        return ev.dailyActive || days.map(function (v) { return v !== null; });
+      }
+      function lastIndex(ev, active) {
+        return Math.max(num(ev.lastDayIndex), active.lastIndexOf(true));
+      }
+      const RECEIPT_EVIDENCE = {
+        "hours": function (ev) {
+          const hl = new Set(ev.highlightHours || []);
+          const values = (ev.sessionsByHour || []).slice(0, 24);
+          return { values: values, inked: values.map(function (v, h) { return hl.has(h) ? v : 0; }) };
+        },
+        "weekdays": function (ev) {
+          const values = (ev.activeDaysByWeekday || []).slice(0, 7);
+          return { values: values, inked: values.map(function (v, d) { return d >= 5 ? v : 0; }) };
+        },
+        "longest-sessions": function (ev) {
+          const values = (ev.durationsMs || []).slice(0, 10);
+          return { values: values, inked: values.map(function (v) { return v > ev.highlightAboveMs ? v : 0; }) };
+        },
+        "sessions-per-day": function (ev) {
+          const values = ev.activeDaysBySessionCount || [];
+          return { values: values, inked: values.map(function (v, i) { return i + 1 >= ev.highlightFrom ? v : 0; }) };
+        },
+        "streak-grid": function (ev) {
+          const active = gridActive(ev);
+          const last = lastIndex(ev, active);
+          return {
+            values: weeklyCounts(active, last, function (a) { return a; }),
+            inked: weeklyCounts(active, last, function (a, i) { return a && i >= ev.streakStartIndex && i <= ev.streakEndIndex; }),
+          };
+        },
+        "day-grid": function (ev) {
+          const active = gridActive(ev);
+          const values = weeklyCounts(active, lastIndex(ev, active), function (a) { return a; });
+          return { values: values, inked: values };
+        },
+        "multi-agent-days": function (ev) {
+          const days = Array.isArray(ev.dailyAgentCounts) ? ev.dailyAgentCounts : [];
+          const last = Math.max(num(ev.lastDayIndex), days.map(function (c) { return c > 0; }).lastIndexOf(true));
+          return {
+            values: weeklyCounts(days, last, function (c) { return c > 0; }),
+            inked: weeklyCounts(days, last, function (c) { return c >= 2; }),
+          };
+        },
+        "agent-models": function (ev) {
+          return { lines: (ev.models || []).slice(0, 3).map(function (m) { return [m.model, fmtPct(m.share)]; }) };
+        },
       };
 
-      function renderCard(canvas, card, view, format) {
+      function receiptEvidenceHeight(ctx, ev, barsH, o) {
+        const printed = RECEIPT_EVIDENCE[ev.kind](ev);
+        return printed.lines ? printed.lines.length * normalLineHeight(ctx, o) : barsH;
+      }
+
+      function drawReceiptEvidence(ctx, ev, x, top, w, barsH, o) {
+        const printed = RECEIPT_EVIDENCE[ev.kind](ev);
+        if (printed.lines) {
+          let y = top;
+          printed.lines.forEach(function (l) { y += receiptRow(ctx, l[0], l[1], x, x + w, y, o); });
+          return;
+        }
+        const n = printed.values.length;
+        if (n === 0) return;
+        const gap = n > 30 ? 2 : Math.max(3, Math.round(w / n / 6));
+        const bw = (w - gap * (n - 1)) / n;
+        const max = Math.max.apply(null, printed.values.concat([0]));
+        printed.values.forEach(function (v, i) {
+          const bx = x + i * (bw + gap);
+          const h = max > 0 && v > 0 ? Math.max(2, barsH * v / max) : 1;
+          ctx.fillStyle = R_INK.faint;
+          ctx.fillRect(bx, top + barsH - h, bw, h);
+          const inked = max > 0 ? barsH * num(printed.inked[i]) / max : 0;
+          if (inked > 0) {
+            ctx.fillStyle = R_INK.ink;
+            ctx.fillRect(bx, top + barsH - Math.max(2, inked), bw, Math.max(2, inked));
+          }
+        });
+      }
+
+      function drawBarcode(ctx, seed, x, top, w, h) {
+        const rand = seededRandom(seed);
+        ctx.fillStyle = R_INK.ink;
+        let cx = x;
+        while (cx < x + w) {
+          const bar = 1 + Math.floor(rand() * 3) * 1.5;
+          const space = 1.5 + Math.floor(rand() * 3) * 1.5;
+          ctx.fillRect(cx, top, Math.min(bar, x + w - cx), h);
+          cx += bar + space;
+        }
+      }
+
+      function stampStyle(persona, size) {
+        const ink = stampInk(persona.accent);
+        return {
+          ink: ink,
+          head: { size: size * 0.36, family: "mono", weight: 500, spacing: size * 0.08, color: ink, align: "center" },
+          title: { size: size, family: "mono", weight: 500, spacing: size * 0.02, color: ink, align: "center" },
+        };
+      }
+      function measureStamp(ctx, persona, size) {
+        const st = stampStyle(persona, size);
+        const w = Math.max(width(ctx, persona.title.toUpperCase(), st.title), width(ctx, "SERVED BY", st.head)) + size * 1.2;
+        return { w: w, h: normalLineHeight(ctx, st.head) + normalLineHeight(ctx, st.title) + size * 0.7 };
+      }
+      function drawStamp(ctx, persona, cx, cy, size, angle) {
+        const st = stampStyle(persona, size);
+        const box = measureStamp(ctx, persona, size);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.strokeStyle = st.ink;
+        ctx.lineWidth = Math.max(2, size * 0.08);
+        ctx.beginPath();
+        ctx.roundRect(-box.w / 2, -box.h / 2, box.w, box.h, size * 0.2);
+        ctx.stroke();
+        const top = -box.h / 2 + size * 0.35;
+        draw(ctx, "SERVED BY", 0, top, st.head);
+        draw(ctx, persona.title.toUpperCase(), 0, top + normalLineHeight(ctx, st.head), st.title);
+        ctx.restore();
+        return box;
+      }
+
+      // Tokens lead the bill so the USD lines read as one sum: subtotal, cache discount, total.
+      function drawReceiptBill(ctx, card, x, r, top, rowO, totalO) {
+        let y = top;
+        if (!card.bill) return receiptRow(ctx, "TOTAL TOKENS", card.processed, x, r, y, totalO);
+        y += receiptRow(ctx, "TOTAL TOKENS", card.processed, x, r, y, rowO);
+        y += receiptRow(ctx, "SUBTOTAL", card.bill.subtotal, x, r, y, rowO);
+        if (card.bill.discount) y += receiptRow(ctx, "CACHE DISCOUNT", card.bill.discount, x, r, y, rowO);
+        y += receiptRow(ctx, "TOTAL", card.bill.total, x, r, y, totalO);
+        return y - top;
+      }
+
+      function drawReceiptItems(ctx, card, x, r, top, rowO, headO, maxItems, priceW) {
+        let y = top;
+        const tokensR = card.bill ? r - priceW : r;
+        draw(ctx, "ITEM", x, y, headO);
+        draw(ctx, "TOKENS", tokensR, y, Object.assign({ align: "right" }, headO));
+        if (card.bill) draw(ctx, "USD", r, y, Object.assign({ align: "right" }, headO));
+        y += headO.lineHeight;
+        const shown = card.lineItems.length > maxItems ? maxItems - 1 : maxItems;
+        const items = card.lineItems.slice(0, shown);
+        items.forEach(function (item) {
+          draw(ctx, item.label.toUpperCase(), x, y, Object.assign({ maxWidth: tokensR - x - rowO.size * 5 }, rowO));
+          draw(ctx, item.tokens, tokensR, y, Object.assign({ align: "right" }, rowO));
+          if (item.price) draw(ctx, item.price, r, y, Object.assign({ align: "right" }, rowO));
+          y += rowO.lineHeight;
+        });
+        const rest = card.lineItems.length - items.length;
+        if (rest > 0 || items.length === 0) {
+          draw(ctx, rest > 0 ? "+" + rest + " MORE AGENTS" : "NO SESSIONS YET", x, y, Object.assign({}, rowO, { color: R_INK.soft }));
+          y += rowO.lineHeight;
+        }
+        return y - top;
+      }
+
+      function receiptSeed(card) {
+        return hashString(card.year + "|" + card.persona.id + "|" + card.hero + "|" + card.processed);
+      }
+
+      function showsTopModels(card) {
+        return card.persona.id === "multi-agent-conductor" && card.topModels.length > 0;
+      }
+
+      function drawReceiptStory(ctx, card) {
+        const p = card.persona;
+        const seed = receiptSeed(card);
+        ctx.fillStyle = R_INK.desk;
+        ctx.fillRect(0, 0, 1080, 1920);
+        const PX = 110, PW = 860, PT = 36, PH = 1848;
+        drawPaper(ctx, PX, PT, PW, PH, 22, false, seed);
+        const X = PX + 64, R = PX + PW - 64, w = R - X, mid = X + w / 2;
+        const ink = R_INK.ink;
+        const row = { size: 25, family: "mono", color: ink, lineHeight: 35 };
+        const head = { size: 21, family: "mono", spacing: 21 * 0.12, color: R_INK.soft, lineHeight: 31 };
+        const center = { align: "center" };
+        function rule(y) { dashedRule(ctx, X, y, w, 10); return 32; }
+
+        let y = PT + 60;
+        draw(ctx, "AGENTYEAR", mid, y, Object.assign({ size: 62, family: "mono", weight: 500, spacing: 62 * 0.08, color: ink }, center));
+        y += 72;
+        draw(ctx, ("Receipt " + card.year + " · " + card.span).toUpperCase(), mid, y, Object.assign({}, head, center, { maxWidth: w }));
+        y += head.lineHeight + 16;
+        y += rule(y);
+
+        draw(ctx, "OUTPUT TOKENS", mid, y, Object.assign({}, head, center));
+        y += head.lineHeight;
+        const hero = { size: 136, family: "mono", weight: 500, spacing: -136 * 0.04, color: ink, lineHeight: 136 * 1.02 };
+        draw(ctx, card.hero, mid, y, Object.assign({}, hero, center));
+        y += hero.lineHeight + 14;
+        y += rule(y);
+
+        y += drawReceiptItems(ctx, card, X, R, y, row, head, 6, 180) + 10;
+        y += rule(y);
+        y += drawReceiptBill(ctx, card, X, R, y, row, { size: 38, family: "mono", weight: 500, color: ink, lineHeight: 52 }) + 12;
+        y += rule(y);
+        card.activityStats.forEach(function (s) { y += receiptRow(ctx, s[0].toUpperCase(), s[1], X, R, y, row); });
+        y += 12;
+        y += rule(y);
+
+        draw(ctx, evidenceTitle(p.evidence, card.year).toUpperCase(), X, y, Object.assign({ maxWidth: w }, head));
+        y += head.lineHeight + 8;
+        drawReceiptEvidence(ctx, p.evidence, X, y, w, 84, row);
+        y += receiptEvidenceHeight(ctx, p.evidence, 84, row);
+        if (showsTopModels(card)) {
+          y += 22;
+          draw(ctx, "TOP MODELS", X, y, head);
+          y += head.lineHeight;
+          card.topModels.forEach(function (m) { y += receiptRow(ctx, m.model, fmtPct(m.share), X, R, y, row); });
+        }
+        y += 14;
+        y += rule(y);
+
+        const covO = { size: 17, family: "mono", color: R_INK.soft, lineHeight: 24 };
+        const cov = wrap(ctx, card.coverage, w, covO, " · ").slice(0, 3);
+        let by = PT + PH - 56 - cov.length * covO.lineHeight;
+        cov.forEach(function (l, i) { draw(ctx, l, mid, by + i * covO.lineHeight, Object.assign({}, covO, center)); });
+        by -= 46;
+        draw(ctx, "THANK YOU · npx agentyear", mid, by, Object.assign({ size: 25, family: "mono", weight: 500, color: ink, spacing: 1 }, center));
+        by -= 18 + 64;
+        drawBarcode(ctx, seed, X + 90, by, w - 180, 64);
+
+        const note = { size: 24, family: "mono", color: ink, lineHeight: 34, align: "center" };
+        const noteLines = wrap(ctx, p.line, w - 40, note).slice(0, 3);
+        const stampSize = Math.min(36, 36 * (w - 60) / measureStamp(ctx, p, 36).w);
+        const stamp = measureStamp(ctx, p, stampSize);
+        const blockH = stamp.h + 26 + noteLines.length * note.lineHeight;
+        const blockTop = y + Math.max(0, (by - 24 - y - blockH) / 2);
+        drawStamp(ctx, p, mid, blockTop + stamp.h / 2, stampSize, -0.05);
+        noteLines.forEach(function (l, i) { draw(ctx, l, mid, blockTop + stamp.h + 26 + i * note.lineHeight, note); });
+      }
+
+      function drawReceiptHorizontal(ctx, card) {
+        const p = card.persona;
+        const seed = receiptSeed(card);
+        ctx.fillStyle = R_INK.desk;
+        ctx.fillRect(0, 0, 1200, 675);
+        const PX = 30, PY = 26, PW = 1140, PH = 623;
+        drawPaper(ctx, PX, PY, PW, PH, 16, true, seed);
+        const LX = PX + 58, LR = 590, RX = 652, RR = PX + PW - 58;
+        const ink = R_INK.ink;
+        const row = { size: 16, family: "mono", color: ink, lineHeight: 24 };
+        const head = { size: 12.5, family: "mono", spacing: 12.5 * 0.12, color: R_INK.soft, lineHeight: 21 };
+        const T = PY + 40, B = PY + PH - 36;
+
+        let y = T;
+        draw(ctx, "AGENTYEAR", LX, y, { size: 34, family: "mono", weight: 500, spacing: 34 * 0.08, color: ink });
+        draw(ctx, "RECEIPT · " + card.year, LR, y + 2, Object.assign({}, head, { align: "right" }));
+        draw(ctx, card.span.toUpperCase(), LR, y + 20, Object.assign({}, head, { align: "right" }));
+        y += 50;
+        dashedRule(ctx, LX, y, LR - LX, 7);
+        y += 14;
+        draw(ctx, "OUTPUT TOKENS", LX, y, head);
+        const hero = { size: 80, family: "mono", weight: 500, spacing: -80 * 0.04, color: ink, lineHeight: 84 };
+        draw(ctx, card.hero, LX, y + 16, hero);
+        y += 16 + hero.lineHeight + 4;
+        dashedRule(ctx, LX, y, LR - LX, 7);
+        y += 14;
+        y += drawReceiptItems(ctx, card, LX, LR, y, row, head, 4, 104) + 6;
+        dashedRule(ctx, LX, y, LR - LX, 7);
+        y += 14;
+        y += drawReceiptBill(ctx, card, LX, LR, y, row, { size: 22, family: "mono", weight: 500, color: ink, lineHeight: 32 });
+        if (showsTopModels(card)) {
+          y += 8;
+          dashedRule(ctx, LX, y, LR - LX, 7);
+          y += 14;
+          draw(ctx, "TOP MODELS", LX, y, head);
+          y += head.lineHeight;
+          card.topModels.forEach(function (m) { y += receiptRow(ctx, m.model, fmtPct(m.share), LX, LR, y, row); });
+        }
+
+        for (let ty = T; ty < B; ty += 14) {
+          ctx.fillStyle = R_INK.faint;
+          ctx.fillRect(621, ty, 1.5, 7);
+        }
+
+        const stampSize = Math.min(24, 24 * (RR - RX - 30) / measureStamp(ctx, p, 24).w);
+        const stamp = measureStamp(ctx, p, stampSize);
+        drawStamp(ctx, p, RX + 10 + stamp.w / 2, T + 6 + stamp.h / 2, stampSize, -0.05);
+        let sy = T + stamp.h + 24;
+        const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
+        wrap(ctx, p.line, RR - RX, noteO).slice(0, 2).forEach(function (l) { draw(ctx, l, RX, sy, noteO); sy += noteO.lineHeight; });
+        sy += 10;
+        dashedRule(ctx, RX, sy, RR - RX, 7);
+        sy += 12;
+        const statO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
+        card.activityStats.forEach(function (s) { sy += receiptRow(ctx, s[0].toUpperCase(), s[1], RX, RR, sy, statO); });
+        sy += 8;
+        dashedRule(ctx, RX, sy, RR - RX, 7);
+        sy += 12;
+
+        const covO = { size: 10.5, family: "mono", color: R_INK.soft, lineHeight: 15 };
+        const cov = wrap(ctx, card.coverage, RR - RX, covO, " · ").slice(0, 2);
+        const barH = 32;
+        const barTop = B - cov.length * covO.lineHeight - 10 - barH;
+        drawBarcode(ctx, seed, RX, barTop, 230, barH);
+        draw(ctx, "THANK YOU", RR, barTop, { size: 15, family: "mono", weight: 500, color: ink, align: "right", spacing: 1 });
+        draw(ctx, "npx agentyear", RR, barTop + 18, { size: 13, family: "mono", color: R_INK.soft, align: "right" });
+        cov.forEach(function (l, i) { draw(ctx, l, RX, B - (cov.length - i) * covO.lineHeight, covO); });
+
+        draw(ctx, evidenceTitle(p.evidence, card.year).toUpperCase(), RX, sy, Object.assign({ maxWidth: RR - RX }, head));
+        sy += head.lineHeight + 4;
+        const evO = Object.assign({}, statO);
+        drawReceiptEvidence(ctx, p.evidence, RX, sy, RR - RX, Math.max(24, Math.min(64, barTop - 16 - sy)), evO);
+      }
+
+      // ---------- the one renderer: preview and export share this canvas ----------
+
+      // A theme draws the persona card model in its own layout, palette and type. It never chooses the data.
+      const THEMES = {
+        editorial: { file: "", horizontal: drawHorizontal, story: drawStory },
+        receipt: { file: "-receipt", horizontal: drawReceiptHorizontal, story: drawReceiptStory },
+      };
+      const NUMBERS = { horizontal: drawNumbersHorizontal, story: drawNumbersStory };
+
+      function renderCard(canvas, card, view, format, theme) {
         const f = FORMATS[format];
         canvas.width = f.width;
         canvas.height = f.height;
@@ -1438,7 +1849,7 @@
         const ctx = canvas.getContext("2d");
         ctx.fillStyle = C.bg;
         ctx.fillRect(0, 0, f.width, f.height);
-        RENDERERS[view][format](ctx, card);
+        (view === "numbers" ? NUMBERS : THEMES[theme])[format](ctx, card);
       }
 
       // ---------- studio ----------
@@ -1468,9 +1879,15 @@
         document.getElementById("btn-horizontal").setAttribute("aria-pressed", String(state.format === "horizontal"));
         document.getElementById("btn-story").setAttribute("aria-pressed", String(state.format === "story"));
         document.getElementById("btn-hide-usd").setAttribute("aria-pressed", String(state.hideUsd));
+        Object.keys(THEMES).forEach(function (id) {
+          const btn = document.getElementById("btn-theme-" + id);
+          btn.setAttribute("aria-pressed", String(state.view === "persona" && state.theme === id));
+          btn.disabled = state.view !== "persona";
+          btn.title = state.view === "persona" ? "" : "Themes restyle the Persona card";
+        });
         if (!state.report) return;
         const card = currentCard();
-        renderCard(canvas, card, state.view, state.format);
+        renderCard(canvas, card, state.view, state.format, state.theme);
         canvas.setAttribute(
           "aria-label",
           state.view === "numbers"
@@ -1630,7 +2047,7 @@
       }
 
       function exportName() {
-        const viewPart = state.view === "numbers" ? "-numbers" : "";
+        const viewPart = state.view === "numbers" ? "-numbers" : THEMES[state.theme].file;
         return "agentyear-" + state.report.year + viewPart + FORMATS[state.format].file + ".png";
       }
       function exportSize() {
@@ -1659,6 +2076,29 @@
           if (card.readWriteInsight) rows.push(["Read/write insight", card.readWriteInsight]);
           rows.push(["Date span", card.span], ["Footer", card.coverage]);
           return rows;
+        }
+        if (state.theme === "receipt") {
+          const rows = [
+            ["Persona", card.persona.title],
+            ["Persona line", card.persona.line],
+            ["Output tokens", card.hero],
+            [
+              "Line items",
+              card.lineItems.map(function (i) { return i.label + " " + i.tokens + (i.price ? " · " + i.price : ""); }).join(", ") || "None",
+            ],
+            ["Total tokens", card.processed],
+          ];
+          if (card.bill) {
+            rows.push(["Subtotal", card.bill.subtotal]);
+            if (card.bill.discount) rows.push(["Cache discount", card.bill.discount]);
+            rows.push(["Total", card.bill.total]);
+          }
+          return rows.concat(card.activityStats, [
+            ["Evidence", evidenceTitle(card.persona.evidence, card.year)],
+          ].concat(showsTopModels(card) ? [["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]] : [], [
+            ["Date span", card.span],
+            ["Footer", card.coverage],
+          ]));
         }
         return [
           ["Persona", card.persona.title],
@@ -1737,6 +2177,13 @@
         state.format = "story";
         render();
         if (dialog.open) renderPrivacy();
+      });
+      Object.keys(THEMES).forEach(function (id) {
+        document.getElementById("btn-theme-" + id).addEventListener("click", function () {
+          state.theme = id;
+          render();
+          if (dialog.open) renderPrivacy();
+        });
       });
       document.getElementById("btn-hide-usd").addEventListener("click", function () {
         state.hideUsd = !state.hideUsd;

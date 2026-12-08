@@ -444,6 +444,13 @@ describe("studio loopback server E2E", () => {
       arc: () => {},
       fill: () => {},
       stroke: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      closePath: () => {},
+      save: () => {},
+      restore: () => {},
+      translate: () => {},
+      rotate: () => {},
       measureText: (str: string) => ({
         width: str.length * 7,
         fontBoundingBoxAscent: 12,
@@ -967,6 +974,64 @@ describe("studio loopback server E2E", () => {
       expect(noCacheWrite.drawnCanvasStrings.join(" ")).toContain("Cache read");
     },
   );
+
+  it("prints the Receipt theme for every evidence kind in both formats, and Hide USD drops every price line", async () => {
+    const base = createSampleReport();
+    const days = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+    const evidences: RecapReport["persona"]["evidence"][] = [
+      { kind: "multi-agent-days", year: 2026, dailyAgentCounts: days(365, (i) => i % 3), lastDayIndex: 364 },
+      { kind: "hours", sessionsByHour: days(24, (h) => h), highlightHours: [22, 23] },
+      { kind: "streak-grid", year: 2026, dailyOutputTokens: days(365, (i) => (i % 2 ? 10 : null)), lastDayIndex: 364, streakStartIndex: 10, streakEndIndex: 40 },
+      { kind: "weekdays", activeDaysByWeekday: [1, 2, 3, 4, 5, 6, 7] },
+      { kind: "longest-sessions", durationsMs: [9e6, 5e6, 1e6], highlightAboveMs: 4e6 },
+      { kind: "sessions-per-day", activeDaysBySessionCount: [5, 4, 3, 2, 1, 1, 1, 9], highlightFrom: 8 },
+      { kind: "agent-models", provider: "claude", models: [{ model: "claude-sonnet-4-5", share: 1 }] },
+      { kind: "day-grid", year: 2026, dailyOutputTokens: days(365, (i) => (i % 5 ? 10 : null)), lastDayIndex: 364 },
+    ];
+    const titles: Record<(typeof evidences)[number]["kind"], string> = {
+      "multi-agent-days": "DAYS WITH 2+ AGENTS · 50%",
+      hours: "SESSIONS BY HOUR OF DAY",
+      "streak-grid": "EVERY DAY OF 2026 · LONGEST STREAK HIGHLIGHTED",
+      weekdays: "ACTIVE DAYS BY WEEKDAY",
+      "longest-sessions": "YOUR LONGEST SESSIONS",
+      "sessions-per-day": "ACTIVE DAYS BY SESSIONS PER DAY",
+      "agent-models": "MODELS INSIDE CLAUDE CODE",
+      "day-grid": "EVERY DAY OF 2026",
+    };
+    for (const evidence of evidences) {
+      const page = await runStudioPage({ ...base, persona: { ...base.persona, evidence } });
+      const receipt = page.elementsById.get("btn-theme-receipt")!;
+      for (const format of ["btn-horizontal", "btn-story"]) {
+        page.elementsById.get(format)!.click();
+        page.drawnCanvasStrings.length = 0;
+        receipt.click();
+        expect(receipt.getAttribute("aria-pressed")).toBe("true");
+        expect(page.drawnCanvasStrings).toEqual(expect.arrayContaining(["AGENTYEAR", "CLAUDE CODE", "SUBTOTAL", "TOTAL", "SERVED BY"]));
+        expect(page.drawnCanvasStrings.some((s) => s.startsWith("$"))).toBe(true);
+        expect(page.drawnCanvasStrings).toContain(titles[evidence.kind]);
+        if (evidence.kind === "agent-models") expect(page.drawnCanvasStrings).toContain("claude-sonnet-4-5");
+      }
+    }
+
+    const page = await runStudioPage(base);
+    page.elementsById.get("btn-theme-receipt")!.click();
+    page.elementsById.get("btn-story")!.click();
+    page.drawnCanvasStrings.length = 0;
+    page.elementsById.get("btn-hide-usd")!.click();
+    expect(page.drawnCanvasStrings).toContain("TOTAL TOKENS");
+    expect(page.drawnCanvasStrings).not.toContain("SUBTOTAL");
+    expect(page.drawnCanvasStrings).not.toContain("USD");
+    expect(page.drawnCanvasStrings.filter((s) => s.includes("$"))).toEqual([]);
+
+    page.elementsById.get("btn-whats-on-card")!.click();
+    const privacy = collectText(page.elementsById.get("privacy-body")!);
+    expect(privacy).toContain("Line items");
+    expect(privacy).not.toContain("$");
+
+    page.elementsById.get("btn-view-numbers")!.click();
+    expect(page.elementsById.get("btn-theme-receipt")!.disabled).toBe(true);
+    expect(page.elementsById.get("btn-theme-receipt")!.getAttribute("aria-pressed")).toBe("false");
+  });
 
   it("renders Grok Build and Grok Bot labels and distinct colors in the studio", async () => {
     const grokReport = aggregateRecap({

@@ -39,7 +39,7 @@ npx agentyear
 
 No Node installed? `bunx agentyear` works if you have Bun; otherwise install [Node 22+](https://nodejs.org).
 
-agentyear reads the session history your agents already keep on disk, prints a summary in the terminal, and opens a local page where you can export your recap card as a PNG, in landscape or story format. Hide the dollar amounts with one click before you share it.
+agentyear reads the session history your agents already keep on disk, prints a summary in the terminal, and opens a local page where you can export your recap card as a PNG, in landscape or story format, as the editorial card or a thermal-paper receipt. Hide the dollar amounts with one click before you share it.
 
 You also get a persona for your year, picked from how you actually worked: Multi-Agent Conductor, Night Owl, Early Bird, Relentless Shipper, Weekend Warrior, Marathoner, Sprinter, Loyalist or Daily Builder. Each one comes with the number that earned it.
 
