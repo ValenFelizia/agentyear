@@ -56,6 +56,25 @@ export function pickPrimaryModel(models: Readonly<Record<string, NormalizedToken
   return bestModel;
 }
 
+const YEAR_PIECE_SUFFIX = /@\d{4}$/;
+
+/** Names the piece of a session that falls in a later local year than its first usage. */
+export function yearPieceSessionId(sessionId: string, year: string): string {
+  return `${sessionId}@${year}`;
+}
+
+/** Inverse of `yearPieceSessionId`: the session a yearly piece was split from. */
+export function baseSessionId(sessionId: string): string {
+  return sessionId.replace(YEAR_PIECE_SUFFIX, "");
+}
+
+/** A provider-reported charge counts as usage even when the row reports no tokens. */
+export function hasRecordedUsage(
+  record: Pick<NormalizedSessionRecord, "totals" | "costUsd" | "pricingVersion">,
+): boolean {
+  return totalTokenCount(record.totals) > 0 || (record.pricingVersion === "reported" && (record.costUsd ?? 0) > 0);
+}
+
 export function isSessionAncestorId(value: unknown): value is string {
   return typeof value === "string" && /^[\w-]+$/.test(value);
 }
@@ -216,7 +235,7 @@ function collectSessionFamilies(records: readonly NormalizedSessionRecord[], byY
 }
 
 function hasUsage(record: NormalizedSessionRecord): boolean {
-  return record.run === undefined || totalTokenCount(record.totals) > 0;
+  return record.run === undefined || hasRecordedUsage(record);
 }
 
 function activityDays(
@@ -276,7 +295,7 @@ export function collectActivityByDay(records: readonly NormalizedSessionRecord[]
 }
 
 export function groupSessionRuns(records: readonly NormalizedSessionRecord[]): GroupedSession[] {
-  return collectSessionFamilies(records)
+  return collectSessionFamilies(records, true)
     .filter(([, members]) => members.some(hasUsage))
     .map(([root, members]) => mergeFamily(root, members));
 }

@@ -1,5 +1,5 @@
-import { withRunMetadata } from "./sessionRuns.js";
-import { totalTokenCount } from "./tokens.js";
+import { formatLocalDay } from "./normalize.js";
+import { baseSessionId, hasRecordedUsage, withRunMetadata } from "./sessionRuns.js";
 import type { NormalizedSessionRecord, RecordOrigin } from "./types.js";
 
 const ORIGIN_PRECEDENCE: Readonly<Record<RecordOrigin, number>> = {
@@ -50,19 +50,47 @@ function effectivePrecedence(entry: TaggedSessionRecord): number {
   return ORIGIN_PRECEDENCE[entry.origin];
 }
 
+/**
+ * Identifies a session's usage in one local year, so a source that saw the
+ * whole session (`S` plus `S@2027`) and one that saw only its later turns
+ * (`S` starting in 2027) dedupe against each other.
+ */
 export function sessionDedupeKey(
-  record: Pick<NormalizedSessionRecord, "hostId" | "provider" | "sessionId">,
+  record: Pick<NormalizedSessionRecord, "hostId" | "provider" | "sessionId" | "localDay">,
 ): string {
-  return JSON.stringify([record.hostId, record.provider, record.sessionId]);
+  return JSON.stringify([
+    record.hostId, record.provider, baseSessionId(record.sessionId), record.localDay.slice(0, 4),
+  ]);
+}
+
+function endsInLaterYear(record: NormalizedSessionRecord): boolean {
+  try {
+    return formatLocalDay(record.endedAtUtc, record.hostTimeZone).slice(0, 4) > record.localDay.slice(0, 4);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Archives written before sessions were split by year hold a whole session
+ * that crosses New Year under its start year. The start-year piece of a rescan
+ * of that session replaces it, or the later years' pieces count twice.
+ */
+function replacesUnsplitArchive(split: TaggedSessionRecord, unsplit: TaggedSessionRecord): boolean {
+  return split.record.sessionId === unsplit.record.sessionId &&
+    effectivePrecedence(split) >= effectivePrecedence(unsplit) &&
+    endsInLaterYear(unsplit.record) && !endsInLaterYear(split.record);
 }
 
 export function shouldReplaceSession(
   existing: TaggedSessionRecord,
   candidate: TaggedSessionRecord,
 ): boolean {
+  if (replacesUnsplitArchive(candidate, existing)) return true;
+  if (replacesUnsplitArchive(existing, candidate)) return false;
   if (existing.record.run !== undefined || candidate.record.run !== undefined) {
-    const existingHasUsage = totalTokenCount(existing.record.totals) > 0;
-    const candidateHasUsage = totalTokenCount(candidate.record.totals) > 0;
+    const existingHasUsage = hasRecordedUsage(existing.record);
+    const candidateHasUsage = hasRecordedUsage(candidate.record);
     if (existingHasUsage !== candidateHasUsage) return candidateHasUsage;
   }
   const existingPrecedence = effectivePrecedence(existing);
@@ -125,6 +153,9 @@ export function shouldUpsertLedgerSession(
   existing: TaggedSessionRecord,
   candidate: TaggedSessionRecord,
 ): boolean {
+  if (replacesUnsplitArchive(candidate, existing)) {
+    return true;
+  }
   const existingPrecedence = effectivePrecedence(existing);
   const candidatePrecedence = effectivePrecedence(candidate);
 
@@ -140,8 +171,8 @@ export function shouldUpsertLedgerSession(
   const candidateOutput = candidate.record.totals.outputTokens;
   if (
     candidate.record.run !== undefined &&
-    totalTokenCount(candidate.record.totals) === 0 &&
-    totalTokenCount(existing.record.totals) > 0
+    !hasRecordedUsage(candidate.record) &&
+    hasRecordedUsage(existing.record)
   ) {
     return false;
   }

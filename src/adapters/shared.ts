@@ -11,6 +11,7 @@ import {
   isSessionAncestorId,
   pickPrimaryModel,
   sumActivitySpans,
+  yearPieceSessionId,
 } from "../domain/sessionRuns.js";
 import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "../domain/tokens.js";
 import type {
@@ -264,12 +265,17 @@ function summarizeUsage(usage: readonly UsageEntry[]): Pick<RecordInput, "models
   return reportedCostUsd === undefined ? { models } : { models, reportedCostUsd };
 }
 
+function isCountedUsage(entry: UsageEntry): boolean {
+  return totalTokenCount(entry.tokens) > 0 || (entry.reportedCostUsd ?? 0) > 0;
+}
+
 /**
  * Builds one record per local calendar year that has usage, so a session
- * resumed after New Year counts each turn in the year it happened. The start
- * year keeps the session ID. Later years get `<sessionId>@<year>` and, when the
- * ID is ledger-safe, the original session as their first ancestor, so recaps
- * group them with the session's subagent runs.
+ * resumed after New Year counts each turn in the year it happened. The earliest
+ * year with usage keeps the session ID and its behavior. Later years get
+ * `yearPieceSessionId` IDs and, when the ID is ledger-safe, the original session
+ * as their first ancestor, so recaps group them with the session's subagent runs.
+ * Activity in a year without usage joins the nearest earlier piece.
  */
 export function buildSessionRecords(input: SessionBuildInput): NormalizedSessionRecord[] {
   const startMs = Math.min(input.startedAtMs, input.endedAtMs);
@@ -286,52 +292,48 @@ export function buildSessionRecords(input: SessionBuildInput): NormalizedSession
     const year = localYear(ms);
     return year > startYear ? year : startYear;
   };
-  const pieces = new Map<string, { usage: UsageEntry[]; activity: number[] }>([
-    [startYear, { usage: [], activity: [] }],
-  ]);
-  for (const entry of input.usage) {
-    const year = yearOf(entry.atMs);
-    let piece = pieces.get(year);
-    if (piece === undefined) {
-      piece = { usage: [], activity: [] };
-      pieces.set(year, piece);
-    }
-    piece.usage.push(entry);
-  }
-
-  if (pieces.size === 1) {
+  const usageYears = [...new Set(input.usage.filter(isCountedUsage).map((entry) => yearOf(entry.atMs)))].sort();
+  const firstYear = usageYears[0];
+  const lastYear = usageYears.at(-1);
+  if (firstYear === undefined || (usageYears.length === 1 && firstYear === startYear)) {
     const record = buildSessionRecord({ ...input, ...summarizeUsage(input.usage) });
     return record === null ? [] : [record];
   }
 
-  for (const timestampMs of input.activityTimestampsMs) {
-    (pieces.get(yearOf(timestampMs)) ?? pieces.get(startYear)!).activity.push(timestampMs);
-  }
-  const years = [...pieces.keys()].sort();
-  const lastYear = years[years.length - 1];
-  const records: NormalizedSessionRecord[] = [];
-  for (const year of years) {
+  const pieces = new Map(usageYears.map((year) => [year, {
+    usage: [] as UsageEntry[],
+    activity: [] as number[],
+    firstOwnMs: Number.POSITIVE_INFINITY,
+    lastMs: Number.NEGATIVE_INFINITY,
+  }]));
+  const place = (ms: number | null) => {
+    const own = yearOf(ms);
+    const year = usageYears.findLast((candidate) => candidate <= own) ?? firstYear;
     const piece = pieces.get(year)!;
-    const isStart = year === startYear;
-    let firstMs = Number.POSITIVE_INFINITY;
-    let lastMs = Number.NEGATIVE_INFINITY;
-    for (const ms of [...piece.activity, ...piece.usage.map((entry) => entry.atMs ?? startMs)]) {
-      firstMs = Math.min(firstMs, ms);
-      lastMs = Math.max(lastMs, ms);
-    }
-    const pieceStartMs = isStart ? startMs : firstMs;
+    const at = ms !== null && Number.isFinite(ms) ? ms : startMs;
+    if (own === year) piece.firstOwnMs = Math.min(piece.firstOwnMs, at);
+    piece.lastMs = Math.max(piece.lastMs, at);
+    return piece;
+  };
+  for (const entry of input.usage) place(entry.atMs).usage.push(entry);
+  for (const timestampMs of input.activityTimestampsMs) place(timestampMs).activity.push(timestampMs);
+
+  const records: NormalizedSessionRecord[] = [];
+  for (const [year, piece] of pieces) {
+    const isFirst = year === firstYear;
+    const pieceStartMs = year === startYear ? startMs : piece.firstOwnMs;
     const record = buildSessionRecord({
       ...input,
       ...summarizeUsage(piece.usage),
-      sessionId: isStart ? sessionId : `${sessionId}@${year}`,
+      sessionId: isFirst ? sessionId : yearPieceSessionId(sessionId, year),
       startedAtMs: pieceStartMs,
-      endedAtMs: year === lastYear ? endMs : Math.max(pieceStartMs, lastMs),
+      endedAtMs: year === lastYear ? endMs : Math.max(pieceStartMs, piece.lastMs),
       activityTimestampsMs: piece.activity,
-      // Adapters count messages and tool calls per session, not per turn, so they stay with the start.
-      behavior: isStart ? input.behavior : null,
+      // Adapters count messages and tool calls per session, not per turn, so they stay with the first piece.
+      behavior: isFirst ? input.behavior : null,
     });
     if (record === null) continue;
-    records.push(isStart || !isSessionAncestorId(sessionId)
+    records.push(isFirst || !isSessionAncestorId(sessionId)
       ? record
       : { ...record, run: { ...record.run, ancestorIds: [sessionId] } });
   }
@@ -367,7 +369,7 @@ function buildSessionRecord(
     totals = sumTokens(totals, tokens);
   }
 
-  if (!input.trackRun && totalTokenCount(totals) === 0) {
+  if (!input.trackRun && totalTokenCount(totals) === 0 && !((input.reportedCostUsd ?? 0) > 0)) {
     return null;
   }
 
