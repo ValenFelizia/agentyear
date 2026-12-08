@@ -216,3 +216,30 @@ it("dates a request by its own timestamp, not a fallback copy's", async () => {
   expect((await antigravityRecap(homeDir, "2026")).antigravity?.tokens.outputTokens).toBe(40);
   expect((await antigravityRecap(homeDir, "2025")).antigravity).toBeUndefined();
 });
+
+it("keeps the parts of a multi-part generation apart when its step rows are missing", async () => {
+  const { homeDir, userdata, strings } = await setup();
+  const row = (part: string, uncached: number, output: number) =>
+    usageRow(strings, { ts: "2026-10-05T09:02:00Z", model: "gemini-4-neon", session: LEGACY, uncached, cached: 0, output, copyId: `antigravity:${LEGACY}:${part}` });
+  await writeCache(userdata, strings, {
+    [`${LEGACY}.db`]: { f: "1:1:1/-", m: [[7, null]], c: [row("generation:6:0", 40, 16), row("generation:6:1", 20, 8), row("generation:6:2", 20, 8)] },
+  });
+
+  const { antigravity } = await antigravityRecap(homeDir);
+  expect(antigravity?.tokens).toMatchObject({ uncachedInputTokens: 40, outputTokens: 16 });
+});
+
+it("marks Antigravity coverage partial when another T3 source contributes and this cache is unreadable", async () => {
+  const { homeDir, userdata } = await setup();
+  await mkdir(userdata, { recursive: true });
+  await writeFile(path.join(userdata, "usage-scan-cache-v18.json"), JSON.stringify({
+    version: 18, models: ["gemini-4-neon"], sessions: [WITH_TOKENS],
+    coveredSince: { antigravity: Date.parse("2025-01-01T00:00:00Z") },
+    files: { scanned: { p: "antigravity", r: [[Date.parse("2026-11-20T10:01:00Z"), 0, 0, 100, 900, 0, 50, 0]] } },
+  }));
+  await writeFile(path.join(userdata, "usage-antigravity-cache-v1.json"), "{ not json");
+
+  const { antigravity } = await antigravityRecap(homeDir);
+  expect(antigravity?.sessionCount).toBe(1);
+  expect(antigravity?.coverage.partial).toBe(true);
+});

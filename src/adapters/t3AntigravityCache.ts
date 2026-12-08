@@ -203,8 +203,9 @@ function mergeCopiesWithoutRequestIds(rows: readonly UsageRow[]): UsageRow[] {
       groups.set(countsKey, group);
     }
     const entries = kind === "generation" ? group.generation : group.step;
-    const existing = entries.get(entry);
-    entries.set(entry, existing ? mergeCopies(existing, row) : row);
+    const entryKey = kind === "generation" && multiPart.has(entry) ? `${entry}:${part}` : entry;
+    const existing = entries.get(entryKey);
+    entries.set(entryKey, existing ? mergeCopies(existing, row) : row);
   }
 
   const requests: UsageRow[] = [];
@@ -284,7 +285,7 @@ export async function scanT3AntigravityCache(
     }));
   }
 
-  const coverage: ProviderCoverage[] = sessions.length === 0 ? [] : [
+  const coverage: ProviderCoverage[] = sessions.length === 0 && warnings.length === 0 ? [] : [
     deriveProviderCoverage({
       provider: "antigravity",
       source: "t3-cache",
