@@ -1,4 +1,4 @@
-import { lookupModelRate } from "../pricing/pricing.js";
+import { isBundledModelId } from "../pricing/pricing.js";
 import type { PersonaResult, RecapReport } from "./types.js";
 
 /** Built-in tools of the supported agents, lowercased, plus aggregate's canonical names. */
@@ -33,6 +33,13 @@ const PUBLIC_TOOL_NAMES: ReadonlySet<string> = new Set([
   "toolsearch",
   "taskoutput",
   "taskstop",
+  "taskcreate",
+  "taskupdate",
+  "tasklist",
+  "taskget",
+  "monitor",
+  "sendmessage",
+  "listmcpresourcestool",
   "exec",
   "exec_command",
   "write_stdin",
@@ -42,11 +49,17 @@ const PUBLIC_TOOL_NAMES: ReadonlySet<string> = new Set([
   "view_image",
   "web_search",
   "spawn_agent",
+  "shell_command",
+  "wait",
+  "wait_agent",
+  "close_agent",
+  "list_mcp_resources",
   "patch",
   "codesearch",
   "question",
   "lsp",
   "batch",
+  "subagent",
   "read_file",
   "write_file",
   "edit_file",
@@ -70,10 +83,12 @@ const PUBLIC_TOOL_NAMES: ReadonlySet<string> = new Set([
   "search_web",
   "browser_subagent",
   "generate_image",
+  "task_boundary",
+  "notify_user",
 ]);
 
 function isPublicModel(model: string): boolean {
-  return model === "unknown" || lookupModelRate(model) !== null;
+  return model === "unknown" || isBundledModelId(model);
 }
 
 function isPublicTool(name: string): boolean {
@@ -99,13 +114,9 @@ function modelLabels(report: RecapReport): string[] {
   ];
 }
 
-/** Model and tool labels agentyear does not recognize, in order of first appearance. */
-export function listPrivateNames(report: RecapReport): string[] {
-  const names = [
-    ...modelLabels(report).filter((m) => !isPublicModel(m)),
-    ...report.topTools.map((t) => t.name).filter((t) => !isPublicTool(t)),
-  ];
-  return [...new Set(names)];
+/** Model labels agentyear does not recognize, in order of first appearance. */
+export function listPrivateModels(report: RecapReport): string[] {
+  return [...new Set(modelLabels(report).filter((m) => !isPublicModel(m)))];
 }
 
 function aliasMap(labels: readonly string[], isPublic: (label: string) => boolean, kind: string) {
@@ -131,15 +142,17 @@ export function hidePrivateNames(report: RecapReport): RecapReport {
     "tool",
   );
   const model = (name: string): string => models.get(name) ?? name;
-  const byLengthDesc = [...models].sort(([a], [b]) => b.length - a.length);
 
+  // Only the single-provider Loyalist line names a model, always as `${top} wrote ...`.
   const persona = <P extends PersonaResult | null>(p: P): P => {
-    if (p === null) return p;
-    const line = byLengthDesc.reduce((text, [name, alias]) => text.split(name).join(alias), p.line);
-    const evidence =
-      p.evidence.kind === "agent-models"
-        ? { ...p.evidence, models: p.evidence.models.map((m) => ({ ...m, model: model(m.model) })) }
-        : p.evidence;
+    if (p === null || p.evidence.kind !== "agent-models") return p;
+    const top = p.evidence.models[0]?.model;
+    const prefix = `${top} wrote `;
+    const line =
+      top !== undefined && models.has(top) && p.line.startsWith(prefix)
+        ? `${model(top)} wrote ${p.line.slice(prefix.length)}`
+        : p.line;
+    const evidence = { ...p.evidence, models: p.evidence.models.map((m) => ({ ...m, model: model(m.model) })) };
     return { ...p, line, evidence };
   };
 

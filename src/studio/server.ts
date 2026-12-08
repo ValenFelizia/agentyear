@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { formatActiveDuration } from "../domain/duration.js";
-import { listPrivateNames } from "../domain/privateNames.js";
+import { listPrivateModels } from "../domain/privateNames.js";
 import type { RecapReport } from "../domain/types.js";
 
 const LOOPBACK_HOST = "127.0.0.1" as const;
@@ -235,7 +235,6 @@ export async function startStudioServer(
   const requestedPort = options.port ?? 0;
   const idleTimeoutMs = options.idleTimeoutMs ?? 0;
   const html = options.templateHtml ?? (await loadStudioTemplate());
-  const reportJson = JSON.stringify(options.report);
   const token = randomBytes(32).toString("base64url");
   // The launch token redeems once for a separate session value, so a leaked link stops working.
   let launchDigest: Buffer | null = digest(token);
@@ -254,9 +253,12 @@ export async function startStudioServer(
       await rm(file, { force: true }).catch(() => {});
     }
   };
-  const namesJson = JSON.stringify({
-    hidden: options.namesHidden === true,
-    privateNames: listPrivateNames(options.report),
+  const reportJson = JSON.stringify({
+    ...options.report,
+    studioNames: {
+      hidden: options.namesHidden === true,
+      privateModels: listPrivateModels(options.report),
+    },
   });
 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -337,16 +339,6 @@ export async function startStudioServer(
         "X-Content-Type-Options": "nosniff",
       });
       res.end(reportJson);
-      return;
-    }
-
-    if (pathname === "/api/names.json") {
-      res.writeHead(200, {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      });
-      res.end(namesJson);
       return;
     }
 

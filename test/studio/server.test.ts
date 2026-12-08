@@ -191,7 +191,7 @@ describe("studio loopback server E2E", () => {
     expect(altText).not.toContain("$");
   });
 
-  it("serves studio HTML and exact RecapReport JSON on 127.0.0.1 with no-store headers, 404/405 handling, and clean shutdown", async () => {
+  it("serves studio HTML and RecapReport JSON on 127.0.0.1 with no-store headers, 404/405 handling, and clean shutdown", async () => {
     const report = createSampleReport();
     const customHtml = "<!doctype html><html><body>agentyear-test-studio</body></html>";
     const handle = await startStudioServer({
@@ -224,7 +224,7 @@ describe("studio loopback server E2E", () => {
     );
     expect(apiRes.headers.get("cache-control")).toBe("no-store");
     const payload = (await apiRes.json()) as RecapReport;
-    expect(payload).toEqual(report);
+    expect(payload).toMatchObject(report);
     expect(payload.persona).toMatchObject({
       id: "loyalist",
       line: "claude-sonnet-4-5 wrote 100% of your output.",
@@ -321,7 +321,7 @@ describe("studio loopback server E2E", () => {
         const studioFetch = await openStudioSession(handle.url);
         const res = await studioFetch("/api/recap.json");
         expect(res.status).toBe(200);
-        expect((await res.json()) as RecapReport).toEqual(report);
+        expect((await res.json()) as RecapReport).toMatchObject(report);
 
         const deadline = Date.now() + 5_000;
         let stopped = false;

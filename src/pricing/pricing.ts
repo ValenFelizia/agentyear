@@ -48,13 +48,13 @@ const PROVIDER_PREFIXES: readonly string[] = [
   "azure/",
 ];
 
+const DATED_TAIL_PATTERNS: readonly RegExp[] = [/@\d{8}$/, /-\d{4}-\d{2}-\d{2}$/, /-\d{8}$/];
+
 const TRAILING_TAG_PATTERNS: readonly RegExp[] = [
   /\[\d+[km]\]$/,
   /:(thinking|free)$/,
   /-thinking$/,
-  /@\d{8}$/,
-  /-\d{4}-\d{2}-\d{2}$/,
-  /-\d{8}$/,
+  ...DATED_TAIL_PATTERNS,
 ];
 
 const CLAUDE_FAMILY_PREFIX = /^(?:claude|opus|sonnet|haiku)-/;
@@ -265,6 +265,27 @@ function resolveBoundedPrefix(
     rate: bestMatch.rate,
     pricingVersion: snapshot.pricingVersion,
   };
+}
+
+/**
+ * Whether `modelId` is, character for character, a bundled snapshot key or
+ * alias, optionally followed by one dated tail (`-2025-08-07`, `-20250929`,
+ * `@20250929`). Unlike `lookupModelRate`, it does no case folding or other
+ * normalization, so a custom ID that merely prices like a known model is not
+ * treated as that model.
+ */
+export function isBundledModelId(
+  modelId: string,
+  snapshot: PricingSnapshot = DEFAULT_PRICING_SNAPSHOT,
+): boolean {
+  const isKey = (key: string): boolean =>
+    Object.hasOwn(snapshot.models, key) ||
+    (snapshot.aliases !== undefined && Object.hasOwn(snapshot.aliases, key));
+  if (isKey(modelId)) return true;
+  return DATED_TAIL_PATTERNS.some((pattern) => {
+    const base = modelId.replace(pattern, "");
+    return base !== modelId && isKey(base);
+  });
 }
 
 /**

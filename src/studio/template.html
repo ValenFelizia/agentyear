@@ -275,7 +275,7 @@
       const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
       const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-      const state = { report: null, view: "persona", format: "horizontal", theme: "poster", period: "week", hideUsd: false, showAlternate: false, names: null };
+      const state = { report: null, view: "persona", format: "horizontal", theme: "poster", period: "week", hideUsd: false, showAlternate: false };
 
       // ---------- formatting ----------
 
@@ -2258,22 +2258,39 @@
         ]);
       }
 
-      function privacyNamesNote(names) {
-        if (!names || !Array.isArray(names.privateNames)) return "";
-        if (names.hidden) return "Model and tool names agentyear doesn't recognize are replaced with aliases like Custom model 1.";
-        if (names.privateNames.length === 0) return "Model and tool names are public ones agentyear recognizes.";
-        const listed = names.privateNames.slice(0, 3).join(", ") + (names.privateNames.length > 3 ? " and " + (names.privateNames.length - 3) + " more" : "");
-        return "Custom model or tool names can appear: " + listed + ". Run npx agentyear --hide-private-names to replace them.";
+      // Mirrors what the card draws: evidence models, the Top model stat, and the Top models list where shown.
+      function cardModelLabels(card) {
+        if (state.view === "numbers") return [];
+        const labels = [];
+        const ev = card.persona.evidence;
+        if (ev && ev.kind === "agent-models") (ev.models || []).slice(0, 5).forEach(function (m) { labels.push(m.model); });
+        if (state.report.topModel) labels.push(state.report.topModel.model);
+        const showsList = state.theme === "receipt" ? showsTopModels(card) : card.persona.id === "multi-agent-conductor";
+        if (showsList) card.topModels.forEach(function (m) { labels.push(m.model); });
+        return labels.filter(function (m, i) { return labels.indexOf(m) === i; });
+      }
+
+      function privacyNamesNote(card) {
+        const names = state.report.studioNames;
+        if (!names || !Array.isArray(names.privateModels)) return "";
+        const tools = " Tool names appear only in JSON and terminal output.";
+        const labels = cardModelLabels(card);
+        if (labels.length === 0) return "This card shows no model names." + tools;
+        const custom = labels.filter(function (m) { return names.privateModels.indexOf(m) !== -1; });
+        if (custom.length === 0) return "Every model name on this card is one agentyear recognizes." + tools;
+        if (names.hidden) return "Model names agentyear doesn't recognize appear as " + custom.join(", ") + "." + tools;
+        return "This card shows model names agentyear doesn't recognize: " + custom.join(", ") + ". Run npx agentyear --hide-private-names to replace them." + tools;
       }
 
       function renderPrivacy() {
-        const rows = privacyRows(currentCard());
+        const card = currentCard();
+        const rows = privacyRows(card);
         const body = document.getElementById("privacy-body");
         body.textContent = "";
         const intro = document.createElement("p");
         intro.textContent = "No prompts, repo names or file paths. The card shows only these aggregates, drawn locally in your browser:";
         body.append(intro);
-        const namesNote = privacyNamesNote(state.names);
+        const namesNote = privacyNamesNote(card);
         if (namesNote) {
           const note = document.createElement("p");
           note.textContent = namesNote;
@@ -2294,16 +2311,11 @@
       async function start() {
         const status = document.getElementById("status");
         try {
-          const [res, names] = await Promise.all([
-            fetch("/api/recap.json", { cache: "no-store" }),
-            fetch("/api/names.json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
-            loadFonts(),
-          ]);
+          const [res] = await Promise.all([fetch("/api/recap.json", { cache: "no-store" }), loadFonts()]);
           if (!res.ok) throw new Error("HTTP " + res.status);
           const report = await res.json();
           if (!report || typeof report.year !== "number" || !report.persona) throw new Error("Unexpected recap payload");
           state.report = report;
-          state.names = names;
         } catch (err) {
           status.textContent = "Could not load the recap: " + (err && err.message ? err.message : String(err));
           return;
