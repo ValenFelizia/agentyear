@@ -10,6 +10,7 @@ import { listCheckedAdapterLocations } from "./adapters/locations.js";
 import { scanAllAdapters } from "./adapters/registry.js";
 import { startProgress } from "./terminal/progress.js";
 import { aggregateRecap } from "./domain/aggregate.js";
+import { hidePrivateNames } from "./domain/privateNames.js";
 import {
   hashWorkspacePath,
   MAX_TARGET_YEAR as MAX_YEAR,
@@ -57,6 +58,9 @@ const USAGE_TEXT = [
   "  -y, --year <YYYY>  Target recap year (defaults to previous year in January)",
   "      --json         Print RecapReport JSON to stdout and exit",
   "      --no-open      Print terminal summary without starting browser studio",
+  "      --hide-private-names",
+  "                     Replace model and tool names agentyear does not recognize",
+  "                     with aliases like \"Custom model 1\" in all output",
   "",
   "Keep options:",
   "      --dry-run      Show planned changes without modifying any files",
@@ -96,6 +100,7 @@ export interface ParsedCliArgs {
   readonly year: number | undefined;
   readonly json: boolean;
   readonly noOpen: boolean;
+  readonly hidePrivateNames: boolean;
   readonly dryRun: boolean;
   readonly yes: boolean;
   readonly hook: boolean;
@@ -179,6 +184,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           year: { type: "string", short: "y" },
           json: { type: "boolean", default: false },
           "no-open": { type: "boolean", default: false },
+          "hide-private-names": { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -197,6 +203,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     year,
     json: Boolean(parsed.values["json"]),
     noOpen: Boolean(parsed.values["no-open"]),
+    hidePrivateNames: Boolean(parsed.values["hide-private-names"]),
     dryRun: Boolean(parsed.values["dry-run"]),
     yes: Boolean(parsed.values["yes"]),
     hook: Boolean(parsed.values["hook"]),
@@ -495,13 +502,14 @@ async function runCommand(
     stopProgress();
   }
 
-  const report = aggregateRecap({
+  const aggregated = aggregateRecap({
     year: targetYear,
     hostTimeZone,
     sessions: scanned.sessions,
     coverage: scanned.coverage,
     generatedAtUtc: now.toISOString(),
   });
+  const report = parsed.hidePrivateNames ? hidePrivateNames(aggregated) : aggregated;
 
   if (parsed.json) {
     stdout(`${JSON.stringify(report, null, 2)}\n`);
@@ -542,6 +550,7 @@ async function runCommand(
     if (!isTTY && keepAlive === undefined) {
       const handle = await startDetachedStudioServer({
         report,
+        namesHidden: parsed.hidePrivateNames,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         launchDir: studioLaunchDir(agentyearHome),
       });
@@ -559,6 +568,7 @@ async function runCommand(
       });
       const handle = await startStudioServer({
         report,
+        namesHidden: parsed.hidePrivateNames,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         onClose: resolveServerClosed,
         launchDir: studioLaunchDir(agentyearHome),

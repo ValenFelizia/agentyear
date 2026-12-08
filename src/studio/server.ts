@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { formatActiveDuration } from "../domain/duration.js";
+import { listPrivateNames } from "../domain/privateNames.js";
 import type { RecapReport } from "../domain/types.js";
 
 const LOOPBACK_HOST = "127.0.0.1" as const;
@@ -38,6 +39,8 @@ const FALLBACK_STUDIO_HTML = `<!doctype html>
 
 export interface StudioServerOptions {
   readonly report: RecapReport;
+  /** Whether `report` already went through `hidePrivateNames`. */
+  readonly namesHidden?: boolean | undefined;
   readonly host?: "127.0.0.1" | undefined;
   readonly port?: number | undefined;
   readonly idleTimeoutMs?: number | undefined;
@@ -57,6 +60,7 @@ export interface StudioServerHandle {
 
 export interface DetachedStudioOptions {
   readonly report: RecapReport;
+  readonly namesHidden?: boolean | undefined;
   readonly idleTimeoutMs: number;
   readonly templateHtml?: string | undefined;
   readonly startTimeoutMs?: number | undefined;
@@ -72,6 +76,7 @@ export interface DetachedStudioHandle {
 
 export interface DetachedStudioRequest {
   readonly report: RecapReport;
+  readonly namesHidden?: boolean | undefined;
   readonly idleTimeoutMs: number;
   readonly templateHtml?: string | undefined;
   readonly launchDir?: string | undefined;
@@ -249,6 +254,10 @@ export async function startStudioServer(
       await rm(file, { force: true }).catch(() => {});
     }
   };
+  const namesJson = JSON.stringify({
+    hidden: options.namesHidden === true,
+    privateNames: listPrivateNames(options.report),
+  });
 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let closePromise: Promise<void> | null = null;
@@ -328,6 +337,16 @@ export async function startStudioServer(
         "X-Content-Type-Options": "nosniff",
       });
       res.end(reportJson);
+      return;
+    }
+
+    if (pathname === "/api/names.json") {
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(namesJson);
       return;
     }
 
@@ -517,6 +536,7 @@ export async function startDetachedStudioServer(
 
     const request: DetachedStudioRequest = {
       report: options.report,
+      namesHidden: options.namesHidden,
       idleTimeoutMs: options.idleTimeoutMs,
       templateHtml: options.templateHtml,
       launchDir: options.launchDir,
