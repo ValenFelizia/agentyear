@@ -83,6 +83,9 @@ Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the di
 | Antigravity | `~/.gemini/antigravity/brain` and platform equivalents | `ANTIGRAVITY_DATA_DIR` |
 | Grok Build, Grok Bot | `~/.t3/userdata/usage-cursor-account-cache-v*.json`, T3 Code's copy of your Cursor account usage | `T3_HOME` |
 | T3 Code scan cache | `~/.t3/userdata/usage-scan-cache-v*.json`, used to fill in pruned sessions | `T3_HOME` |
+| Antigravity via T3 Code | `~/.t3/userdata/usage-antigravity-cache-v*.json`, usage T3 Code reads from Antigravity's conversation databases, for sessions whose transcripts record no tokens | `T3_HOME` |
+
+Antigravity numbers can still differ from T3 Code's usage panel for two reasons. agentyear covers the whole year, while the panel shows only its selected range. Older Antigravity conversations log each request three times, and agentyear counts it once.
 
 The ledger lives in `~/.agentyear` (`AGENTYEAR_HOME` to move it).
 

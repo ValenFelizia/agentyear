@@ -64,7 +64,9 @@ it("counts Antigravity sessions whose transcripts carry no token usage from T3 C
         usageRow(strings, { ts: "2026-10-05T09:01:00Z", model: "gemini-4-neon", session: WITHOUT_TOKENS, uncached: 200, cached: 800, output: 40, keys: ["antigravity:11:req-b"] }),
         // The same request logged again as a step with no model: one request, not two.
         usageRow(strings, { ts: "2026-10-05T09:01:30Z", model: "", session: WITHOUT_TOKENS, uncached: 200, cached: 800, output: 40, keys: ["antigravity:11:req-b"] }),
-        usageRow(strings, { ts: "2026-10-05T09:02:00Z", model: "gemini-4-neon", session: WITHOUT_TOKENS, uncached: 10, cached: 0, output: 5, keys: [] }),
+        // Older conversations have no request ids and log each request three times.
+        ...[0, 1, 2].map(() =>
+          usageRow(strings, { ts: "2026-10-05T09:02:00Z", model: "gemini-4-neon", session: WITHOUT_TOKENS, uncached: 10, cached: 0, output: 5, keys: [] })),
       ],
     },
   };
