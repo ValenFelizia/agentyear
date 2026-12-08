@@ -397,9 +397,7 @@
           lineItems: money.lineItems,
           processed: fmtTokens(report.totalTokens),
           bill: money.bill,
-          mix: providers.slice(0, 4).map(function (p) {
-            return { id: p.provider, label: providerLabel(p.provider), color: providerColor(p.provider), share: num(p.share) };
-          }),
+          mix: agentMix(providers),
           agentCount: providers.length,
           topModels: (Array.isArray(report.models) ? report.models : []).slice(0, 3).map(function (m) {
             return { model: m.model, share: num(m.share) };
@@ -1909,6 +1907,21 @@
         const evRoom = barTop - 12 - sy;
         drawReceiptEvidence(ctx, p.evidence, RX, sy, RR - RX, Math.max(24, Math.min(64, evRoom)),
           Object.assign({}, statO, { lineHeight: Math.min(statO.lineHeight, evRoom / 5) }));
+      }
+
+      // The legend has room for four rows. Past that, the smallest agents fold into one
+      // "N others" row so the donut always closes at 100% and matches the agent count.
+      const MIX_ROWS = 4;
+      function agentMix(providers) {
+        const row = function (p) {
+          return { id: p.provider, label: providerLabel(p.provider), color: providerColor(p.provider), share: num(p.share) };
+        };
+        if (providers.length <= MIX_ROWS) return providers.map(row);
+        const rest = providers.slice(MIX_ROWS - 1);
+        const others = rest.reduce(function (sum, p) { return sum + num(p.share); }, 0);
+        return providers.slice(0, MIX_ROWS - 1).map(row).concat([
+          { id: "others", label: rest.length + " others", color: C.label, share: others },
+        ]);
       }
 
       // ---------- the one renderer: preview and export share this canvas ----------

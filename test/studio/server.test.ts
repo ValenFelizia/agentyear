@@ -1117,6 +1117,42 @@ describe("studio loopback server E2E", () => {
     expect(page.elementsById.get("btn-theme-receipt")!.getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("folds agents past the fourth into one row so the agent mix always adds up to 100%", async () => {
+    const providers = ["grok-build", "claude", "codex", "grok-bot", "antigravity", "opencode"] as const;
+    const outputs = [39, 16, 14, 12, 10, 9];
+    const sessions = providers.map((provider, i) => {
+      const tokens = { uncachedInputTokens: 0, cachedInputTokens: 0, cacheCreationTokens: 0, outputTokens: outputs[i]! * 1_000, reasoningTokens: 0 };
+      const localDay = `2026-09-${String(10 + i).padStart(2, "0")}`;
+      return {
+        schemaVersion: 1 as const,
+        hostId: "host-1",
+        hostTimeZone: "UTC",
+        provider,
+        source: provider === "grok-build" || provider === "grok-bot" ? ("t3-cache" as const) : provider,
+        sessionId: `mix-${i}`,
+        workspaceHash: null,
+        startedAtUtc: `${localDay}T10:00:00.000Z`,
+        endedAtUtc: `${localDay}T10:05:00.000Z`,
+        localDay,
+        primaryModel: `${provider}-model`,
+        models: { [`${provider}-model`]: tokens },
+        totals: tokens,
+        tokenDefinitionApplied: "anthropic-split" as const,
+        costUsd: null,
+        cacheSavingsUsd: null,
+        pricingVersion: "test",
+        behavior: null,
+      };
+    });
+    const report = aggregateRecap({ year: 2026, hostTimeZone: "UTC", generatedAtUtc: "2026-12-06T12:00:00.000Z", sessions });
+    const page = await runStudioPage(report);
+
+    page.elementsById.get("btn-whats-on-card")!.click();
+    const mixRow = collectText(page.elementsById.get("privacy-body")!);
+    expect(mixRow).toContain("Grok Build 39%, Claude Code 16%, Codex 14%, 3 others 31%");
+    expect(page.drawnCanvasStrings).toContain("6");
+  });
+
   it("renders Grok Build and Grok Bot labels and distinct colors in the studio", async () => {
     const grokReport = aggregateRecap({
       year: 2026,
