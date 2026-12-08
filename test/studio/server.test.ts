@@ -116,7 +116,9 @@ describe("studio loopback server E2E", () => {
     const fonts = /const EMBEDDED_FONTS = (\[[^\r\n]+\]);/.exec(html)?.[1];
     expect(fonts).toBeDefined();
     const fontData = [...(fonts ?? "").matchAll(/"data":"([A-Za-z0-9+/=]+)"/g)];
-    expect(fontData).toHaveLength(6);
+    const families = new Set([...(fonts ?? "").matchAll(/"family":"([^"]+)"/g)].map(([, family]) => family));
+    expect(families).toEqual(new Set(["Schibsted Grotesk", "Martian Mono", "Big Shoulders Display"]));
+    expect(fontData).toHaveLength(7);
     for (const [, base64] of fontData) {
       const bytes = Buffer.from(base64 ?? "", "base64");
       expect(bytes.subarray(0, 4).toString("ascii")).toBe("wOF2");

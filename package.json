@@ -48,9 +48,12 @@
     "prepublishOnly": "npm run typecheck && npm run build && npm test"
   },
   "devDependencies": {
+    "@fontsource/big-shoulders-display": "^5.3.1",
     "@fontsource/geist-mono": "^5.3.1",
     "@fontsource/geist-sans": "^5.3.1",
     "@fontsource/instrument-serif": "^5.3.1",
+    "@fontsource/martian-mono": "^5.3.1",
+    "@fontsource/schibsted-grotesk": "^5.3.1",
     "@types/node": "^22.15.0",
     "playwright-core": "1.65.2",
     "typescript": "^5.8.3",

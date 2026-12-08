@@ -14,7 +14,7 @@
       --text: #ecebe6;
       --muted: #9a978f;
       --faint: #64625d;
-      font-family: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-family: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
     }
@@ -40,7 +40,7 @@
     .seg button:last-child { border-radius: 0 7px 7px 0; }
     .seg button + button { border-left: 1px solid var(--line); }
     .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 0; }
-    #card { display: block; font-variant-numeric: tabular-nums; border-radius: 10px; box-shadow: 0 0 0 1px #1d1c20, 0 24px 60px rgba(0, 0, 0, .45); }
+    #card { display: block; border-radius: 10px; box-shadow: 0 0 0 1px #1d1c20, 0 24px 60px rgba(0, 0, 0, .45); }
     #card[hidden] { display: none; }
     #card[data-format="horizontal"] { width: min(100%, 1200px); height: auto; }
     #card[data-format="story"] { width: min(100%, clamp(180px, calc((100svh - 170px) * 0.5625), 1080px)); height: auto; }
@@ -67,7 +67,7 @@
     }
     .breakdown[hidden] { display: none; }
     .breakdown-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
-    .breakdown-title { font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+    .breakdown-title { font-family: "Martian Mono", ui-monospace, monospace; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
     .breakdown-savings { font-size: 12px; color: var(--muted); }
     .breakdown-savings[hidden] { display: none; }
     .breakdown-savings strong { font-weight: 500; color: var(--text); }
@@ -210,11 +210,45 @@
         cellIdle: "#1a1a1d",
         cellBase: "#17171a",
       };
-      const FAMILY = {
-        sans: '"Geist", system-ui, sans-serif',
-        mono: '"Geist Mono", ui-monospace, monospace',
-        serif: '"Instrument Serif", Georgia, serif',
+      // Type themes: fonts and the type specs for persona titles, hero numbers and prose lines.
+      // "poster" is live. "boring-v0" is the launch look (Geist + Instrument Serif), kept for the
+      // theme selector (#33). Its fonts are not embedded yet: re-add them in scripts/build.mjs to use it.
+      const TYPE_THEMES = {
+        poster: {
+          families: {
+            sans: '"Schibsted Grotesk", system-ui, sans-serif',
+            mono: '"Martian Mono", ui-monospace, monospace',
+            display: '"Big Shoulders Display", Impact, sans-serif',
+          },
+          upperTitles: true,
+          eyebrowGap: 10,
+          titleH: { max: 96, min: 60, weight: 800, family: "display", spacingEm: 0, lineHeightEm: 0.92 },
+          titleS: { size: 150, weight: 800, family: "display", lineHeight: 150 * 0.9 },
+          heroH: { size: 140, weight: 900, family: "display", lineHeight: 140 * 0.82 },
+          heroS: { size: 260, weight: 900, family: "display", lineHeight: 260 * 0.8 },
+          heroTechH: { size: 136, weight: 900, family: "display", lineHeight: 136 * 0.82 },
+          heroTechS: { size: 250, weight: 900, family: "display", lineHeight: 250 * 0.8 },
+          prose: { family: "sans", weight: 500 },
+        },
+        "boring-v0": {
+          families: {
+            sans: '"Geist", system-ui, sans-serif',
+            mono: '"Geist Mono", ui-monospace, monospace',
+            display: '"Instrument Serif", Georgia, serif',
+          },
+          upperTitles: false,
+          eyebrowGap: 0,
+          titleH: { max: 74, min: 52, weight: 400, family: "display", spacingEm: -0.01, lineHeightEm: 0.95 },
+          titleS: { size: 124, weight: 400, family: "display", spacing: -1.24, lineHeight: 124 * 0.92 },
+          heroH: { size: 116, weight: 600, spacing: -116 * 0.05, lineHeight: 116 * 0.9 },
+          heroS: { size: 212, weight: 600, spacing: -212 * 0.055, lineHeight: 212 * 0.85 },
+          heroTechH: { size: 112, weight: 600, spacing: -112 * 0.05, lineHeight: 112 * 0.9 },
+          heroTechS: { size: 204, weight: 600, spacing: -204 * 0.055, lineHeight: 204 * 0.88 },
+          prose: { family: "display", weight: 400 },
+        },
       };
+      const TYPE = TYPE_THEMES.poster;
+      const FAMILY = TYPE.families;
       const PROVIDERS = {
         claude: { label: "Claude Code", color: "#d4a27f" },
         codex: { label: "Codex", color: "#e9e7e1" },
@@ -826,12 +860,14 @@
 
         const eyebrow = { size: 12, family: "mono", spacing: 12 * 0.14, color: p.accent };
         draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 2;
+        y += normalLineHeight(ctx, eyebrow) + 2 + TYPE.eyebrowGap;
 
-        let titleSize = 74;
-        while (titleSize > 52 && width(ctx, p.title, { size: titleSize, family: "serif", spacing: -titleSize * 0.01 }) > colW) titleSize -= 2;
-        const title = { size: titleSize, family: "serif", spacing: -titleSize * 0.01, lineHeight: titleSize * 0.95 };
-        draw(ctx, p.title, X, y, title);
+        const titleText = TYPE.upperTitles ? p.title.toUpperCase() : p.title;
+        const th = TYPE.titleH;
+        let titleSize = th.max;
+        while (titleSize > th.min && width(ctx, titleText, { size: titleSize, weight: th.weight, family: th.family, spacing: titleSize * th.spacingEm }) > colW) titleSize -= 2;
+        const title = { size: titleSize, weight: th.weight, family: th.family, spacing: titleSize * th.spacingEm, lineHeight: titleSize * th.lineHeightEm };
+        draw(ctx, titleText, X, y, title);
         y += title.lineHeight + 12;
 
         const line = { size: 18, color: C.muted };
@@ -842,7 +878,7 @@
         });
         y += 28;
 
-        const hero = { size: 116, weight: 600, spacing: -116 * 0.05, lineHeight: 116 * 0.9 };
+        const hero = TYPE.heroH;
         draw(ctx, card.hero, X, y, hero);
         y += hero.lineHeight + 10;
         draw(ctx, "output tokens written by your agents", X, y, { size: 15.5, color: C.muted });
@@ -944,14 +980,14 @@
         const footRuleY = drawFooter(ctx, card, X, R, B, 26, 40, footO, cmdO);
 
         const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: p.accent };
-        const title = { size: 124, family: "serif", spacing: -1.24, lineHeight: 124 * 0.92 };
+        const title = TYPE.titleS;
         const line = { size: 32, color: C.muted, lineHeight: 32 * 1.3 };
-        const hero = { size: 212, weight: 600, spacing: -212 * 0.055, lineHeight: 212 * 0.85 };
+        const hero = TYPE.heroS;
         const heroL = { size: 28, color: C.muted };
         const statK = { size: 20, color: C.statKey };
         const statV = { size: 40, weight: 500, spacing: -0.8, color: C.text };
         const labelH = normalLineHeight(ctx, { size: S_SIZES.label, family: "mono" });
-        const titleLines = wrap(ctx, p.title, w, title);
+        const titleLines = wrap(ctx, TYPE.upperTitles ? p.title.toUpperCase() : p.title, w, title);
         const lineLines = wrap(ctx, p.line, w, line);
         const stats = card.stats;
         const statRows = stats.length / 2;
@@ -968,7 +1004,7 @@
 
         let y = T + drawTop(ctx, card, X, T, w, 24) + (compact ? 48 : 64);
         draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2);
+        y += normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2) + TYPE.eyebrowGap;
         titleLines.forEach(function (l) { draw(ctx, l, X, y, title); y += title.lineHeight; });
         y += 26;
         lineLines.forEach(function (l) { draw(ctx, l, X, y, line); y += line.lineHeight; });
@@ -1151,7 +1187,7 @@
         const legLabelO = { size: 13, color: C.muted };
         const legValO = { size: 13, weight: 500, color: C.text };
         const legLayout = layoutTokenLegend(ctx, card.buckets, W, legLabelO, legValO, 22, false);
-        const rwO = { size: 18, family: "serif", color: C.text, align: "right" };
+        const rwO = Object.assign({ size: 18, color: C.text, align: "right" }, TYPE.prose);
         const legendRowH = Math.max(legLayout.lineHeight, normalLineHeight(ctx, rwO));
         const barH = 8;
         const tokensBlockH = labelH + 10 + barH + 14 + legendRowH;
@@ -1169,9 +1205,9 @@
         // Left column: eyebrow, hero, subline, insight 1, weekly chart.
         const eyebrow = { size: 12, family: "mono", spacing: 12 * 0.14, color: card.accent };
         draw(ctx, card.eyebrow.toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 6;
+        y += normalLineHeight(ctx, eyebrow) + 6 + TYPE.eyebrowGap;
 
-        const hero = { size: 112, weight: 600, spacing: -112 * 0.05, lineHeight: 112 * 0.9 };
+        const hero = TYPE.heroTechH;
         draw(ctx, card.hero, X, y, hero);
         y += hero.lineHeight + 8;
 
@@ -1180,7 +1216,7 @@
         y += normalLineHeight(ctx, sub) + 16;
 
         if (card.cacheInsight) {
-          const ins1 = { size: 26, family: "serif", color: C.text, lineHeight: 30 };
+          const ins1 = Object.assign({ size: 26, color: C.text, lineHeight: 30 }, TYPE.prose);
           wrap(ctx, card.cacheInsight, colW, ins1).slice(0, 2).forEach(function (l) {
             draw(ctx, l, X, y, ins1);
             y += ins1.lineHeight;
@@ -1246,7 +1282,7 @@
 
         if (card.costInsight) {
           sy += 20;
-          const ins2 = { size: 22, family: "serif", color: C.text, lineHeight: 27 };
+          const ins2 = Object.assign({ size: 22, color: C.text, lineHeight: 27 }, TYPE.prose);
           wrap(ctx, card.costInsight, sideW, ins2).slice(0, 3).forEach(function (l) {
             if (sy + ins2.lineHeight <= tokensTop - 12) {
               draw(ctx, l, sideX, sy, ins2);
@@ -1271,9 +1307,9 @@
 
         const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: card.accent };
         draw(ctx, card.eyebrow.toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 14;
+        y += normalLineHeight(ctx, eyebrow) + 14 + TYPE.eyebrowGap;
 
-        const hero = { size: 204, weight: 600, spacing: -204 * 0.055, lineHeight: 204 * 0.88 };
+        const hero = TYPE.heroTechS;
         draw(ctx, card.hero, X, y, hero);
         y += hero.lineHeight + 18;
 
@@ -1282,7 +1318,7 @@
         y += normalLineHeight(ctx, heroL) + 32;
 
         if (card.cacheInsight) {
-          const ins1 = { size: 44, family: "serif", color: C.text, lineHeight: 52 };
+          const ins1 = Object.assign({ size: 44, color: C.text, lineHeight: 52 }, TYPE.prose);
           wrap(ctx, card.cacheInsight, w, ins1).slice(0, 2).forEach(function (l) {
             draw(ctx, l, X, y, ins1);
             y += ins1.lineHeight;
@@ -1338,7 +1374,7 @@
 
         if (card.costInsight) {
           y += 28;
-          const ins2 = { size: 38, family: "serif", color: C.text, lineHeight: 44 };
+          const ins2 = Object.assign({ size: 38, color: C.text, lineHeight: 44 }, TYPE.prose);
           wrap(ctx, card.costInsight, w, ins2).slice(0, 2).forEach(function (l) {
             draw(ctx, l, X, y, ins2);
             y += ins2.lineHeight;
@@ -1353,7 +1389,7 @@
         const legItemGap = 44;
         const legLayout = layoutTokenLegend(ctx, card.buckets, w, legLabelO, legValO, legItemGap, true);
         const legH = legLayout.rows.length * legLayout.lineHeight + Math.max(0, legLayout.rows.length - 1) * legRowGap;
-        const rwO = { size: 36, family: "serif", color: C.text, lineHeight: 42 };
+        const rwO = Object.assign({ size: 36, color: C.text, lineHeight: 42 }, TYPE.prose);
         const rwLines = card.readWriteInsight ? wrap(ctx, card.readWriteInsight, w, rwO).slice(0, 2) : [];
         const rwH = rwLines.length > 0 ? 22 + rwLines.length * rwO.lineHeight : 0;
         const barH = 14;
@@ -1560,7 +1596,7 @@
             const face = new FontFace(f.family, decodeBase64(f.data), {
               weight: f.weight,
               style: "normal",
-              featureSettings: f.family === "Geist" ? '"tnum"' : "normal",
+              featureSettings: f.featureSettings || "normal",
             });
             document.fonts.add(await face.load());
           } catch (_err) {

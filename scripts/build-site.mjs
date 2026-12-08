@@ -14,13 +14,13 @@ const files = [
   ["docs/assets/card.png", "card.png"],
   ["docs/assets/card-numbers.png", "card-numbers.png"],
   ["site/cards/sprinter.png", "cards/sprinter.png"],
-  [path.join(fonts, "geist-sans/files/geist-sans-latin-400-normal.woff2"), "fonts/geist-400.woff2"],
-  [path.join(fonts, "geist-sans/files/geist-sans-latin-500-normal.woff2"), "fonts/geist-500.woff2"],
-  [path.join(fonts, "geist-sans/files/geist-sans-latin-600-normal.woff2"), "fonts/geist-600.woff2"],
-  [path.join(fonts, "geist-mono/files/geist-mono-latin-400-normal.woff2"), "fonts/geist-mono-400.woff2"],
-  [path.join(fonts, "geist-mono/files/geist-mono-latin-500-normal.woff2"), "fonts/geist-mono-500.woff2"],
-  [path.join(fonts, "instrument-serif/files/instrument-serif-latin-400-normal.woff2"), "fonts/instrument-serif-400.woff2"],
-  [path.join(fonts, "instrument-serif/files/instrument-serif-latin-400-italic.woff2"), "fonts/instrument-serif-400-italic.woff2"],
+  [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-400-normal.woff2"), "fonts/schibsted-grotesk-400.woff2"],
+  [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-500-normal.woff2"), "fonts/schibsted-grotesk-500.woff2"],
+  [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-600-normal.woff2"), "fonts/schibsted-grotesk-600.woff2"],
+  [path.join(fonts, "martian-mono/files/martian-mono-latin-400-normal.woff2"), "fonts/martian-mono-400.woff2"],
+  [path.join(fonts, "martian-mono/files/martian-mono-latin-500-normal.woff2"), "fonts/martian-mono-500.woff2"],
+  [path.join(fonts, "big-shoulders-display/files/big-shoulders-display-latin-800-normal.woff2"), "fonts/big-shoulders-display-800.woff2"],
+  [path.join(fonts, "big-shoulders-display/files/big-shoulders-display-latin-900-normal.woff2"), "fonts/big-shoulders-display-900.woff2"],
 ];
 
 rmSync(out, { recursive: true, force: true });
