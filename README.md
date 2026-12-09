@@ -43,6 +43,10 @@ agentyear reads the session history your agents already keep on disk, prints a s
 
 The **API Cost** card shows your estimated API cost next to what the same usage would cost if cache reads were billed as regular input, so you can see how much the cheaper cache rate saved.
 
+<p align="center">
+  <img alt="An agentyear API Cost card comparing the estimated API cost with the cost if cache reads were billed as regular input, generated from sample data" src="docs/assets/card-api-cost.png" width="800">
+</p>
+
 You also get a persona for your year, picked from how you actually worked: Multi-Agent Conductor, Night Owl, Early Bird, Relentless Shipper, Weekend Warrior, Marathoner, Sprinter, Loyalist or Daily Builder. Each one comes with the number that earned it.
 
 ## Themes
