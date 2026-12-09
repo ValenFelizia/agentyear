@@ -2606,6 +2606,12 @@
           return agent ? num(tokens[agent]) > 0 : num(period.totalTokens) > 0;
         }).map(function (period) { return period.period; });
       }
+      // A new or re-picked plan starts from its agent's active months that no other row of the same plan already counts.
+      function freeMonthsFor(plan, except) {
+        const taken = state.planRows.filter(function (r) { return r !== except && r.planId === plan.id; })
+          .reduce(function (all, r) { return all.concat(r.months); }, []);
+        return activeMonthsFor(plan.agent).filter(function (m) { return taken.indexOf(m) === -1; });
+      }
       function plansState() {
         return state.report && state.report.studioPlans;
       }
@@ -2676,6 +2682,7 @@
         const active = activeMonthsFor(plan ? plan.agent : null);
         yearMonths().forEach(function (month, i) {
           const on = row.months.indexOf(month) !== -1;
+          const idle = active.indexOf(month) === -1;
           const toggle = button(MONTHS[i], "", function () {
             row.months = on ? row.months.filter(function (m) { return m !== month; }) : row.months.concat([month]).sort();
             changed(row);
@@ -2684,9 +2691,11 @@
           if (row.inferred.indexOf(month) !== -1) {
             toggle.classList.add("is-inferred");
             toggle.title = "Tier carried over from the nearest month whose logs recorded one";
-          } else if (active.indexOf(month) === -1) {
+          } else if (idle) {
             toggle.classList.add("is-idle");
-            toggle.title = "No " + (plan && plan.agent ? providerLabel(plan.agent) : "agent") + " usage this month";
+            toggle.title = "No " + (plan && plan.agent ? providerLabel(plan.agent) : "agent") + " usage this month, so it isn't counted";
+            // A month without usage is never paid; one saved before can still be switched off.
+            toggle.disabled = !on;
           }
           strip.append(toggle);
         });
@@ -2699,7 +2708,11 @@
         select.addEventListener("change", function () {
           const next = catalogPlan(select.value);
           row.planId = select.value;
-          if (next) row.monthlyUsd = next.monthlyUsd;
+          if (next) {
+            row.monthlyUsd = next.monthlyUsd;
+            row.months = freeMonthsFor(next, row);
+            row.inferred = [];
+          }
           changed(row);
         });
         const months = row.months.length;
@@ -2749,8 +2762,7 @@
         wrap.append(select, button("+ Add plan", "", function () {
           const plan = catalogPlan(select.value);
           if (!plan) return;
-          const row = { planId: plan.id, months: activeMonthsFor(plan.agent), monthlyUsd: plan.monthlyUsd, confirmed: true, source: null, inferred: [] };
-          if (row.months.length === 0) row.months = activeMonthsFor(null);
+          const row = { planId: plan.id, months: freeMonthsFor(plan, null), monthlyUsd: plan.monthlyUsd, confirmed: true, source: null, inferred: [] };
           state.planRows.push(row);
           changed(row);
         }));

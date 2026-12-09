@@ -58,11 +58,28 @@ export function isLocalMonth(value: unknown): value is LocalMonth {
   return typeof value === "string" && LOCAL_MONTH.test(value);
 }
 
-/** Months in which the provider recorded any usage, ledger rows included. */
-export function activeMonths(byMonth: readonly PeriodTokens[], provider: ProviderId): LocalMonth[] {
+/**
+ * Months with recorded usage, ledger rows included: the provider's, or any
+ * agent's for a null provider. Usage counts in the month it happened, not the
+ * month its session started.
+ */
+export function activeMonths(byMonth: readonly PeriodTokens[], provider: ProviderId | null): LocalMonth[] {
   return byMonth
-    .filter((period) => (period.providerTokens[provider] ?? 0) > 0)
+    .filter((period) => (provider === null ? period.totalTokens : (period.providerTokens[provider] ?? 0)) > 0)
     .map((period) => period.period);
+}
+
+/**
+ * The plans as charged: a month counts as paid only when the plan's agent was
+ * active, so a cancelled or idle month is never charged. Plans left with no
+ * month are dropped.
+ */
+export function chargeablePlans(plans: readonly PlanEntry[], byMonth: readonly PeriodTokens[]): PlanEntry[] {
+  return plans.flatMap((plan) => {
+    const eligible = new Set(activeMonths(byMonth, findPlan(plan.planId)?.agent ?? null));
+    const months = plan.months.filter((month) => eligible.has(month));
+    return months.length === 0 ? [] : [{ ...plan, months }];
+  });
 }
 
 function dominantPlanType(counts: Readonly<Record<string, number>>): string | null {
@@ -150,28 +167,23 @@ function cents(usd: number): number {
 }
 
 /**
- * What the year's confirmed plans cost next to the API estimate. Null without
- * an estimate or without anything paid, so a free plan never divides by zero.
+ * What the confirmed plans cost in the recap year (`byMonth`) next to the API
+ * estimate, counting only months the plan's agent was active. Null without an
+ * estimate or without anything paid, so a free plan never divides by zero.
  */
 export function computeSubscriptionRoi(
   plans: readonly PlanEntry[],
+  byMonth: readonly PeriodTokens[],
   apiValueUsd: number | null,
-  year: number,
 ): SubscriptionRoi | null {
   if (apiValueUsd === null || !Number.isFinite(apiValueUsd)) return null;
-  const prefix = `${year}-`;
-  const lines = plans
-    .map((plan) => {
-      const months = plan.months.filter((month) => month.startsWith(prefix));
-      return {
-        planId: plan.planId,
-        label: findPlan(plan.planId)?.label ?? plan.planId,
-        months,
-        monthlyUsd: plan.monthlyUsd,
-        paidUsd: (cents(plan.monthlyUsd) * months.length) / 100,
-      };
-    })
-    .filter((line) => line.months.length > 0);
+  const lines = chargeablePlans(plans, byMonth).map((plan) => ({
+    planId: plan.planId,
+    label: findPlan(plan.planId)?.label ?? plan.planId,
+    months: plan.months,
+    monthlyUsd: plan.monthlyUsd,
+    paidUsd: (cents(plan.monthlyUsd) * plan.months.length) / 100,
+  }));
   const paidUsd = lines.reduce((sum, line) => sum + cents(line.paidUsd), 0) / 100;
   if (paidUsd <= 0) return null;
   return {

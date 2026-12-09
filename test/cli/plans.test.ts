@@ -180,4 +180,28 @@ describe("subscription plans", () => {
     const after = (await (await (await openStudioSession(reopened.url))("/api/recap.json")).json()) as StudioPlansPayload;
     expect(after.studioPlans).toMatchObject({ saved: true, confirmed: plans });
   });
+  it("never charges a month without the plan's agent's usage, even when the Studio posts one", async () => {
+    const home = await tempHome();
+    const plansFile = path.join(home, "agentyear", "plans.json");
+    const { report } = await runRecapJson(home);
+    const handle = await startStudioServer({ report, plansFile });
+    handles.push(handle);
+    const studio = await openStudioSession(handle.url);
+    const origin = new URL(handle.url).origin;
+
+    const saved = await postPlans(studio, origin, JSON.stringify({
+      plans: [
+        // Codex recorded nothing in October.
+        { planId: "chatgpt-plus", months: ["2026-07", "2026-10"], monthlyUsd: 20 },
+        // Grok Build recorded nothing all year.
+        { planId: "supergrok", months: ["2026-07"], monthlyUsd: 30 },
+      ],
+    }));
+    expect(saved.status).toBe(200);
+    const body = (await saved.json()) as StudioPlansPayload;
+    const charged = [{ planId: "chatgpt-plus", months: ["2026-07"], monthlyUsd: 20 }];
+    expect(body.studioPlans.confirmed).toEqual(charged);
+    expect(body.subscriptionRoi?.paidUsd).toBe(20);
+    expect(JSON.parse(await readFile(plansFile, "utf8"))).toEqual({ version: 1, plans: charged });
+  });
 });

@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compareApiCost } from "../domain/apiCost.js";
 import { formatActiveDuration } from "../domain/duration.js";
-import { computeSubscriptionRoi, parsePlanEntries, planYear, PLAN_CATALOG } from "../domain/plans.js";
+import { chargeablePlans, computeSubscriptionRoi, parsePlanEntries, planYear, PLAN_CATALOG } from "../domain/plans.js";
 import { listPrivateModels } from "../domain/privateNames.js";
 import type { PlanEntry, RecapReport } from "../domain/types.js";
 import { readConfirmedPlans, saveConfirmedPlans } from "../ledger/plans.js";
@@ -311,7 +311,7 @@ export async function startStudioServer(
   let plansSaved = savedPlans !== null;
   let yearPlans = (savedPlans ?? []).filter((plan) => planYear(plan) === report.year);
   const studioPlans = () => ({
-    subscriptionRoi: computeSubscriptionRoi(yearPlans, report.costUsd, report.year),
+    subscriptionRoi: computeSubscriptionRoi(yearPlans, report.byMonth, report.costUsd),
     studioPlans: {
       editable: plansFile !== undefined,
       saved: plansSaved,
@@ -342,11 +342,13 @@ export async function startStudioServer(
       writeJsonError(res, 413, "Payload Too Large", { Connection: "close" });
       return;
     }
-    const plans = parsePlansPayload(body, report.year);
-    if (plans === null) {
+    const parsed = parsePlansPayload(body, report.year);
+    if (parsed === null) {
       writeJsonError(res, 400, "Invalid plans");
       return;
     }
+    // Months without the agent's usage are never kept, so no later run charges them.
+    const plans = chargeablePlans(parsed, report.byMonth);
     const saved = savingPlans.then(() => saveConfirmedPlans(plansFile, report.year, plans));
     savingPlans = saved.then(() => {}, () => {});
     try {

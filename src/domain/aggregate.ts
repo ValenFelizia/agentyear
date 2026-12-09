@@ -805,6 +805,6 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     runnersUp,
     hasPartialCoverage,
     planSuggestions: detectPlanSuggestions(byMonth, options.planSignals ?? {}),
-    subscriptionRoi: computeSubscriptionRoi(options.confirmedPlans ?? [], costUsd, options.year),
+    subscriptionRoi: computeSubscriptionRoi(options.confirmedPlans ?? [], byMonth, costUsd),
   };
 }
