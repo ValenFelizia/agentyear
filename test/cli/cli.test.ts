@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli, sanitizeWarning } from "../../src/cli.js";
+import { AGENTYEAR_HOOK_COMMAND } from "../../src/ledger/keep.js";
 import type { PeriodTokens, RecapReport } from "../../src/domain/types.js";
 
 const PACKAGE_JSON_URL = new URL("../../package.json", import.meta.url);
@@ -715,6 +716,7 @@ describe("agentyear CLI E2E", () => {
 
     expect(exitCode).toBe(1);
     expect(stderr).toContain("agentyear: Invalid JSON in settings file");
+    expect(stderr).toContain("at line 2, column 3.");
     expect(stderr).not.toContain(home);
     expect(stderr).not.toContain(home.replaceAll("\\", "/"));
   });
@@ -826,7 +828,95 @@ describe("agentyear CLI E2E", () => {
     expect(reportAfter.sessionCount).toBe(report.sessionCount);
   });
 
-  async function createKeepFixture() {
+  it("keeps a malformed settings file's contents out of the parse error", async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "agentyear-badjson-"));
+    tempDirs.push(home);
+    await mkdir(path.join(home, ".claude"), { recursive: true });
+    const settings = JSON.stringify(
+      { hooks: { SessionEnd: [{ hooks: [{ type: "command", command: "X" }] }] } },
+      null,
+      2,
+    ).replace('"X"', "position 21 tok_7f3a9c");
+    await writeFile(path.join(home, ".claude", "settings.json"), settings);
+    let output = "";
+    const write = (text: string) => {
+      output += text;
+    };
+
+    const exitCode = await runCli(["keep", "--dry-run", "--hook"], {
+      env: { AGENTYEAR_HOME: path.join(home, "agentyear") },
+      homeDir: home,
+      stdout: write,
+      stderr: write,
+      isTTY: false,
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("agentyear: Invalid JSON in settings file");
+    expect(output).not.toContain("tok_7f3a9c");
+    expect(output).not.toContain(" at line");
+  });
+
+  it("previews keep --hook without printing the user's existing hook commands", async () => {
+    const secretToken = "sk-fake-agentyear-secret-4b1d";
+    const fixture = await createKeepFixture({
+      cleanupPeriodDays: 30,
+      hooks: {
+        SessionEnd: [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: `curl -s https://hooks.example.test/end?token=${secretToken}`,
+              },
+              { type: "command", command: `notify --key ${secretToken}` },
+            ],
+          },
+          {
+            hooks: [
+              {
+                type: "http",
+                url: "https://hooks.example.test/session",
+                headers: { Authorization: `Bearer ${secretToken}` },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const prompts: string[] = [];
+    const runs = [
+      { argv: ["keep", "--dry-run", "--hook"], ctx: fixture.makeIo() },
+      {
+        argv: ["keep", "--hook"],
+        ctx: fixture.makeIo({
+          isTTY: true,
+          confirm: async (prompt) => {
+            prompts.push(prompt);
+            return false;
+          },
+        }),
+      },
+    ];
+
+    for (const { argv, ctx } of runs) {
+      expect(await runCli(argv, ctx.io)).toBe(0);
+      const output = ctx.getStdout() + ctx.getStderr();
+      expect(output).not.toContain(secretToken);
+      expect(output).not.toContain("hooks.example.test");
+      expect(output).not.toContain("Authorization");
+      expect(output).toContain('{"existingHooks":3}');
+      expect(output).toContain(AGENTYEAR_HOOK_COMMAND);
+    }
+    expect(prompts).toEqual(["Apply these settings changes?"]);
+    const settings = JSON.stringify(await fixture.readClaudeSettings());
+    expect(settings).toContain(secretToken);
+    expect(settings).not.toContain(AGENTYEAR_HOOK_COMMAND);
+  });
+
+  async function createKeepFixture(
+    claudeSettings: Record<string, unknown> = { cleanupPeriodDays: 30, theme: "dark" },
+  ) {
     const tempHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-keep-nontty-"));
     tempDirs.push(tempHome);
 
@@ -837,7 +927,7 @@ describe("agentyear CLI E2E", () => {
     const claudeSettingsPath = path.join(claudeDir, "settings.json");
     await writeFile(
       claudeSettingsPath,
-      `${JSON.stringify({ cleanupPeriodDays: 30, theme: "dark" }, null, 2)}\n`,
+      `${JSON.stringify(claudeSettings, null, 2)}\n`,
       "utf8",
     );
     await writeFile(
