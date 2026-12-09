@@ -105,7 +105,7 @@ const LAUNCH_URL_PATTERN = /^http:\/\/127\.0\.0\.1:(\d+)\/\?token=[A-Za-z0-9_-]{
 describe("studio loopback server E2E", () => {
   it.skipIf(!existsSync(builtTemplate))("ships a self-contained studio with valid scripts and embedded fonts", async () => {
     const html = await readFile(builtTemplate, "utf8");
-    expect(html).not.toMatch(/\/\*@(fonts|duration)\*\//);
+    expect(html).not.toMatch(/\/\*@(fonts|duration|providers)\*\//);
     const externalUrls = [...html.matchAll(/https?:\/\/[^\s"'<>]+/gi)].map(([url]) => url);
     expect(externalUrls.sort()).toEqual([
       "https://github.com/ValenFelizia/agentyear",
@@ -545,6 +545,13 @@ describe("studio loopback server E2E", () => {
       textBaseline: "alphabetic",
       lineWidth: 1,
       lineCap: "butt",
+      createLinearGradient: () => {
+        const colors = new Set<string>();
+        return {
+          addColorStop: (_offset: number, color: string) => colors.add(color),
+          toString: () => [...colors].join(" "),
+        };
+      },
       fillRect: (x: number, _y: number, w: number, h: number) => {
         drawnFillRects.push({ x, w, h, fillStyle: String(canvasCtx.fillStyle) });
       },
@@ -1041,7 +1048,7 @@ describe("studio loopback server E2E", () => {
       const hideUsdBtn = elementsById.get("btn-hide-usd")!;
       const privacyBtn = elementsById.get("btn-whats-on-card")!;
       const privacyBody = elementsById.get("privacy-body")!;
-      const agentColors = { "Claude Code": "#d4a27f", Codex: "#e9e7e1", Antigravity: "#a397d6", OpenCode: "#86a9b8" };
+      const agentColors = { "Claude Code": "#d97757", Codex: "#7875f0", Antigravity: "#00b95c", OpenCode: "#a8a8a8" };
 
       const assertNumbersCardDrawn = (strings: readonly string[]) => {
         const joined = strings.join(" ");
@@ -1375,7 +1382,7 @@ describe("studio loopback server E2E", () => {
     expect(page.drawnCanvasStrings).toContain("6");
   });
 
-  it("renders Grok Build and Grok Bot labels and distinct colors in the studio", async () => {
+  it("renders Grok Build as outlined black and Grok Bot as outlined black and white in Numbers", async () => {
     const grokReport = aggregateRecap({
       year: 2026,
       hostTimeZone: "UTC",
@@ -1461,8 +1468,8 @@ describe("studio loopback server E2E", () => {
 
     expect(page.drawnCanvasStrings).toContain("Grok Build");
     expect(page.drawnCanvasStrings).toContain("Grok Bot");
-    expect(page.drawnFillRects.some((r) => r.fillStyle === "#8db89a")).toBe(true);
-    expect(page.drawnFillRects.some((r) => r.fillStyle === "#d68f9e")).toBe(true);
+    expect(page.drawnFillRects.some((r) => r.fillStyle === "#8c8c8c #000000")).toBe(true);
+    expect(page.drawnFillRects.some((r) => r.fillStyle === "#8c8c8c #ffffff #000000")).toBe(true);
   });
 
   it("draws the API Cost card in both formats, lists it on What's on this card, and shares the estimate", async () => {
