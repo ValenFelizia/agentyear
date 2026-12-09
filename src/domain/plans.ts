@@ -236,19 +236,26 @@ function parsePlanEntry(raw: unknown): PlanEntry | null {
 
 /**
  * Strict schema for confirmed plans, shared by the config file and the Studio
- * endpoint: known plan ids, months of one year, prices in cents. Anything else
- * rejects the whole list.
+ * endpoint: known plan ids, months of one year, prices in cents, no month of a
+ * plan listed twice. Anything else rejects the whole list.
  */
 export function parsePlanEntries(raw: unknown): PlanEntry[] | null {
   if (!Array.isArray(raw)) return null;
   const plans: PlanEntry[] = [];
   const perYear = new Map<number, number>();
+  // The same plan may repeat at another price, but never pays one month twice.
+  const paidMonths = new Set<string>();
   for (const item of raw) {
     const plan = parsePlanEntry(item);
     if (plan === null) return null;
     const count = (perYear.get(planYear(plan)) ?? 0) + 1;
     if (count > MAX_PLANS_PER_YEAR) return null;
     perYear.set(planYear(plan), count);
+    for (const month of plan.months) {
+      const key = `${plan.planId} ${month}`;
+      if (paidMonths.has(key)) return null;
+      paidMonths.add(key);
+    }
     plans.push(plan);
   }
   return plans;

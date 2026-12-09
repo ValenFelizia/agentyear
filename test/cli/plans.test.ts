@@ -155,11 +155,23 @@ describe("subscription plans", () => {
       JSON.stringify({ plans: [{ ...plans[0], months: ["2026-07", "2026-07"] }] }),
       JSON.stringify({ plans: [{ ...plans[0], monthlyUsd: -1 }] }),
       JSON.stringify({ plans: [{ ...plans[0], monthlyUsd: 19.999 }] }),
+      // The same plan twice for July would charge July twice.
+      JSON.stringify({ plans: [...plans, { ...plans[0], months: ["2026-07"], monthlyUsd: 25 }] }),
     ]) {
       expect((await postPlans(studio, origin, malformed)).status, malformed).toBe(400);
     }
     expect((await postPlans(studio, origin, JSON.stringify({ plans, pad: "x".repeat(20_000) }))).status).toBe(413);
     await expect(stat(plansFile)).rejects.toThrow();
+
+    // Disjoint months of the same plan at different prices are a price change, not a duplicate.
+    const repriced = await postPlans(studio, origin, JSON.stringify({
+      plans: [
+        { planId: "chatgpt-plus", months: ["2026-07"], monthlyUsd: 20 },
+        { planId: "chatgpt-plus", months: ["2026-09"], monthlyUsd: 25 },
+      ],
+    }));
+    expect(repriced.status).toBe(200);
+    expect(((await repriced.json()) as StudioPlansPayload).subscriptionRoi?.paidUsd).toBe(45);
 
     const saved = await postPlans(studio, origin, valid);
     expect(saved.status).toBe(200);
