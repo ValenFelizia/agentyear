@@ -236,13 +236,17 @@ describe("--hide-private-names", () => {
           stdout += chunk.toString("utf8");
         });
         await new Promise((resolve) => child.once("close", resolve));
-        const url = /Studio running at (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout)?.[1];
+        const launchUrl = /Studio running at (http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+)/.exec(stdout)?.[1];
+        const url = launchUrl === undefined ? undefined : new URL(launchUrl).origin;
         const pid = Number(/\bPID\s+(\d+)\b/.exec(stdout)?.[1]);
         try {
           expect(url, stdout).toBeDefined();
+          // Redeem the single-use launch link for the session cookie Studio requires.
+          const launch = await fetch(launchUrl!, { redirect: "manual" });
+          const headers = { Cookie: (launch.headers.get("set-cookie") ?? "").split(";")[0]! };
           const [recap, namesRoute] = await Promise.all([
-            fetch(`${url}/api/recap.json`).then((r) => r.text()),
-            fetch(`${url}/api/names.json`).then((r) => r.status),
+            fetch(`${url}/api/recap.json`, { headers }).then((r) => r.text()),
+            fetch(`${url}/api/names.json`, { headers }).then((r) => r.status),
           ]);
           return { stdout, recap, namesRoute };
         } finally {
