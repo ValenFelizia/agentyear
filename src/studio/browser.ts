@@ -1,8 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { constants as fsConstants } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { closeSync, constants as fsConstants, openSync, writeSync } from "node:fs";
 import { access, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import type { Readable, Writable } from "node:stream";
 import type { RecapReport } from "../domain/types.js";
 import { startStudioServer } from "./server.js";
 
@@ -97,41 +100,59 @@ interface CdpMessage {
   readonly sessionId?: string;
 }
 
-/** A minimal Chrome DevTools Protocol client over the runtime's built-in WebSocket. */
+/**
+ * A minimal Chrome DevTools Protocol client over `--remote-debugging-pipe`:
+ * NUL-terminated JSON on the child's fds 3 (to the browser) and 4 (from it).
+ * No port is opened, so no other local process can drive the browser.
+ */
 class CdpConnection {
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();
   private readonly listeners = new Set<(message: CdpMessage) => void>();
   private closedError: Error | null = null;
 
-  private constructor(private readonly socket: WebSocket) {
-    socket.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data)) as CdpMessage;
-      if (message.id !== undefined) {
-        const call = this.pending.get(message.id);
-        this.pending.delete(message.id);
-        if (message.error) call?.reject(new Error(message.error.message));
-        else call?.resolve(message.result ?? {});
-        return;
+  constructor(private readonly toBrowser: Writable, fromBrowser: Readable) {
+    let partial: Buffer[] = [];
+    fromBrowser.on("data", (chunk: Buffer) => {
+      let start = 0;
+      for (let end = chunk.indexOf(0, start); end !== -1; end = chunk.indexOf(0, start)) {
+        partial.push(chunk.subarray(start, end));
+        const text = Buffer.concat(partial).toString("utf8");
+        partial = [];
+        start = end + 1;
+        this.dispatch(text);
       }
-      for (const listener of this.listeners) listener(message);
+      if (start < chunk.length) partial.push(chunk.subarray(start));
     });
-    socket.addEventListener("close", () => {
-      this.closedError = new Error("The browser closed the DevTools connection.");
-      for (const call of this.pending.values()) call.reject(this.closedError);
-      this.pending.clear();
-    });
+    const closed = (): void => this.fail(new Error("The browser closed the DevTools connection."));
+    fromBrowser.on("close", closed);
+    fromBrowser.on("error", closed);
+    toBrowser.on("error", closed);
+    fromBrowser.resume();
   }
 
-  static open(url: string): Promise<CdpConnection> {
-    if (typeof WebSocket !== "function") {
-      return Promise.reject(new Error("This runtime has no built-in WebSocket; use Node 22 or later, or Bun."));
+  private dispatch(text: string): void {
+    let message: CdpMessage;
+    try {
+      message = JSON.parse(text) as CdpMessage;
+    } catch {
+      return;
     }
-    return new Promise((resolve, reject) => {
-      const socket = new WebSocket(url);
-      socket.addEventListener("open", () => resolve(new CdpConnection(socket)), { once: true });
-      socket.addEventListener("error", () => reject(new Error("Could not connect to the browser's DevTools endpoint.")), { once: true });
-    });
+    if (message.id !== undefined) {
+      const call = this.pending.get(message.id);
+      this.pending.delete(message.id);
+      if (message.error) call?.reject(new Error(message.error.message));
+      else call?.resolve(message.result ?? {});
+      return;
+    }
+    for (const listener of this.listeners) listener(message);
+  }
+
+  fail(error: Error): void {
+    if (this.closedError) return;
+    this.closedError = error;
+    for (const call of this.pending.values()) call.reject(error);
+    this.pending.clear();
   }
 
   send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, unknown>> {
@@ -139,7 +160,7 @@ class CdpConnection {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      this.toBrowser.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
     });
   }
 
@@ -162,37 +183,51 @@ class CdpConnection {
   }
 
   close(): void {
-    this.socket.close();
+    this.fail(new Error("The DevTools connection was closed."));
+    this.toBrowser.destroy();
   }
 }
 
-function waitForDevToolsUrl(child: ChildProcess, timeoutMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let output = "";
-    const finish = (error: Error | null, url?: string): void => {
-      clearTimeout(timer);
-      child.stderr?.off("data", onData);
-      child.off("exit", onExit);
-      child.off("error", onError);
-      if (error) reject(error);
-      else resolve(url!);
-    };
-    const onData = (chunk: Buffer): void => {
-      output += chunk.toString("utf8");
-      const match = /DevTools listening on (ws:\/\/\S+)/.exec(output);
-      if (match) finish(null, match[1]);
-    };
-    const onExit = (code: number | null): void => {
-      finish(new Error(`The browser exited before it was ready (code ${String(code)}).`));
-    };
-    const onError = (error: Error): void => {
-      finish(new Error(`Could not start the browser: ${error.message}`));
-    };
-    const timer = setTimeout(() => finish(new Error("Timed out waiting for the browser to start.")), timeoutMs);
-    child.stderr?.on("data", onData);
-    child.once("exit", onExit);
-    child.once("error", onError);
-  });
+interface PipeEnd {
+  /** The end the browser inherits. */
+  readonly fd: number;
+  /** Our end. */
+  readonly socket: Socket;
+}
+
+/**
+ * One duplex Windows named pipe: a random name, a nonce that proves the
+ * connection is ours, and no listener left once it connects.
+ */
+async function namedPipeEnd(): Promise<PipeEnd> {
+  const name = `\\\\.\\pipe\\agentyear-${randomBytes(16).toString("hex")}`;
+  const nonce = randomBytes(16);
+  const server = createServer();
+  try {
+    const ours = new Promise<Socket>((resolve) => {
+      server.on("connection", (candidate) => {
+        let seen = Buffer.alloc(0);
+        const onData = (chunk: Buffer): void => {
+          seen = Buffer.concat([seen, chunk]);
+          if (seen.length < nonce.length) return;
+          candidate.off("data", onData);
+          candidate.pause();
+          if (seen.subarray(0, nonce.length).equals(nonce)) resolve(candidate);
+          else candidate.destroy();
+        };
+        candidate.on("data", onData);
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(name, resolve);
+    });
+    const fd = openSync(name, "r+");
+    writeSync(fd, nonce);
+    return { fd, socket: await ours };
+  } finally {
+    server.close();
+  }
 }
 
 async function evaluate(cdp: CdpConnection, sessionId: string, expression: string): Promise<unknown> {
@@ -273,10 +308,15 @@ export async function exportStudioPng(options: ExportStudioPngOptions): Promise<
   const studio = await startStudioServer({ report: options.report, namesHidden: options.namesHidden });
   let child: ChildProcess | null = null;
   let cdp: CdpConnection | null = null;
+  let bunPipes: readonly PipeEnd[] = [];
   try {
+    // Bun on Windows never delivers writes to an extra stdio pipe, so it hands the browser named-pipe ends instead.
+    bunPipes = process.versions["bun"] !== undefined && process.platform === "win32"
+      ? [await namedPipeEnd(), await namedPipeEnd()]
+      : [];
     child = spawn(options.browserPath, [
       "--headless=new",
-      "--remote-debugging-port=0",
+      "--remote-debugging-pipe",
       `--user-data-dir=${profileDir}`,
       "--no-first-run",
       "--no-default-browser-check",
@@ -287,8 +327,17 @@ export async function exportStudioPng(options: ExportStudioPngOptions): Promise<
       "--disable-sync",
       "--mute-audio",
       "about:blank",
-    ], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
-    cdp = await CdpConnection.open(await waitForDevToolsUrl(child, timeoutMs));
+    ], {
+      stdio: ["ignore", "ignore", "ignore", bunPipes[0]?.fd ?? "pipe", bunPipes[1]?.fd ?? "pipe"],
+      windowsHide: true,
+    });
+    for (const end of bunPipes) closeSync(end.fd);
+    const connection = bunPipes.length === 2
+      ? new CdpConnection(bunPipes[0]!.socket, bunPipes[1]!.socket)
+      : new CdpConnection(child.stdio[3] as Writable, child.stdio[4] as Readable);
+    cdp = connection;
+    child.once("error", (error) => connection.fail(new Error(`Could not start the browser: ${error.message}`)));
+    child.once("exit", (code) => connection.fail(new Error(`The browser exited early (code ${String(code)}).`)));
 
     const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
@@ -324,6 +373,7 @@ export async function exportStudioPng(options: ExportStudioPngOptions): Promise<
       cdp.close();
     }
     if (child) await stopBrowser(child);
+    for (const end of bunPipes) end.socket.destroy();
     await studio.close();
     await rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
   }

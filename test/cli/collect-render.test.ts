@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -351,6 +351,28 @@ describe("collect and render across machines", () => {
 const browserPath = await findBrowser(process.env);
 
 describe.skipIf(browserPath === null)("render with a headless browser", () => {
+  it("drives the browser over a pipe and never opens a DevTools port", async () => {
+    const { desktop } = await twoMachines();
+    const dir = await tempDir("agentyear-render-");
+    const before = new Set(await readdir(os.tmpdir()));
+    let sawPort = false;
+    let done = false;
+    const watch = (async () => {
+      while (!done) {
+        for (const name of await readdir(os.tmpdir())) {
+          if (before.has(name) || !name.startsWith("agentyear-browser-")) continue;
+          if (await access(path.join(os.tmpdir(), name, "DevToolsActivePort")).then(() => true, () => false)) sawPort = true;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    })();
+    const rendered = await render(dir, { desktop: await desktop.collect() }, ["--out", path.join(dir, "card.png")], { AGENTYEAR_BROWSER: browserPath! });
+    done = true;
+    await watch;
+    expect(rendered.code).toBe(0);
+    expect(sawPort).toBe(false);
+  }, 120_000);
+
   it("saves the same PNG bytes Studio's Download PNG button saves", async () => {
     const { desktop, laptop } = await twoMachines();
     const dir = await tempDir("agentyear-render-");
