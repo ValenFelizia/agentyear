@@ -319,8 +319,12 @@ export interface RecapReport {
   readonly activeDays: number;
   readonly longestStreakDays: number;
   readonly currentStreakDays: number;
-  /** @deprecated Use byMonth. */
+  /** @deprecated Use byMonth, whose totals it repeats. */
   readonly monthlyTokens: readonly number[];
+  /**
+   * Output tokens by the month each session started in. Usage carries no
+   * per-day output split, so unlike `monthlyTokens` it does not follow dated days.
+   */
   readonly monthlyOutputTokens: readonly number[];
   readonly peakMonthIndex: number | null;
   /**

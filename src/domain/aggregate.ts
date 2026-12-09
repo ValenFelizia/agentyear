@@ -410,7 +410,6 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
   let unpricedSessionCount = 0;
   const unpricedModelSessions = new Map<string, number>();
 
-  const monthlyTokens = new Array<number>(12).fill(0);
   const monthlyOutputTokens = new Array<number>(12).fill(0);
   const yearStartMs = Date.UTC(options.year, 0, 1);
   const daysInYear = Math.round(
@@ -454,8 +453,6 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
 
     const monthIndex = Number(session.localDay.slice(5, 7)) - 1;
     if (Number.isInteger(monthIndex) && monthIndex >= 0 && monthIndex < 12) {
-      monthlyTokens[monthIndex] =
-        (monthlyTokens[monthIndex] ?? 0) + sessionTotalTokens;
       monthlyOutputTokens[monthIndex] =
         (monthlyOutputTokens[monthIndex] ?? 0) + session.totals.outputTokens;
     }
@@ -599,18 +596,6 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     latestDay: sortedUniqueDays[sortedUniqueDays.length - 1] ?? null,
   };
 
-  let peakMonthIndex: number | null = null;
-  if (yearSessions.length > 0 && reportTotalTokens > 0) {
-    let bestMonthTokens = 0;
-    for (let month = 0; month < 12; month += 1) {
-      const tokens = monthlyTokens[month] ?? 0;
-      if (tokens > bestMonthTokens) {
-        bestMonthTokens = tokens;
-        peakMonthIndex = month;
-      }
-    }
-  }
-
   const rawPeakActivityHour = pickPeakHour(activityHourWeights);
   const peakActivityHour: PeakActivityHour | null =
     rawPeakActivityHour === null
@@ -745,6 +730,18 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     });
   }
 
+  // One daily series feeds the monthly chart, `monthlyTokens` and the peak month.
+  const byMonth = bucketDailyTokens(options.year, providers, coverage, monthOf);
+  const monthlyTokens = byMonth.map((month) => month.totalTokens);
+  let peakMonthIndex: number | null = null;
+  let bestMonthTokens = 0;
+  monthlyTokens.forEach((tokens, month) => {
+    if (tokens > bestMonthTokens) {
+      bestMonthTokens = tokens;
+      peakMonthIndex = month;
+    }
+  });
+
   const hasPartialCoverage = coverage.some((entry) => entry.partial);
   const dailyAttribution: DailyAttribution = {
     attributedTokens,
@@ -784,7 +781,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     monthlyOutputTokens,
     peakMonthIndex,
     byWeek: bucketDailyTokens(options.year, providers, coverage, isoWeekOf),
-    byMonth: bucketDailyTokens(options.year, providers, coverage, monthOf),
+    byMonth,
     dailyAttribution,
     dailyPeak,
     peakActivityHour,

@@ -565,6 +565,24 @@ describe("aggregateRecap", () => {
     expect([daily[212], daily[213]]).toEqual([700_000, 500_000]); // Aug 1 holds its 10k plus the 690k without a day in 2026
   });
 
+  it("puts monthlyTokens and the peak month on the dated days, matching byMonth", () => {
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [makeSession({
+        sessionId: "month-end",
+        localDay: "2026-07-31",
+        totals: makeTokens({ uncachedInputTokens: 90_000, outputTokens: 10_000 }),
+        dailyTokens: { "2026-07-31": 10_000, "2026-08-01": 90_000 },
+      })],
+    });
+
+    expect(report.monthlyTokens).toEqual(report.byMonth.map((month) => month.totalTokens));
+    expect([report.monthlyTokens[6], report.monthlyTokens[7]]).toEqual([10_000, 90_000]);
+    expect(report.peakMonthIndex).toBe(7);
+    expect(report.monthlyOutputTokens[6]).toBe(10_000); // output stays on the start month
+  });
+
   it("treats a session whose dated days claim more than its total as unattributed", () => {
     const report = aggregateRecap({
       year: 2026,
