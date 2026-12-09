@@ -34,6 +34,7 @@ export {
   type DerivedPersonas,
   type DerivePersonasInput,
 } from "./domain/persona.js";
+export { NOTE_RULES, selectNote, type NoteCandidate, type NoteInputs, type NoteRule } from "./domain/notes.js";
 export {
   mergeSessionRecords,
   sessionDedupeKey,
@@ -52,6 +53,7 @@ export {
 } from "./domain/normalize.js";
 export { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./domain/tokens.js";
 export {
+  NOTE_IDS,
   PERSONA_IDS,
   PROVIDER_IDS,
   type BehavioralSignals,
@@ -60,6 +62,8 @@ export {
   type DateSpan,
   type LongestSessionSummary,
   type ModelSummary,
+  type Note,
+  type NoteId,
   type NormalizedSessionRecord,
   type NormalizedTokens,
   type PeakActivityHour,

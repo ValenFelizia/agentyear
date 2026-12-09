@@ -1,4 +1,5 @@
 import { formatLocalDay, getLocalHour, parseUtcDayMs } from "./normalize.js";
+import { deriveNotes, selectNote } from "./notes.js";
 import { derivePersonas } from "./persona.js";
 import { collectActivityByDay, groupSessionRuns } from "./sessionRuns.js";
 import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./tokens.js";
@@ -762,7 +763,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     providers,
   });
 
-  return {
+  const report = {
     year: options.year,
     generatedAtUtc,
     hostTimeZone: options.hostTimeZone,
@@ -799,4 +800,6 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     runnersUp,
     hasPartialCoverage,
   };
+  const notes = deriveNotes({ report, datedDailyTokens, activityByDay });
+  return { ...report, notes, selectedNote: selectNote(notes, persona.id) };
 }

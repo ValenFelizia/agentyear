@@ -299,6 +299,28 @@ export interface PersonaRunnerUp {
   readonly closenessPercent: number;
 }
 
+export const NOTE_IDS = [
+  "multi-agent-days",
+  "peak-vs-typical",
+  "concentration",
+  "model-loyalty",
+  "model-hopper",
+] as const;
+
+export type NoteId = (typeof NOTE_IDS)[number];
+
+/** One short fact with a real number behind it. */
+export interface Note {
+  readonly id: NoteId;
+  /** One sentence citing `value`. */
+  readonly line: string;
+  readonly value: number;
+  /** 0..1, comparable across notes; higher is more remarkable. */
+  readonly strength: number;
+  /** The persona whose own line already states this fact. */
+  readonly restates?: PersonaId;
+}
+
 export interface DateSpan {
   readonly earliestDay: string | null;
   readonly latestDay: string | null;
@@ -352,5 +374,9 @@ export interface RecapReport {
   readonly personaScores: readonly PersonaScore[];
   /** Up to two qualifying personas after the winner, in rank order. */
   readonly runnersUp: readonly PersonaRunnerUp[];
+  /** Every qualifying note, strongest first. */
+  readonly notes: readonly Note[];
+  /** The strongest note that does not restate `persona`; null when none qualifies. */
+  readonly selectedNote: Note | null;
   readonly hasPartialCoverage: boolean;
 }
