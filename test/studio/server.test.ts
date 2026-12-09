@@ -719,6 +719,29 @@ describe("studio loopback server E2E", () => {
     expect(drawnCanvasStrings.join("\n")).toContain("Longest stretch\n7m");
   });
 
+  it("lists every qualifying note on What's on this card and marks the one the card shows", async () => {
+    const base = createSampleReport();
+    const restated = `You used 2 or more agents on 40 days. Quite the ensemble.`;
+    const shown = "Your busiest day ran 4× a typical one. What happened there?";
+    const page = await runStudioPage({
+      ...base,
+      notes: [
+        { id: "multi-agent-days", line: restated, value: 40, strength: 0.9, restates: base.persona.id },
+        { id: "peak-vs-typical", line: shown, value: 4, strength: 0.3 },
+      ],
+    });
+    expect(page.drawnCanvasStrings).toContain(shown);
+    expect(page.drawnCanvasStrings).not.toContain(restated);
+
+    page.elementsById.get("btn-whats-on-card")!.click();
+    const body = page.elementsById.get("privacy-body")!;
+    const rows = body.children.flatMap((row) =>
+      typeof row !== "string" && row.className === "row" ? [row.children.map(collectText)] : [],
+    );
+    expect(rows).toContainEqual(["Note", restated]);
+    expect(rows).toContainEqual(["Note · on this card", shown]);
+  });
+
   it("renders token breakdown below the card preview, respects Hide USD, and never double-counts reasoning", async () => {
 
     const base = createSampleReport();

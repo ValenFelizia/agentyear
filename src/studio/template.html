@@ -454,6 +454,14 @@
         };
       }
 
+      // The strongest note that adds a fact beyond the persona on the card. For the report's
+      // own persona this is report.selectedNote; the alternate persona gets the same rule.
+      function noteFor(report, persona) {
+        const notes = Array.isArray(report.notes) ? report.notes : [];
+        const note = notes.find(function (n) { return n && typeof n.line === "string" && n.line && n.restates !== persona.id; });
+        return note ? note.line : null;
+      }
+
       function buildCard(report, persona, hideUsd, format) {
         const providers = Array.isArray(report.providers) ? report.providers.filter(function (p) { return num(p.share) > 0; }) : [];
         const activity = [
@@ -483,6 +491,7 @@
           topModels: (Array.isArray(report.models) ? report.models : []).slice(0, 3).map(function (m) {
             return { model: m.model, share: num(m.share) };
           }),
+          note: noteFor(report, persona),
           coverage: buildCoverage(report),
         };
       }
@@ -797,6 +806,12 @@
         }
         ctx.fillText(out, x, y);
         return ctx.measureText(out).width;
+      }
+      // Shrinks a one-line style until `str` fits o.maxWidth, down to minSize; draw() ellipsizes past that.
+      function fitLine(ctx, str, o, minSize) {
+        let size = o.size;
+        while (size > minSize && width(ctx, str, Object.assign({}, o, { size: size })) > o.maxWidth) size -= 0.5;
+        return Object.assign({}, o, { size: size });
       }
       function wrap(ctx, str, maxWidth, o, separator = " ") {
         setFont(ctx, o);
@@ -1179,12 +1194,46 @@
           draw(ctx, l, X, y, line);
           y += lineH;
         });
-        y += 28;
+        const footO = { size: 11, family: "mono", color: C.foot };
+        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
 
-        const hero = TYPE.heroH;
+        const bottom = footRuleY - 18;
+        const labelH = normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" });
+        const ev = p.evidence;
+        const isMultiAgent = ev.kind === "multi-agent-days";
+        const mixLineO = { size: H_SIZES.label, family: "mono", spacing: H_SIZES.label * 0.04, color: C.muted };
+        const mixLineH = isMultiAgent && card.mix.length > 0
+          ? agentMixLineMetrics(ctx, card, colW, mixLineO, false, 0).height + 10
+          : 0;
+        const evTop = bottom - (labelH + 10 + mixLineH + chartHeight(ctx, ev, H_SIZES));
+
+        // The evidence is anchored to the footer, so a note tightens its gaps, then shrinks the
+        // hero, until the hero caption clears the evidence heading.
+        const noteO = card.note ? fitLine(ctx, card.note, Object.assign({ size: 16.5, color: C.text, maxWidth: colW }, TYPE.prose), 13) : null;
+        const captionO = { size: 15.5, color: C.muted };
+        const room = evTop - 16 - y;
+        const fits = [[8, 20, 1], [6, 12, 1], [6, 12, 0.9], [6, 12, 0.8], [6, 12, 0.7], [6, 12, 0.6]].map(function (f) {
+          const heroO = Object.assign({}, TYPE.heroH, {
+            size: TYPE.heroH.size * f[2],
+            lineHeight: TYPE.heroH.lineHeight * f[2],
+            spacing: (TYPE.heroH.spacing || 0) * f[2],
+          });
+          const noteH = noteO ? f[0] + normalLineHeight(ctx, noteO) + f[1] : 28;
+          return { above: f[0], below: f[1], hero: heroO, height: noteH + heroO.lineHeight + 10 + normalLineHeight(ctx, captionO) };
+        });
+        const fit = (noteO ? fits : fits.slice(0, 1)).find(function (f) { return f.height <= room; }) || (noteO ? fits[fits.length - 1] : fits[0]);
+        if (noteO) {
+          y += fit.above;
+          draw(ctx, card.note, X, y, noteO);
+          y += normalLineHeight(ctx, noteO) + fit.below;
+        } else {
+          y += 28;
+        }
+
+        const hero = fit.hero;
         draw(ctx, card.hero, X, y, hero);
         y += hero.lineHeight + 10;
-        draw(ctx, "output tokens written by your agents", X, y, { size: 15.5, color: C.muted });
+        draw(ctx, "output tokens written by your agents", X, y, captionO);
 
         rule(ctx, sideX, mainTop, 340, C.rule);
         let sy = mainTop + 1;
@@ -1199,18 +1248,6 @@
           sy += 1;
         });
 
-        const footO = { size: 11, family: "mono", color: C.foot };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
-
-        const bottom = footRuleY - 18;
-        const labelH = normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" });
-        const ev = p.evidence;
-        const isMultiAgent = ev.kind === "multi-agent-days";
-        const mixLineO = { size: H_SIZES.label, family: "mono", spacing: H_SIZES.label * 0.04, color: C.muted };
-        const mixLineH = isMultiAgent && card.mix.length > 0
-          ? agentMixLineMetrics(ctx, card, colW, mixLineO, false, 0).height + 10
-          : 0;
-        const evTop = bottom - (labelH + 10 + mixLineH + chartHeight(ctx, ev, H_SIZES));
         drawLabel(ctx, evidenceTitle(ev, card.year), X, evTop, H_SIZES);
         if (isMultiAgent) {
           drawMultiAgentLegend(ctx, X + colW, evTop, H_SIZES, p.accent);
@@ -1285,7 +1322,6 @@
         const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: p.accent };
         const title = TYPE.titleS;
         const line = { size: 32, color: C.muted, lineHeight: 32 * 1.3 };
-        const hero = TYPE.heroS;
         const heroL = { size: 28, color: C.muted };
         const statK = { size: 20, color: C.statKey };
         const statV = { size: 40, weight: 500, spacing: -0.8, color: C.text };
@@ -1295,22 +1331,66 @@
         const stats = card.stats;
         const statRows = stats.length / 2;
         const isConductor = p.id === "multi-agent-conductor";
-        const compact = titleLines.length > 1;
-        const statPad = compact ? 10 : 12;
-        const sectionGap = compact ? 34 : 46;
         const statKeyH = normalLineHeight(ctx, statK);
-        const statRowH = 2 * statPad + statKeyH + 6 + normalLineHeight(ctx, statV) + 1;
         const mixO = { size: 26, color: C.muted };
         const mixLh = normalLineHeight(ctx, mixO);
         const sideBody = isConductor ? card.topModels.length * mixLh + Math.max(0, card.topModels.length - 1) * 8 : 186;
         const axisH = isGrid ? 0 : S_SIZES.axisGap + normalLineHeight(ctx, { size: S_SIZES.axis, family: "mono" });
+        const isMultiAgent = ev.kind === "multi-agent-days";
+        const mixLineO = { size: S_SIZES.label, family: "mono", spacing: S_SIZES.label * 0.04, color: C.muted };
+        const mixLineH = isMultiAgent && card.mix.length > 0 ? agentMixLineMetrics(ctx, card, w, mixLineO, true, 8).height + 16 : 0;
+        let noteO = Object.assign({ size: 30, color: C.text, lineHeight: 30 * 1.3, maxWidth: w }, TYPE.prose);
+        const noteGap = 20;
+        const wrappedNote = card.note ? wrapBalanced(ctx, card.note, w, noteO) : [];
 
-        let y = T + drawTop(ctx, card, X, T, w, 24) + (compact ? 48 : 64);
+        // A two-line title, or a note that needs room, tightens the gaps and then the hero.
+        // The note takes up to two lines when everything below still fits with the chart at
+        // its smallest and the footer gap down to 24px, else one line set smaller to fit.
+        const topY = T + drawTop(ctx, card, X, T, w, 24);
+        function storyLayout(compact, heroScale) {
+          const statPad = compact ? 10 : 12;
+          const statRowH = 2 * statPad + statKeyH + 6 + normalLineHeight(ctx, statV) + 1;
+          const sectionGap = compact ? 34 : 46;
+          const heroO = Object.assign({}, TYPE.heroS, {
+            size: TYPE.heroS.size * heroScale,
+            lineHeight: TYPE.heroS.lineHeight * heroScale,
+            spacing: (TYPE.heroS.spacing || 0) * heroScale,
+          });
+          const height = (compact ? 48 : 64) + normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2) + TYPE.eyebrowGap +
+            titleLines.length * title.lineHeight + 26 + lineLines.length * line.lineHeight + (compact ? 38 : 52) +
+            heroO.lineHeight + 18 + normalLineHeight(ctx, heroL) + (compact ? 34 : 48) + 1 + statRows * statRowH + sectionGap +
+            labelH + (isMultiAgent ? 14 : 18) + mixLineH + (isGrid ? gridHeight(S_SIZES) : STORY_MIN_CHART) + axisH +
+            sectionGap + labelH + 22 + sideBody;
+          return { compact: compact, statPad: statPad, statRowH: statRowH, sectionGap: sectionGap, hero: heroO, room: footRuleY - 24 - topY - height };
+        }
+        const noteH = function (lines) { return lines.length > 0 ? noteGap + lines.length * noteO.lineHeight : 0; };
+        const twoLineTitle = titleLines.length > 1;
+        const layouts = wrappedNote.length === 0
+          ? [storyLayout(twoLineTitle, 1)]
+          : [storyLayout(twoLineTitle, 1), storyLayout(true, 1), storyLayout(true, 0.85), storyLayout(true, 0.7)];
+        let noteLines = wrappedNote;
+        let L = layouts.find(function (l) { return noteH(wrappedNote) <= l.room; });
+        if (!L) {
+          noteLines = wrappedNote.length > 0 ? [card.note] : [];
+          noteO = fitLine(ctx, card.note, noteO, 22);
+          L = layouts.find(function (l) { return noteH(noteLines) <= l.room; }) || layouts[layouts.length - 1];
+        }
+        const compact = L.compact;
+        const statPad = L.statPad;
+        const statRowH = L.statRowH;
+        const sectionGap = L.sectionGap;
+        const hero = L.hero;
+
+        let y = topY + (compact ? 48 : 64);
         draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
         y += normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2) + TYPE.eyebrowGap;
         titleLines.forEach(function (l) { draw(ctx, l, X, y, title); y += title.lineHeight; });
         y += 26;
         lineLines.forEach(function (l) { draw(ctx, l, X, y, line); y += line.lineHeight; });
+        if (noteLines.length > 0) {
+          y += noteGap;
+          noteLines.forEach(function (l) { draw(ctx, l, X, y, noteO); y += noteO.lineHeight; });
+        }
         y += compact ? 38 : 52;
         draw(ctx, card.hero, X, y, hero);
         y += hero.lineHeight + 18;
@@ -1329,14 +1409,12 @@
         });
         y += statRows * statRowH + sectionGap;
 
-        const isMultiAgent = ev.kind === "multi-agent-days";
         drawLabel(ctx, evidenceTitle(ev, card.year), X, y, S_SIZES);
         if (isMultiAgent) {
           drawMultiAgentLegend(ctx, R, y, S_SIZES, p.accent);
         }
         y += labelH + (isMultiAgent ? 14 : 18);
-        if (isMultiAgent && card.mix.length > 0) {
-          const mixLineO = { size: S_SIZES.label, family: "mono", spacing: S_SIZES.label * 0.04, color: C.muted };
+        if (mixLineH > 0) {
           y += drawAgentMixLine(ctx, card, X, y, w, mixLineO, true, 8) + 16;
         }
         const lowerBlocksH = axisH + sectionGap + labelH + 22 + sideBody;
@@ -2152,7 +2230,11 @@
 
         const covO = { size: 17, family: "mono", color: R_INK.soft, lineHeight: 24 };
         const cov = wrap(ctx, card.coverage, w, covO, " · ");
-        const barcodeTop = PT + PH - 56 - cov.length * covO.lineHeight - 46 - 18 - 64;
+        // The note prints as a footer line between the barcode and THANK YOU.
+        const footNoteO = { size: 21, family: "mono", color: ink, lineHeight: 30, align: "center", maxWidth: w };
+        const footNoteLines = card.note ? wrapBalanced(ctx, card.note, w - 40, footNoteO).slice(0, 2) : [];
+        const footNoteH = footNoteLines.length > 0 ? footNoteLines.length * footNoteO.lineHeight + 18 : 0;
+        const barcodeTop = PT + PH - 56 - cov.length * covO.lineHeight - 46 - 18 - 64 - footNoteH;
         const note = { size: 24, family: "mono", color: ink, lineHeight: 34, align: "center" };
         const noteLines = wrapBalanced(ctx, p.line, w - 40, note);
         const stampSize = Math.min(36, 36 * (w - 60) / measureStamp(ctx, p, 36).w);
@@ -2212,6 +2294,7 @@
         cov.forEach(function (l, i) { draw(ctx, l, mid, covTop + i * covO.lineHeight, Object.assign({}, covO, center)); });
         draw(ctx, "THANK YOU · npx agentyear", mid, covTop - 46, Object.assign({ size: 25, family: "mono", weight: 500, color: ink, spacing: 1 }, center));
         drawBarcode(ctx, seed, X + 90, barcodeTop, w - 180, 64);
+        footNoteLines.forEach(function (l, i) { draw(ctx, l, mid, barcodeTop + 64 + 18 + i * footNoteO.lineHeight, footNoteO); });
 
         const blockTop = y + Math.max(0, (barcodeTop - 24 - y - stampBlockH) / 2);
         drawStamp(ctx, p, mid, blockTop + stamp.h / 2, stampSize, -0.05);
@@ -2277,22 +2360,46 @@
         const stampSize = Math.min(24, 24 * (RR - RX - 30) / measureStamp(ctx, p, 24).w);
         const stamp = measureStamp(ctx, p, stampSize);
         drawStamp(ctx, p, RX + 10 + stamp.w / 2, T + 6 + stamp.h / 2, stampSize, -0.05);
-        let sy = T + stamp.h + 24;
-        const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
-        wrapBalanced(ctx, p.line, RR - RX, noteO).forEach(function (l) { draw(ctx, l, RX, sy, noteO); sy += noteO.lineHeight; });
-        sy += 10;
-        dashedRule(ctx, RX, sy, RR - RX, 7);
-        sy += 12;
-        const statO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
-        card.activityStats.forEach(function (s) { sy += receiptRow(ctx, s[0].toUpperCase(), s[1], RX, RR, sy, statO); });
-        sy += 8;
-        dashedRule(ctx, RX, sy, RR - RX, 7);
-        sy += 12;
-
         const covO = { size: 10.5, family: "mono", color: R_INK.soft, lineHeight: 15 };
         const cov = wrap(ctx, card.coverage, RR - RX, covO, " · ");
         const barH = 32;
         const barTop = B - cov.length * covO.lineHeight - 10 - barH;
+        const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
+        const personaLines = wrapBalanced(ctx, p.line, RR - RX, noteO);
+
+        // The note prints as up to two footer lines above the barcode. To keep five evidence rows
+        // readable, it first tightens the rows and gaps above the evidence, then drops to one line.
+        const footNoteO = { size: 12.5, family: "mono", color: ink, lineHeight: 18, maxWidth: RR - RX };
+        const twoLineNote = card.note ? wrapBalanced(ctx, card.note, RR - RX, footNoteO).slice(0, 2) : [];
+        const tightness = [{ lh: 22, gap: 1 }, { lh: 20, gap: 0.75 }, { lh: 18, gap: 0.5 }];
+        function receiptRightLayout(noteLines, t) {
+          const footNoteH = noteLines.length > 0 ? noteLines.length * footNoteO.lineHeight + 10 : 0;
+          const evTop = T + stamp.h + 24 * t.gap + personaLines.length * t.lh + (10 + 12 + 8 + 12) * t.gap +
+            card.activityStats.length * t.lh + head.lineHeight + 4;
+          return { noteLines: noteLines, footNoteH: footNoteH, t: t, evRoom: barTop - footNoteH - 12 - evTop };
+        }
+        const EV_MIN_ROW = 18;
+        const layouts = card.note
+          ? tightness.map(function (t) { return receiptRightLayout(twoLineNote, t); })
+            .concat(tightness.map(function (t) { return receiptRightLayout([card.note], t); }))
+          : [receiptRightLayout([], tightness[0])];
+        const RL = layouts.find(function (l) { return l.evRoom >= 5 * EV_MIN_ROW; }) || layouts[layouts.length - 1];
+        const footNoteLineO = RL.noteLines.length === 1 ? fitLine(ctx, card.note, footNoteO, 10.5) : footNoteO;
+        const gap = RL.t.gap;
+
+        let sy = T + stamp.h + 24 * gap;
+        const personaO = Object.assign({}, noteO, { lineHeight: RL.t.lh });
+        personaLines.forEach(function (l) { draw(ctx, l, RX, sy, personaO); sy += personaO.lineHeight; });
+        sy += 10 * gap;
+        dashedRule(ctx, RX, sy, RR - RX, 7);
+        sy += 12 * gap;
+        const statO = { size: 15, family: "mono", color: ink, lineHeight: RL.t.lh };
+        card.activityStats.forEach(function (s) { sy += receiptRow(ctx, s[0].toUpperCase(), s[1], RX, RR, sy, statO); });
+        sy += 8 * gap;
+        dashedRule(ctx, RX, sy, RR - RX, 7);
+        sy += 12 * gap;
+
+        RL.noteLines.forEach(function (l, i) { draw(ctx, l, RX, barTop - RL.footNoteH + i * footNoteO.lineHeight, footNoteLineO); });
         drawBarcode(ctx, seed, RX, barTop, 230, barH);
         draw(ctx, "THANK YOU", RR, barTop, { size: 15, family: "mono", weight: 500, color: ink, align: "right", spacing: 1 });
         draw(ctx, "npx agentyear", RR, barTop + 18, { size: 13, family: "mono", color: R_INK.soft, align: "right" });
@@ -2300,7 +2407,7 @@
 
         draw(ctx, evidenceTitle(p.evidence, card.year).toUpperCase(), RX, sy, Object.assign({ maxWidth: RR - RX }, head));
         sy += head.lineHeight + 4;
-        const evRoom = barTop - 12 - sy;
+        const evRoom = barTop - RL.footNoteH - 12 - sy;
         drawReceiptEvidence(ctx, p.evidence, RX, sy, RR - RX, Math.max(24, Math.min(64, evRoom)),
           Object.assign({}, statO, { lineHeight: Math.min(statO.lineHeight, evRoom / 5) }));
       }
@@ -2935,6 +3042,7 @@
             ],
             ["Total tokens", card.processed],
           ];
+          if (card.note) rows.push(["Note", card.note]);
           if (card.bill) {
             rows.push(["Subtotal", card.bill.subtotal]);
             if (card.bill.discount) rows.push(["Cache discount", card.bill.discount]);
@@ -2950,8 +3058,9 @@
         return [
           ["Persona", card.persona.title],
           ["Persona line", card.persona.line],
+        ].concat(card.note ? [["Note", card.note]] : [], [
           ["Output tokens", card.hero],
-        ].concat(card.stats, [
+        ], card.stats, [
           ["Evidence chart", evidenceTitle(card.persona.evidence, card.year)],
           card.persona.id === "multi-agent-conductor"
             ? ["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]
@@ -3009,6 +3118,25 @@
           row.append(k, v);
           body.append(row);
         });
+        // Every qualifying note, not just the one the card has room for.
+        const notes = (Array.isArray(state.report.notes) ? state.report.notes : []).filter(function (n) {
+          return n && typeof n.line === "string" && n.line;
+        });
+        if (notes.length > 0) {
+          const notesIntro = document.createElement("p");
+          notesIntro.textContent = "Every note your recap qualifies for. The card shows at most one:";
+          body.append(notesIntro);
+          notes.forEach(function (n) {
+            const row = document.createElement("div");
+            row.className = "row";
+            const k = document.createElement("div");
+            k.textContent = n.line === card.note ? "Note · on this card" : "Note";
+            const v = document.createElement("div");
+            v.textContent = n.line;
+            row.append(k, v);
+            body.append(row);
+          });
+        }
       }
 
       async function start() {

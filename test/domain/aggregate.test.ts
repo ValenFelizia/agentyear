@@ -248,6 +248,8 @@ describe("aggregateRecap", () => {
         { id: "loyalist", qualified: false },
       ],
       runnersUp: [],
+      notes: [],
+      selectedNote: null,
       hasPartialCoverage: false,
       planSuggestions: [],
       subscriptionRoi: null,

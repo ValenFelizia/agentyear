@@ -1,4 +1,5 @@
 import { formatLocalDay, getLocalHour, parseUtcDayMs } from "./normalize.js";
+import { deriveNotes, selectNote } from "./notes.js";
 import { derivePersonas } from "./persona.js";
 import { computeSubscriptionRoi, detectPlanSuggestions, type PlanSignals } from "./plans.js";
 import { collectActivityByDay, groupSessionRuns } from "./sessionRuns.js";
@@ -768,7 +769,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
 
   const costUsd = hasCost ? costSum : null;
 
-  return {
+  const report = {
     year: options.year,
     generatedAtUtc,
     hostTimeZone: options.hostTimeZone,
@@ -807,4 +808,6 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     planSuggestions: detectPlanSuggestions(byMonth, options.planSignals ?? {}),
     subscriptionRoi: computeSubscriptionRoi(options.confirmedPlans ?? [], byMonth, costUsd),
   };
+  const notes = deriveNotes({ report, datedDailyTokens, activityByDay });
+  return { ...report, notes, selectedNote: selectNote(notes, persona.id) };
 }
