@@ -163,7 +163,6 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         options: {
           "dry-run": { type: "boolean", default: false },
           yes: { type: "boolean", default: false },
-          // The hook is the default since v0.1.4; --hook is still accepted so older instructions work.
           hook: { type: "boolean", default: false },
           "no-hook": { type: "boolean", default: false },
           "raise-retention": { type: "boolean", default: false },
@@ -289,7 +288,6 @@ function formatPlannedChanges(
   changes: readonly PlannedFileChange[],
   options: { readonly hook: boolean; readonly raiseRetention: boolean },
 ): string {
-  // Without the hook or longer retention, nothing protects sessions that land after today.
   const unprotected = !options.hook && !options.raiseRetention
     ? [
         "",
@@ -306,7 +304,6 @@ function formatPlannedChanges(
       `  - [${change.target}] ${change.description} (${JSON.stringify(change.before)} -> ${JSON.stringify(change.after)})`,
     );
   }
-  // Only Claude Code's retention keeps transcripts; T3 Code's setting covers usage numbers.
   if (changes.some((change) => change.target === "claude-settings")) {
     lines.push(
       "",

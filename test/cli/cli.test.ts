@@ -1171,7 +1171,6 @@ describe("agentyear CLI E2E", () => {
     const t3SettingsText = `${JSON.stringify({ usageHistoryRetentionDays: 30 }, null, 2)}\n`;
     await writeFile(t3SettingsPath, t3SettingsText, "utf8");
 
-    // Retention is opt-in, and raising Claude Code's warns about transcripts.
     const retentionPlan = fixture.makeIo();
     expect(await runCli(["keep", "--dry-run", "--raise-retention"], retentionPlan.io)).toBe(0);
     expect(retentionPlan.getStdout()).toContain("cleanupPeriodDays");

@@ -144,7 +144,6 @@ export interface PlanKeepOptions {
   readonly installHook?: boolean | undefined;
   /** From resolveKeepHook; resolved on this machine when omitted. */
   readonly hook?: ResolvedHook | undefined;
-  /** False leaves Claude Code and T3 Code retention untouched (ledger-only mode). */
   readonly raiseRetention?: boolean | undefined;
 }
 

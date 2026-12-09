@@ -157,7 +157,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
       (await linkSettings(sandbox.t3Settings, t3Target, { usageHistoryRetentionDays: 92 }));
     if (!linked) return ctx.skip();
 
-    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention", "--hook"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     await expectLinkTo(sandbox.claudeSettings, claudeTarget);
     await expectLinkTo(sandbox.t3Settings, t3Target);
     const claudeKept = await readJson(claudeTarget);
@@ -203,7 +203,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     if (!(await tryLink(realDir, sandbox.claudeDir, "junction"))) return ctx.skip();
     await writeJson(sandbox.claudeSettings, { cleanupPeriodDays: 30 });
 
-    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention", "--hook"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     expect((await lstat(sandbox.claudeDir)).isSymbolicLink()).toBe(true);
     expect((await readJson(path.join(realDir, "settings.json")))["cleanupPeriodDays"]).toBe(365);
 
@@ -301,7 +301,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     if (!(await linkSettings(sandbox.claudeSettings, original, { cleanupPeriodDays: 30 }))) {
       return ctx.skip();
     }
-    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention", "--hook"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     const kept = await readFile(original, "utf8");
 
     const replacement = path.join(sandbox.dotfiles, "other-settings.json");
@@ -328,7 +328,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     if (!(await linkSettings(sandbox.claudeSettings, original, { cleanupPeriodDays: 400 }))) {
       return ctx.skip();
     }
-    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention", "--hook"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     const kept = await readFile(original, "utf8");
     expect(await readBackupKeys(sandbox)).not.toContain("claude:cleanupPeriodDays");
 
