@@ -1081,19 +1081,46 @@
           draw(ctx, l, X, y, line);
           y += lineH;
         });
-        if (card.note) {
-          const noteO = fitLine(ctx, card.note, Object.assign({ size: 16.5, color: C.text, maxWidth: colW }, TYPE.prose), 13);
-          y += 8;
+        const footO = { size: 11, family: "mono", color: C.foot };
+        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
+
+        const bottom = footRuleY - 18;
+        const labelH = normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" });
+        const ev = p.evidence;
+        const isMultiAgent = ev.kind === "multi-agent-days";
+        const mixLineO = { size: H_SIZES.label, family: "mono", spacing: H_SIZES.label * 0.04, color: C.muted };
+        const mixLineH = isMultiAgent && card.mix.length > 0
+          ? agentMixLineMetrics(ctx, card, colW, mixLineO, false, 0).height + 10
+          : 0;
+        const evTop = bottom - (labelH + 10 + mixLineH + chartHeight(ctx, ev, H_SIZES));
+
+        // The evidence is anchored to the footer, so a note tightens its gaps, then shrinks the
+        // hero, until the hero caption clears the evidence heading.
+        const noteO = card.note ? fitLine(ctx, card.note, Object.assign({ size: 16.5, color: C.text, maxWidth: colW }, TYPE.prose), 13) : null;
+        const captionO = { size: 15.5, color: C.muted };
+        const room = evTop - 16 - y;
+        const fits = [[8, 20, 1], [6, 12, 1], [6, 12, 0.9], [6, 12, 0.8], [6, 12, 0.7], [6, 12, 0.6]].map(function (f) {
+          const heroO = Object.assign({}, TYPE.heroH, {
+            size: TYPE.heroH.size * f[2],
+            lineHeight: TYPE.heroH.lineHeight * f[2],
+            spacing: (TYPE.heroH.spacing || 0) * f[2],
+          });
+          const noteH = noteO ? f[0] + normalLineHeight(ctx, noteO) + f[1] : 28;
+          return { above: f[0], below: f[1], hero: heroO, height: noteH + heroO.lineHeight + 10 + normalLineHeight(ctx, captionO) };
+        });
+        const fit = (noteO ? fits : fits.slice(0, 1)).find(function (f) { return f.height <= room; }) || (noteO ? fits[fits.length - 1] : fits[0]);
+        if (noteO) {
+          y += fit.above;
           draw(ctx, card.note, X, y, noteO);
-          y += normalLineHeight(ctx, noteO) + 20;
+          y += normalLineHeight(ctx, noteO) + fit.below;
         } else {
           y += 28;
         }
 
-        const hero = TYPE.heroH;
+        const hero = fit.hero;
         draw(ctx, card.hero, X, y, hero);
         y += hero.lineHeight + 10;
-        draw(ctx, "output tokens written by your agents", X, y, { size: 15.5, color: C.muted });
+        draw(ctx, "output tokens written by your agents", X, y, captionO);
 
         rule(ctx, sideX, mainTop, 340, C.rule);
         let sy = mainTop + 1;
@@ -1108,18 +1135,6 @@
           sy += 1;
         });
 
-        const footO = { size: 11, family: "mono", color: C.foot };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
-
-        const bottom = footRuleY - 18;
-        const labelH = normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" });
-        const ev = p.evidence;
-        const isMultiAgent = ev.kind === "multi-agent-days";
-        const mixLineO = { size: H_SIZES.label, family: "mono", spacing: H_SIZES.label * 0.04, color: C.muted };
-        const mixLineH = isMultiAgent && card.mix.length > 0
-          ? agentMixLineMetrics(ctx, card, colW, mixLineO, false, 0).height + 10
-          : 0;
-        const evTop = bottom - (labelH + 10 + mixLineH + chartHeight(ctx, ev, H_SIZES));
         drawLabel(ctx, evidenceTitle(ev, card.year), X, evTop, H_SIZES);
         if (isMultiAgent) {
           drawMultiAgentLegend(ctx, X + colW, evTop, H_SIZES, p.accent);
