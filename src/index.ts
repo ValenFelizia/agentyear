@@ -98,7 +98,6 @@ export {
   type ParsedCliArgs,
 } from "./cli.js";
 export {
-  AGENTYEAR_HOOK_COMMAND,
   planKeepChanges,
   runKeep,
   runKeepUninstall,

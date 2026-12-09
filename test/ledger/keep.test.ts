@@ -4,8 +4,10 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -15,11 +17,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { claudeAdapter } from "../../src/adapters/claude.js";
 import { t3CacheAdapter } from "../../src/adapters/t3Cache.js";
 import {
-  AGENTYEAR_HOOK_COMMAND,
   planKeepChanges,
   runKeep,
   runKeepUninstall,
+  resolveKeepHook,
+  type HookLauncher,
   type KeepConfig,
+  type ResolvedHook,
 } from "../../src/ledger/keep.js";
 import { readLedgerSessions } from "../../src/ledger/store.js";
 
@@ -35,6 +39,40 @@ async function createTempDir(): Promise<string> {
   const dir = await mkdtemp(path.join(os.tmpdir(), "agentyear-keep-"));
   tempDirs.push(dir);
   return dir;
+}
+
+async function installGlobalCopy(globalRoot: string): Promise<string> {
+  const distDir = path.join(globalRoot, "agentyear", "dist");
+  await mkdir(distDir, { recursive: true });
+  await writeFile(path.join(distDir, "cli.js"), "", "utf8");
+  return realpath(path.join(distDir, "cli.js"));
+}
+
+function launcherFor(root: string, globalRoot: string, overrides: Partial<HookLauncher> = {}): HookLauncher {
+  return {
+    runtimePath: "/opt/node 22/bin/node",
+    platform: "linux",
+    version: "0.1.3",
+    globalRoot: async () => globalRoot,
+    cwd: path.join(root, "cwd"),
+    tempDir: path.join(root, "tmp"),
+    ...overrides,
+  };
+}
+
+/** A globally installed agentyear: the hook runs its CLI entry by absolute path, in exec form. */
+async function installedLauncher(root: string): Promise<{ readonly hook: ResolvedHook; readonly entry: unknown }> {
+  const globalRoot = path.join(root, "global prefix", "lib", "node_modules");
+  const globalCli = await installGlobalCopy(globalRoot);
+  return {
+    hook: await resolveKeepHook({}, root, launcherFor(root, globalRoot)),
+    entry: {
+      type: "command",
+      command: "/opt/node 22/bin/node",
+      args: [globalCli, "snapshot", "--quiet"],
+      timeout: 60,
+    },
+  };
 }
 
 async function exists(targetPath: string): Promise<boolean> {
@@ -72,6 +110,7 @@ afterEach(async () => {
 describe("planKeepChanges and runKeep --dry-run", () => {
   it("plans Claude cleanupPeriodDays, T3 retention, and optional SessionEnd hook without touching disk", async () => {
     const root = await createTempDir();
+    const launcher = await installedLauncher(root);
     const homeDir = path.join(root, "home");
     const claudeDir = path.join(root, "claude-config");
     const t3Home = path.join(root, "t3-home");
@@ -95,6 +134,7 @@ describe("planKeepChanges and runKeep --dry-run", () => {
       hostTimeZone: "UTC",
       dryRun: true,
       installHook: true,
+      hook: launcher.hook,
       now: new Date("2026-10-01T12:00:00.000Z"),
       adapters: [claudeAdapter, t3CacheAdapter],
     });
@@ -165,6 +205,7 @@ describe("planKeepChanges and runKeep --dry-run", () => {
 describe("runKeep and runKeepUninstall full round-trip", () => {
   it("updates settings, installs hook alongside existing hooks, snapshots real fixtures, stays idempotent, and uninstalls without deleting the ledger", async () => {
     const root = await createTempDir();
+    const launcher = await installedLauncher(root);
     const homeDir = path.join(root, "home");
     const claudeDir = path.join(root, "claude");
     const claudeProjectsDir = path.join(claudeDir, "projects", "alpha-workspace");
@@ -249,6 +290,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       homeDir,
       hostTimeZone: "UTC",
       installHook: true,
+      hook: launcher.hook,
       now: fixedNow,
       adapters: [claudeAdapter, t3CacheAdapter],
     });
@@ -278,11 +320,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
     expect(claudeAfterFirst.hooks.SessionEnd).toEqual([
       {
         hooks: [
-          {
-            type: "command",
-            command: "npx --yes agentyear snapshot --quiet",
-            timeout: 60,
-          },
+          launcher.entry,
         ],
       },
     ]);
@@ -314,6 +352,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       homeDir,
       hostTimeZone: "UTC",
       installHook: true,
+      hook: launcher.hook,
       now: new Date("2026-10-02T12:00:00.000Z"),
       adapters: [claudeAdapter, t3CacheAdapter],
     });
@@ -410,6 +449,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
 
   it("removes newly added keys and cleans empty hooks containers on uninstall, and respects applySettings: false", async () => {
     const root = await createTempDir();
+    const launcher = await installedLauncher(root);
     const homeDir = path.join(root, "home");
     const claudeDir = path.join(root, "claude");
     const agentyearHome = path.join(root, "agentyear-home");
@@ -434,6 +474,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       hostTimeZone: "UTC",
       applySettings: false,
       installHook: true,
+      hook: launcher.hook,
       adapters: [],
     });
     expect(snapshotOnly.appliedChanges).toEqual([]);
@@ -448,6 +489,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       homeDir,
       hostTimeZone: "UTC",
       installHook: true,
+      hook: launcher.hook,
       adapters: [],
     });
 
@@ -471,7 +513,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
     await mkdir(claudeDir, { recursive: true });
 
     const userHook = {
-      hooks: [{ type: "command", command: AGENTYEAR_HOOK_COMMAND }],
+      hooks: [{ type: "command", command: "npx --yes agentyear snapshot --quiet" }],
     };
     const claudeSettingsPath = path.join(claudeDir, "settings.json");
     await writeFile(
@@ -511,6 +553,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
 
   it("keeps a user-created agentyear Stop hook when keep installed the SessionEnd hook", async () => {
     const root = await createTempDir();
+    const launcher = await installedLauncher(root);
     const homeDir = path.join(root, "home");
     const claudeDir = path.join(root, "claude");
     const agentyearHome = path.join(root, "agentyear-home");
@@ -530,10 +573,10 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       AGENTYEAR_HOME: agentyearHome,
     };
 
-    await runKeep({ env, homeDir, hostTimeZone: "UTC", installHook: true, adapters: [] });
+    await runKeep({ env, homeDir, hostTimeZone: "UTC", installHook: true, hook: launcher.hook, adapters: [] });
     const installed = JSON.parse(await readFile(claudeSettingsPath, "utf8"));
     expect(installed.hooks.SessionEnd).toEqual([
-      { hooks: [{ type: "command", command: AGENTYEAR_HOOK_COMMAND, timeout: 60 }] },
+      { hooks: [launcher.entry] },
     ]);
     const config = JSON.parse(
       await readFile(path.join(agentyearHome, "config.json"), "utf8"),
@@ -564,7 +607,10 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
     await writeFile(
       claudeSettingsPath,
       JSON.stringify({
-        hooks: { Stop: [userStop, agentyearHook], SessionEnd: [agentyearHook] },
+        hooks: {
+          Stop: [userStop, agentyearHook],
+          SessionEnd: [{ hooks: [{ type: "command", command: "npx --yes agentyear snapshot --quiet" }] }],
+        },
       }),
       "utf8",
     );
@@ -590,5 +636,128 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
     expect(JSON.parse(await readFile(claudeSettingsPath, "utf8"))).toEqual({
       hooks: { Stop: [userStop] },
     });
+  });
+  it("removes an exec-form agentyear hook that config.json has no record of, and leaves another tool's", async () => {
+    const root = await createTempDir();
+    const homeDir = path.join(root, "home");
+    const claudeDir = path.join(root, "claude");
+    const agentyearHome = path.join(root, "agentyear-home");
+    await mkdir(claudeDir, { recursive: true });
+    const execHook = (tool: string) => ({
+      hooks: [{
+        type: "command",
+        command: "/usr/local/bin/node",
+        args: [`/usr/local/lib/node_modules/${tool}/dist/cli.js`, "snapshot", "--quiet"],
+        timeout: 60,
+      }],
+    });
+    const claudeSettingsPath = path.join(claudeDir, "settings.json");
+    const settingsWithExecHooks = JSON.stringify({
+      cleanupPeriodDays: 400,
+      hooks: { SessionEnd: [execHook("othertool"), execHook("agentyear")] },
+    });
+    await writeFile(claudeSettingsPath, settingsWithExecHooks, "utf8");
+    const env: NodeJS.ProcessEnv = { CLAUDE_CONFIG_DIR: claudeDir, AGENTYEAR_HOME: agentyearHome };
+
+    const launcher = await installedLauncher(root);
+    await runKeep({ env, homeDir, hostTimeZone: "UTC", installHook: true, hook: launcher.hook, adapters: [] });
+    expect(JSON.parse(await readFile(claudeSettingsPath, "utf8")).hooks.SessionEnd).toEqual([
+      execHook("othertool"),
+      { hooks: [launcher.entry] },
+    ]);
+
+    await writeFile(claudeSettingsPath, settingsWithExecHooks, "utf8");
+    await writeFile(
+      path.join(agentyearHome, "config.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        updatedAtUtc: "2026-01-01T00:00:00.000Z",
+        settingsBackups: [],
+        claudeHookInstalled: true,
+        claudeHookEvent: "SessionEnd",
+        claudeSettingsPath,
+      }),
+      "utf8",
+    );
+    const uninstall = await runKeepUninstall({ env, homeDir });
+    expect(uninstall.hookRemoved).toBe(true);
+    expect(JSON.parse(await readFile(claudeSettingsPath, "utf8"))).toEqual({
+      cleanupPeriodDays: 400,
+      hooks: { SessionEnd: [execHook("othertool")] },
+    });
+
+    await rm(path.join(agentyearHome, "config.json"));
+    await writeFile(claudeSettingsPath, settingsWithExecHooks, "utf8");
+    expect((await runKeepUninstall({ env, homeDir })).hookRemoved).toBe(true);
+    expect(JSON.parse(await readFile(claudeSettingsPath, "utf8"))).toEqual({
+      cleanupPeriodDays: 400,
+      hooks: { SessionEnd: [execHook("othertool")] },
+    });
+  });
+});
+
+describe("resolveKeepHook trusts only a global install outside the project and temp folders", () => {
+  const isPinnedNpx = (resolved: ResolvedHook) =>
+    resolved.hook.args === undefined && resolved.hook.command.includes("agentyear@0.1.3");
+
+  it("falls back to pinned npx when the global root sits in the working folder, the temp folder or an _npx cache", async () => {
+    const root = await createTempDir();
+    const inCwd = path.join(root, "cwd", "node_modules");
+    const inTemp = path.join(root, "tmp", "prefix", "lib", "node_modules");
+    const inNpx = path.join(root, "cache", "_npx", "abc", "node_modules");
+    const trusted = path.join(root, "user prefix", "lib", "node_modules");
+    for (const globalRoot of [inCwd, inTemp, inNpx, trusted]) await installGlobalCopy(globalRoot);
+
+    for (const globalRoot of [inCwd, inTemp, inNpx]) {
+      expect(isPinnedNpx(await resolveKeepHook({}, root, launcherFor(root, globalRoot)))).toBe(true);
+    }
+    expect(isPinnedNpx(await resolveKeepHook({}, root, launcherFor(root, trusted)))).toBe(false);
+    // Run from home (or above it), a global install under home, as with nvm, stays trusted.
+    expect(isPinnedNpx(await resolveKeepHook({}, root, launcherFor(root, trusted, { cwd: root })))).toBe(false);
+    expect(
+      isPinnedNpx(await resolveKeepHook({}, root, launcherFor(root, trusted, { cwd: path.dirname(root) }))),
+    ).toBe(false);
+  });
+
+  it("falls back to pinned npx for a linked checkout whose folder is not named agentyear", async () => {
+    const root = await createTempDir();
+    const checkout = path.join(root, "renamed checkout");
+    await mkdir(path.join(checkout, "dist"), { recursive: true });
+    await writeFile(path.join(checkout, "dist", "cli.js"), "", "utf8");
+    const globalRoot = path.join(root, "user prefix", "lib", "node_modules");
+    await mkdir(globalRoot, { recursive: true });
+    // npm link: the global package is a link to the checkout (a junction needs no privileges on Windows).
+    await symlink(checkout, path.join(globalRoot, "agentyear"), "junction");
+
+    // Uninstall could not recognize an exec hook into "renamed checkout" without config.json.
+    expect(isPinnedNpx(await resolveKeepHook({}, root, launcherFor(root, globalRoot)))).toBe(true);
+  });
+
+  it("classifies the runtime by its real path, and writes that real path", async () => {
+    const root = await createTempDir();
+    const globalRoot = path.join(root, "user prefix", "lib", "node_modules");
+    await installGlobalCopy(globalRoot);
+
+    const siblingOfDots = await resolveKeepHook({}, root, launcherFor(root, globalRoot, {
+      runtimePath: path.join(root, "tmp", "..fnm", "bin", "node"),
+    }));
+    expect(isPinnedNpx(siblingOfDots)).toBe(true);
+
+    const realTemp = path.join(root, "real temp");
+    const realRuntime = path.join(realTemp, "node", "bin", "node");
+    await mkdir(path.dirname(realRuntime), { recursive: true });
+    await writeFile(realRuntime, "", "utf8");
+    // A junction needs no privilege on Windows, so this runs everywhere.
+    await symlink(realTemp, path.join(root, "temp link"), "junction");
+    const viaLinkedTemp = await resolveKeepHook({}, root, launcherFor(root, globalRoot, {
+      runtimePath: realRuntime,
+      tempDir: path.join(root, "temp link"),
+    }));
+    expect(isPinnedNpx(viaLinkedTemp)).toBe(true);
+
+    const viaLinkedRuntime = await resolveKeepHook({}, root, launcherFor(root, globalRoot, {
+      runtimePath: path.join(root, "temp link", "node", "bin", "node"),
+    }));
+    expect(viaLinkedRuntime.hook.command).toBe(await realpath(realRuntime));
   });
 });

@@ -23,8 +23,12 @@ import {
   runKeep,
   runKeepUninstall,
   runSnapshot,
+  currentHookLauncher,
+  resolveKeepHook,
+  type HookLauncher,
   type PlannedFileChange,
 } from "./ledger/keep.js";
+import { readPackageVersion } from "./version.js";
 import {
   readLedgerSessions,
   resolveAgentyearHome,
@@ -42,7 +46,6 @@ import {
 
 export { sanitizeWarning };
 
-const PACKAGE_JSON_URL = new URL("../package.json", import.meta.url);
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60_000;
 const EXIT_CONFIRMATION_REQUIRED = 2;
 
@@ -93,6 +96,7 @@ export interface CliIo {
   readonly openLaunchFile?: ((launchFile: string) => void) | undefined;
   readonly keepAlive?: boolean | undefined;
   readonly confirm?: ((prompt: string) => Promise<boolean>) | undefined;
+  readonly hookLauncher?: HookLauncher | undefined;
 }
 
 export interface ParsedCliArgs {
@@ -232,15 +236,6 @@ function waitForShutdown(serverClosed: Promise<void>): Promise<void> {
   });
 }
 
-async function readCliVersion(): Promise<string> {
-  const raw = await readFile(PACKAGE_JSON_URL, "utf8");
-  const pkg = JSON.parse(raw) as { readonly version?: unknown };
-  if (typeof pkg.version !== "string" || pkg.version.trim().length === 0) {
-    throw new Error("Invalid or missing version in package.json.");
-  }
-  return pkg.version.trim();
-}
-
 async function readExistingHostId(agentyearHome: string): Promise<string | null> {
   try {
     const raw = (await readFile(path.join(agentyearHome, "host-id"), "utf8")).trim();
@@ -374,7 +369,7 @@ async function runCommand(
   }
 
   if (parsed.version) {
-    stdout(`agentyear ${await readCliVersion()}\n`);
+    stdout(`agentyear ${await readPackageVersion()}\n`);
     return 0;
   }
 
@@ -417,10 +412,18 @@ async function runCommand(
       return 0;
     }
 
+    const hook = parsed.hook
+      ? await resolveKeepHook(
+          env,
+          homeDir,
+          io.hookLauncher ?? currentHookLauncher(await readPackageVersion(), env, homeDir),
+        )
+      : undefined;
     const planned = await planKeepChanges({
       env,
       homeDir,
       installHook: parsed.hook,
+      hook,
     });
     stdout(formatPlannedChanges(planned));
 
@@ -450,6 +453,7 @@ async function runCommand(
       hostTimeZone,
       dryRun: false,
       installHook: parsed.hook,
+      hook,
       applySettings,
       now,
     });

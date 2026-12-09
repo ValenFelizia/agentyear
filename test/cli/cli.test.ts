@@ -5,15 +5,34 @@ import { request as httpRequest } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { runCli, sanitizeWarning } from "../../src/cli.js";
-import { AGENTYEAR_HOOK_COMMAND } from "../../src/ledger/keep.js";
+import type { HookLauncher } from "../../src/ledger/keep.js";
 import type { PeriodTokens, RecapReport } from "../../src/domain/types.js";
 
 const PACKAGE_JSON_URL = new URL("../../package.json", import.meta.url);
 const BUILT_CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const distCliPath = path.join(repoRoot, "dist", "cli.js");
+// A synthetic global install, so in-process keep --hook never spawns npm.
+const globalRoot = path.join(os.tmpdir(), `agentyear-cli-install-${process.pid}`, "lib", "node_modules");
+const installedLauncher: HookLauncher = {
+  runtimePath: process.execPath,
+  platform: process.platform,
+  version: "0.1.3",
+  globalRoot: async () => globalRoot,
+  cwd: repoRoot,
+  tempDir: path.join(repoRoot, "no-temp-here"),
+};
+
+beforeAll(async () => {
+  await mkdir(path.join(globalRoot, "agentyear", "dist"), { recursive: true });
+  await writeFile(path.join(globalRoot, "agentyear", "dist", "cli.js"), "", "utf8");
+});
+
+afterAll(async () => {
+  await rm(path.join(os.tmpdir(), `agentyear-cli-install-${process.pid}`), { recursive: true, force: true });
+});
 
 async function readPackageVersion(): Promise<string> {
   const pkg = JSON.parse(await readFile(PACKAGE_JSON_URL, "utf8")) as {
@@ -805,6 +824,7 @@ describe("agentyear CLI E2E", () => {
           isTTY: false,
           now: new Date("2026-12-06T20:00:00.000Z"),
           hostTimeZone: "UTC",
+          hookLauncher: installedLauncher,
         },
         getStdout: () => stdoutBuf,
         getStderr: () => stderrBuf,
@@ -940,12 +960,12 @@ describe("agentyear CLI E2E", () => {
       expect(output).not.toContain("hooks.example.test");
       expect(output).not.toContain("Authorization");
       expect(output).toContain('{"existingHooks":3}');
-      expect(output).toContain(AGENTYEAR_HOOK_COMMAND);
+      expect(output).toContain("snapshot --quiet");
     }
     expect(prompts).toEqual(["Apply these settings changes?"]);
     const settings = JSON.stringify(await fixture.readClaudeSettings());
     expect(settings).toContain(secretToken);
-    expect(settings).not.toContain(AGENTYEAR_HOOK_COMMAND);
+    expect(settings).not.toContain("snapshot --quiet");
   });
 
   async function createKeepFixture(
@@ -983,6 +1003,7 @@ describe("agentyear CLI E2E", () => {
       readonly isTTY?: boolean;
       readonly isStdinTTY?: boolean;
       readonly confirm?: (prompt: string) => Promise<boolean>;
+      readonly hookLauncher?: HookLauncher;
     }) => {
       let stdoutBuf = "";
       let stderrBuf = "";
@@ -1008,6 +1029,7 @@ describe("agentyear CLI E2E", () => {
           confirm: overrides?.confirm,
           now: new Date("2026-12-06T20:00:00.000Z"),
           hostTimeZone: "UTC",
+          hookLauncher: overrides?.hookLauncher ?? installedLauncher,
         },
         getStdout: () => stdoutBuf,
         getStderr: () => stderrBuf,
@@ -1017,8 +1039,48 @@ describe("agentyear CLI E2E", () => {
     const readClaudeSettings = async () =>
       JSON.parse(await readFile(claudeSettingsPath, "utf8")) as Record<string, unknown>;
 
-    return { tempHome, makeIo, readClaudeSettings };
+    return { tempHome, claudeSettingsPath, makeIo, readClaudeSettings };
   }
+
+  it("asks npm for the global root once per keep --hook, so the preview shows the hook it writes", async () => {
+    const fixture = await createKeepFixture();
+    let lookups = 0;
+    const run = fixture.makeIo({
+      hookLauncher: { ...installedLauncher, globalRoot: async () => (lookups++ === 0 ? globalRoot : null) },
+    });
+
+    expect(await runCli(["keep", "--yes", "--hook"], run.io)).toBe(0);
+    expect(lookups).toBe(1);
+    expect(run.getStdout()).toContain('Install Claude Code SessionEnd hook "<node> <agentyear>/dist/cli.js snapshot --quiet"');
+    const settings = (await fixture.readClaudeSettings()) as { hooks: { SessionEnd: { hooks: { args?: string[] }[] }[] } };
+    expect(settings.hooks.SessionEnd[0]!.hooks[0]!.args).toHaveLength(3);
+  });
+
+  it("recognizes and masks an agentyear hook in the preview whatever its shell field or home path", async () => {
+    const fixture = await createKeepFixture();
+    const privateHome = path.join(fixture.tempHome, "private home-marker", ".agentyear");
+    await writeFile(
+      fixture.claudeSettingsPath,
+      JSON.stringify({
+        cleanupPeriodDays: 30,
+        hooks: {
+          SessionEnd: [{
+            hooks: [{
+              type: "command",
+              command: `npx --prefer-offline --yes --prefix '${privateHome}' agentyear@0.1.3 snapshot --quiet`,
+              shell: "bash",
+            }],
+          }],
+        },
+      }),
+      "utf8",
+    );
+
+    const run = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run", "--hook"], run.io)).toBe(0);
+    expect(run.getStdout()).toContain("Replace the existing agentyear SessionEnd hook");
+    expect(run.getStdout()).not.toContain("home-marker");
+  });
 
   it("exits 2 on non-interactive keep without --yes, keeps settings unchanged, and still snapshots the ledger", async () => {
     const fixture = await createKeepFixture();
