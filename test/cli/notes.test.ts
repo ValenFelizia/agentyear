@@ -55,12 +55,13 @@ async function fixture() {
       ].map((line) => JSON.stringify(line)).join("\n"));
       return path.join(codexDir, `${id}.jsonl`);
     },
-    async claude(id: string, at: string, output: number) {
+    /** A null model leaves the turn without one, as old transcripts do. */
+    async claude(id: string, at: string, output: number, model: string | null = "claude-sonnet-4-6") {
       await writeFile(path.join(claudeDir, `${id}.jsonl`), JSON.stringify({
         type: "assistant",
         sessionId: id,
         timestamp: at,
-        message: { id: `msg-${id}`, model: "claude-sonnet-4-6", usage: { input_tokens: 0, output_tokens: output } },
+        message: { id: `msg-${id}`, ...(model === null ? {} : { model }), usage: { input_tokens: 0, output_tokens: output } },
       }));
     },
   };
@@ -120,4 +121,22 @@ it("finds the fewest days holding half the usage, and says dated once some usage
     value: 2,
     line: "Just 2 days accounted for half your dated token usage.",
   });
+});
+
+it("says no model passed a share only when nearly all output names its model", async () => {
+  const ctx = await fixture();
+  // Five models with a fifth of the output each.
+  for (const [i, day] of ["01", "08", "15", "22", "29"].entries()) {
+    await ctx.claude(`model-${i}`, `2026-06-${day}T10:00:00Z`, 8_000, `claude-model-${i}`);
+  }
+  expect((await ctx.recap()).notes.find((note) => note.id === "model-hopper")).toMatchObject({
+    value: 5,
+    line: "5 models tried, none above 20% of your output. A true sampler.",
+  });
+
+  // Now 60% of output names no model, and could all be one.
+  await ctx.claude("unnamed", "2026-07-06T10:00:00Z", 60_000, null);
+  const report = await ctx.recap();
+  expect(report.models.find((m) => m.model === "unknown")?.share).toBeCloseTo(0.6);
+  expect(report.notes.map((note) => note.id)).not.toContain("model-hopper");
 });

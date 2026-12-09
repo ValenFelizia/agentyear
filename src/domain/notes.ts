@@ -34,6 +34,8 @@ const CONCENTRATION_MAX_SHARE = 0.25;
 const LOYALTY_MIN_SHARE = 0.8;
 const HOPPER_MIN_MODELS = 5;
 const HOPPER_MAX_TOP_SHARE = 0.4;
+/** "None above N% of your output" speaks for all output, so nearly all of it must name a model. */
+const HOPPER_MIN_NAMED_SHARE = 0.95;
 
 /** 0 at `zero`, 1 at `full`, clamped; how far past its threshold a note is. */
 function ramp(value: number, zero: number, full: number): number {
@@ -146,6 +148,8 @@ export const NOTE_RULES: readonly NoteRule[] = [
       const models = namedModelsWithOutput(report);
       const top = models[0];
       if (top === undefined || models.length < HOPPER_MIN_MODELS || top.share > HOPPER_MAX_TOP_SHARE) return null;
+      // Unnamed output could hide a model above the ceiling.
+      if (models.reduce((sum, m) => sum + m.share, 0) < HOPPER_MIN_NAMED_SHARE) return null;
       // Ceil, so "none above" holds for the top model.
       const ceiling = Math.ceil(top.share * 100);
       return {
