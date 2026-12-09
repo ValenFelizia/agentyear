@@ -63,6 +63,9 @@ export function createDemoReport({ claudeHistoryFrom } = {}) {
         startedAtUtc: new Date(start).toISOString(),
         endedAtUtc: new Date(start + duration).toISOString(),
         localDay,
+        dailyTokens: {
+          [localDay]: totals.uncachedInputTokens + totals.cachedInputTokens + totals.cacheCreationTokens + totals.outputTokens,
+        },
         activeDurationMs: duration,
         primaryModel: model,
         models,

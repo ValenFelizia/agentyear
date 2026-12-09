@@ -425,6 +425,22 @@
         };
       }
 
+      function fmtRatio(ratio) {
+        const v = num(ratio);
+        return v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+      }
+      // One wording for the card, its exports and What's on this card.
+      function dailyPeakLine(report) {
+        const peak = report.dailyPeak;
+        if (!peak || !(num(peak.totalTokens) > 0) || !fmtDay(peak.localDay)) return null;
+        const amount = fmtTokens(peak.totalTokens) + " tokens on " + fmtDay(peak.localDay);
+        const comparison = typeof peak.ratio === "number" && Number.isFinite(peak.ratio) && peak.ratio > 0
+          ? ", " + fmtRatio(peak.ratio) + "× your typical day"
+          : "";
+        if (peak.qualifier === "highest-observed") return "Highest observed day: " + amount + comparison + ".";
+        return comparison ? amount + comparison + "." : "Busiest day: " + amount + ".";
+      }
+
       function buildNumbersCard(report, persona, hideUsd, period) {
         const t = report.totals || {};
         const uncached = num(t.uncachedInputTokens);
@@ -544,6 +560,7 @@
           costInsight: costInsight,
           monthly: monthly,
           chartLabel: monthly ? "Monthly processed tokens" : "Weekly processed tokens",
+          peakLine: dailyPeakLine(report),
           bars: bars,
           maxBarTokens: maxBarTokens,
           monthBarIndexes: monthBarIndexes,
@@ -1414,7 +1431,9 @@
           y += 12;
         }
 
-        const chartBottom = tokensTop - 22;
+        const peakO = Object.assign({ size: 17, color: C.text, lineHeight: 22 }, TYPE.prose);
+        const peakH = card.peakLine ? peakO.lineHeight + 12 : 0;
+        const chartBottom = tokensTop - 22 - peakH;
         const chartLabelTop = Math.max(y, chartBottom - (labelH + 10 + 132 + H_SIZES.axisGap + axisH));
         drawLabel(ctx, card.chartLabel, X, chartLabelTop, H_SIZES);
         const chartTop = chartLabelTop + labelH + 10;
@@ -1423,6 +1442,9 @@
         drawPartialCaption(ctx, card, X + colW, chartLabelTop, H_SIZES);
         drawPeriodBars(ctx, card, X, chartTop, colW, chartH, chartGap, 2, 1);
         drawMonthAxis(ctx, card, X, chartTop + chartH + H_SIZES.axisGap, colW, chartGap, H_SIZES);
+        if (card.peakLine) {
+          draw(ctx, card.peakLine, X, chartTop + chartH + H_SIZES.axisGap + axisH + 12, Object.assign({ maxWidth: colW }, peakO));
+        }
 
         // Right column: By agent table + Insight 2.
         let sy = mainTop;
@@ -1585,17 +1607,30 @@
         const barH = 14;
         const tokensBlockH = labelH + 18 + barH + 24 + legH + rwH;
 
-        const sectionGap = 56;
+        const peakO = Object.assign({ size: 26, color: C.text, lineHeight: 32 }, TYPE.prose);
+        const peakLines = card.peakLine ? wrap(ctx, card.peakLine, w, peakO).slice(0, 2) : [];
+        const peakH = peakLines.length > 0 ? 18 + peakLines.length * peakO.lineHeight : 0;
+
+        // The peak line sits in the gap below the chart, so the gap narrows to make room.
+        const sectionGap = peakLines.length > 0 ? 36 : 56;
         drawLabel(ctx, card.chartLabel, X, y, S_SIZES);
         drawPartialCaption(ctx, card, X + w, y, S_SIZES);
         y += labelH + 20;
 
-        const availableChartH = footRuleY - STORY_MIN_FOOT_GAP - y - axisH - sectionGap - tokensBlockH;
-        const chartH = Math.max(120, Math.min(280, availableChartH));
+        const availableChartH = footRuleY - STORY_MIN_FOOT_GAP - y - axisH - peakH - sectionGap - tokensBlockH;
+        const chartH = Math.max(peakLines.length > 0 ? 80 : 120, Math.min(280, availableChartH));
         const chartGap = card.monthly ? 16 : 5;
         drawPeriodBars(ctx, card, X, y, w, chartH, chartGap, 4, 2);
         drawMonthAxis(ctx, card, X, y + chartH + S_SIZES.axisGap, w, chartGap, S_SIZES);
-        y += chartH + axisH + sectionGap;
+        y += chartH + axisH;
+        if (peakLines.length > 0) {
+          y += 18;
+          peakLines.forEach(function (l) {
+            draw(ctx, l, X, y, peakO);
+            y += peakO.lineHeight;
+          });
+        }
+        y += sectionGap;
 
         drawLabel(ctx, "Tokens by type", X, y, S_SIZES);
         y += labelH + 18;
@@ -2479,6 +2514,7 @@
           ]);
           if (card.costInsight) rows.push(["Cost insight", card.costInsight]);
           rows.push(["Chart", card.chartLabel]);
+          if (card.peakLine) rows.push(["Daily peak", card.peakLine]);
           rows.push([
             "Tokens by type",
             card.buckets.map(function (b) { return b.label + " " + b.tokensText; }).join(", ") || "None",
