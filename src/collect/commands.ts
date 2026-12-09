@@ -236,7 +236,9 @@ export async function runRender(args: RenderArgs, io: RenderIo): Promise<number>
 
   const browserPath = await findBrowser(io.env, process.platform, io.homeDir);
   if (browserPath === null) {
-    const error = `No Chrome, Edge or Chromium found to draw the PNG. Install one, or set ${BROWSER_ENV} to its executable.`;
+    const error = io.env[BROWSER_ENV]?.trim()
+      ? `${BROWSER_ENV} does not name an existing browser executable, so the PNG was not drawn.`
+      : `No Chrome, Edge or Chromium found to draw the PNG. Install one, or set ${BROWSER_ENV} to its executable.`;
     io.stderr(`agentyear: ${error}\n`);
     emit({ png: null, error, summary });
     return 1;

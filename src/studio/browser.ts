@@ -70,17 +70,14 @@ function browserCandidates(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, ho
   return names.flatMap((name) => dirs.map((dir) => path.join(dir, name)));
 }
 
-/** Finds a Chrome, Edge or Chromium executable: `AGENTYEAR_BROWSER` first, then the usual install paths. */
+/** Finds a Chrome, Edge or Chromium executable: `AGENTYEAR_BROWSER` alone when set, else the usual install paths. */
 export async function findBrowser(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
   homeDir: string = os.homedir(),
 ): Promise<string | null> {
   const override = env[BROWSER_ENV]?.trim();
-  if (override) {
-    return override;
-  }
-  for (const candidate of browserCandidates(env, platform, homeDir)) {
+  for (const candidate of override ? [override] : browserCandidates(env, platform, homeDir)) {
     try {
       await access(candidate, platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK);
       return candidate;

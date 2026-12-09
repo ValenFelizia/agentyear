@@ -32,6 +32,7 @@ import {
 import { plansConfigFile, readConfirmedPlans } from "./ledger/plans.js";
 import { readPackageVersion } from "./version.js";
 import {
+  getOrCreateHostId,
   readLedgerSessions,
   resolveAgentyearHome,
 } from "./ledger/store.js";
@@ -339,8 +340,12 @@ async function scanLocalYear(options: {
   readonly hostTimeZone: string;
   readonly agentyearHome: string;
   readonly year: number;
+  /** Collected files from two machines must never share an id, and hostnames can repeat. */
+  readonly createHostId: boolean;
 }): Promise<{ readonly hostId: string; readonly scanned: Awaited<ReturnType<typeof scanAllAdapters>> }> {
-  const hostId = await resolveHostId(options.agentyearHome);
+  const hostId = options.createHostId
+    ? await getOrCreateHostId(options.agentyearHome)
+    : await resolveHostId(options.agentyearHome);
   // Ledger files are keyed by start month, so an earlier file can contain activity in the recap year.
   const ledgerSessions = await readLedgerSessions(options.agentyearHome);
   const scanned = await scanAllAdapters({
@@ -640,7 +645,7 @@ async function runCommand(
   let hostId: string;
   let scanned: Awaited<ReturnType<typeof scanAllAdapters>>;
   try {
-    ({ hostId, scanned } = await scanLocalYear({ env, homeDir, hostTimeZone, agentyearHome, year: targetYear }));
+    ({ hostId, scanned } = await scanLocalYear({ env, homeDir, hostTimeZone, agentyearHome, year: targetYear, createHostId: parsed.command === "collect" }));
   } finally {
     stopProgress();
   }
