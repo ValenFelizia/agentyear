@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ProviderAdapter } from "../adapters/interface.js";
@@ -11,12 +11,16 @@ import {
 import { baseSessionId, compactSessionRunsForLedger } from "../domain/sessionRuns.js";
 import type { RecordOrigin } from "../domain/types.js";
 import {
+  assertReplaceableTarget,
   atomicWriteFile,
+  errorCode,
   getOrCreateHostId,
   resolveAgentyearHome,
+  resolveWriteTarget,
   upsertLedgerSessions,
   type IncomingLedgerRecord,
   type UpsertLedgerResult,
+  type WriteTarget,
 } from "./store.js";
 import { isRecord } from "../domain/parse.js";
 
@@ -42,6 +46,11 @@ export interface SettingBackup {
   readonly fileExisted: boolean;
   /** Value keep wrote; --uninstall reverts only while the file still holds it. */
   readonly appliedValue?: unknown;
+  /**
+   * Real path of the file keep edited; keep and --uninstall touch `filePath`
+   * only while it still resolves there. Absent in configs from older builds.
+   */
+  readonly targetPath?: string;
 }
 
 export interface KeepConfig {
@@ -51,6 +60,8 @@ export interface KeepConfig {
   readonly claudeHookInstalled: boolean;
   /** Event keep installed its hook under; absent in configs from older builds. */
   readonly claudeHookEvent?: ClaudeHookEvent | undefined;
+  /** Real path of the file keep installed its hook in, like `targetPath`. */
+  readonly claudeHookTargetPath?: string | undefined;
   readonly claudeSettingsPath: string | null;
 }
 
@@ -126,6 +137,24 @@ async function pathExists(targetPath: string): Promise<boolean> {
   }
 }
 
+/** A missing file is unreachable, not deleted, when a link on its path dangles. */
+async function reachesDanglingLink(filePath: string): Promise<boolean> {
+  for (let current = path.resolve(filePath); ; ) {
+    try {
+      if ((await lstat(current)).isSymbolicLink()) {
+        return !(await pathExists(current));
+      }
+      return false;
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) {
+        return false;
+      }
+      current = parent;
+    }
+  }
+}
+
 function resolveClaudeSettingsPath(
   env: NodeJS.ProcessEnv,
   homeDir: string,
@@ -168,22 +197,29 @@ function describeJsonErrorLocation(
   return ` at line ${lines.length}, column ${column}`;
 }
 
+/** Rethrows a filesystem error naming only the configured path, never a link target. */
+function namingOnly(action: string, filePath: string, error: unknown): Error {
+  const code = errorCode(error);
+  return Object.assign(
+    new Error(
+      `Could not ${action} "${filePath}"${typeof code === "string" ? ` (${code})` : ""}.`,
+    ),
+    { code },
+  );
+}
+
 async function readJsonObject(
   filePath: string,
+  target: WriteTarget,
 ): Promise<{ readonly exists: boolean; readonly data: Record<string, unknown> }> {
   let raw: string;
   try {
-    raw = await readFile(filePath, "utf8");
+    raw = await readFile(target.path, "utf8");
   } catch (error) {
-    const isNotFound =
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "ENOENT";
-    if (isNotFound) {
+    if (errorCode(error) === "ENOENT") {
       return { exists: false, data: {} };
     }
-    throw error;
+    throw namingOnly("read", filePath, error);
   }
 
   const trimmed = raw.trim();
@@ -292,7 +328,8 @@ function isSettingBackup(value: unknown): value is SettingBackup {
     typeof value["filePath"] === "string" &&
     typeof value["key"] === "string" &&
     typeof value["hadKey"] === "boolean" &&
-    typeof value["fileExisted"] === "boolean"
+    typeof value["fileExisted"] === "boolean" &&
+    (value["targetPath"] === undefined || typeof value["targetPath"] === "string")
   );
 }
 
@@ -353,8 +390,28 @@ async function readKeepConfig(
     claudeHookEvent: isClaudeHookEvent(parsed["claudeHookEvent"])
       ? parsed["claudeHookEvent"]
       : undefined,
+    claudeHookTargetPath:
+      typeof parsed["claudeHookTargetPath"] === "string"
+        ? parsed["claudeHookTargetPath"]
+        : undefined,
     claudeSettingsPath: parsed["claudeSettingsPath"],
   };
+}
+
+async function writeSettings(
+  filePath: string,
+  target: WriteTarget,
+  doc: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await atomicWriteFile(target.path, `${JSON.stringify(doc, null, 2)}\n`);
+  } catch (error) {
+    throw namingOnly("write", filePath, error);
+  }
+}
+
+function throughLink(target: WriteTarget): string {
+  return target.viaLink ? " (through a symbolic link)" : "";
 }
 
 async function writeKeepConfig(
@@ -371,16 +428,57 @@ function backupKey(filePath: string, key: string): string {
   return `${path.resolve(filePath)}\0${key}`;
 }
 
+/** True when an earlier keep edited a different file through `filePath`. */
+function targetMoved(
+  config: KeepConfig | null,
+  filePath: string,
+  target: WriteTarget,
+): boolean {
+  if (config === null) {
+    return false;
+  }
+  const resolved = path.resolve(filePath);
+  const recorded = config.settingsBackups
+    .filter((backup) => path.resolve(backup.filePath) === resolved)
+    .map((backup) => backup.targetPath);
+  if (
+    config.claudeHookInstalled &&
+    config.claudeSettingsPath !== null &&
+    path.resolve(config.claudeSettingsPath) === resolved
+  ) {
+    recorded.push(config.claudeHookTargetPath);
+  }
+  return recorded.some(
+    (targetPath) => targetPath !== undefined && targetPath !== target.realPath,
+  );
+}
+
+function assertSameTarget(
+  config: KeepConfig | null,
+  filePath: string,
+  target: WriteTarget,
+): void {
+  if (targetMoved(config, filePath, target)) {
+    throw new Error(
+      `Refusing to edit "${filePath}": it no longer leads to the file keep edited before. Point the link back, or remove it, then run \`agentyear keep --uninstall\` first.`,
+    );
+  }
+}
+
 export async function planKeepChanges(
   options: PlanKeepOptions,
 ): Promise<readonly PlannedFileChange[]> {
   const planned: PlannedFileChange[] = [];
+  const existingConfig = await readKeepConfig(
+    resolveAgentyearHome(options.env, options.homeDir),
+  );
 
   const claudeSettingsPath = resolveClaudeSettingsPath(
     options.env,
     options.homeDir,
   );
-  const claudeSettings = await readJsonObject(claudeSettingsPath);
+  const claudeTarget = await resolveWriteTarget(claudeSettingsPath);
+  const claudeSettings = await readJsonObject(claudeSettingsPath, claudeTarget);
 
   const existingCleanup = claudeSettings.data["cleanupPeriodDays"];
   const hasSufficientCleanup =
@@ -392,7 +490,7 @@ export async function planKeepChanges(
     planned.push({
       target: "claude-settings",
       filePath: claudeSettingsPath,
-      description: `Set Claude Code cleanupPeriodDays to ${CLAUDE_TARGET_CLEANUP_DAYS}`,
+      description: `Set Claude Code cleanupPeriodDays to ${CLAUDE_TARGET_CLEANUP_DAYS}${throughLink(claudeTarget)}`,
       before: existingCleanup,
       after: CLAUDE_TARGET_CLEANUP_DAYS,
     });
@@ -418,7 +516,7 @@ export async function planKeepChanges(
       planned.push({
         target: "claude-hook",
         filePath: claudeSettingsPath,
-        description: `Install Claude Code ${CLAUDE_HOOK_EVENT} hook "${AGENTYEAR_HOOK_COMMAND}"`,
+        description: `Install Claude Code ${CLAUDE_HOOK_EVENT} hook "${AGENTYEAR_HOOK_COMMAND}"${throughLink(claudeTarget)}`,
         before: { existingHooks: countHooks(currentList) },
         after: {
           existingHooks: countHooks(currentList),
@@ -433,17 +531,25 @@ export async function planKeepChanges(
   const t3Present =
     (await pathExists(t3UserdataDir)) || (await pathExists(t3SettingsPath));
 
+  if (planned.length > 0) {
+    assertSameTarget(existingConfig, claudeSettingsPath, claudeTarget);
+    await assertReplaceableTarget(claudeSettingsPath, claudeTarget);
+  }
+
   if (t3Present) {
-    const t3Settings = await readJsonObject(t3SettingsPath);
+    const t3Target = await resolveWriteTarget(t3SettingsPath);
+    const t3Settings = await readJsonObject(t3SettingsPath, t3Target);
     const existingRetention = t3Settings.data["usageHistoryRetentionDays"];
     if (existingRetention !== T3_TARGET_RETENTION) {
       planned.push({
         target: "t3-settings",
         filePath: t3SettingsPath,
-        description: `Set T3 Code usageHistoryRetentionDays to "${T3_TARGET_RETENTION}"`,
+        description: `Set T3 Code usageHistoryRetentionDays to "${T3_TARGET_RETENTION}"${throughLink(t3Target)}`,
         before: existingRetention,
         after: T3_TARGET_RETENTION,
       });
+      assertSameTarget(existingConfig, t3SettingsPath, t3Target);
+      await assertReplaceableTarget(t3SettingsPath, t3Target);
     }
   }
 
@@ -573,6 +679,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
 
     let claudeHookInstalled = existingConfig?.claudeHookInstalled ?? false;
     let claudeHookEvent = existingConfig?.claudeHookEvent;
+    let claudeHookTargetPath = existingConfig?.claudeHookTargetPath;
     let claudeSettingsPath = existingConfig?.claudeSettingsPath ?? null;
 
     const changesByFile = new Map<string, PlannedFileChange[]>();
@@ -592,23 +699,28 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
         settingsBackups: Array.from(backupsByKey.values()),
         claudeHookInstalled,
         claudeHookEvent,
+        claudeHookTargetPath,
         claudeSettingsPath,
       });
     };
 
     for (const [filePath, fileChanges] of changesByFile.entries()) {
-      const loaded = await readJsonObject(filePath);
+      // Resolved once so the read and the write hit the same file. A same-user
+      // process repointing the link between them is an accepted race.
+      const target = await resolveWriteTarget(filePath);
+      const loaded = await readJsonObject(filePath, target);
       const doc = loaded.data;
 
       const applySetting = (key: string, value: unknown): void => {
         const bKey = backupKey(filePath, key);
         const prior = backupsByKey.get(bKey);
         const hadKey = Object.prototype.hasOwnProperty.call(doc, key);
+        const targetPath = target.realPath;
         const original: SettingBackup =
           prior ??
           (hadKey
-            ? { filePath, key, hadKey: true, previousValue: doc[key], fileExisted: loaded.exists }
-            : { filePath, key, hadKey: false, fileExisted: loaded.exists });
+            ? { filePath, key, hadKey: true, previousValue: doc[key], fileExisted: loaded.exists, targetPath }
+            : { filePath, key, hadKey: false, fileExisted: loaded.exists, targetPath });
         backupsByKey.set(bKey, { ...original, appliedValue: value });
         doc[key] = value;
       };
@@ -640,6 +752,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
             hookList.push(makeAgentyearHookEntry());
             claudeHookInstalled = true;
             claudeHookEvent = CLAUDE_HOOK_EVENT;
+            claudeHookTargetPath = target.realPath;
             claudeSettingsPath = filePath;
           }
           hooksObj[CLAUDE_HOOK_EVENT] = hookList;
@@ -651,7 +764,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
       // Record the rollback data before touching the external file, so a
       // failure mid-way is always recoverable with --uninstall.
       await persistConfig();
-      await atomicWriteFile(filePath, `${JSON.stringify(doc, null, 2)}\n`);
+      await writeSettings(filePath, target, doc);
     }
 
     if (appliedChanges.length > 0 || existingConfig === null) {
@@ -725,12 +838,42 @@ export async function runKeepUninstall(
     }
   }
 
+  // Files left untouched because their link no longer leads to what keep
+  // edited; their backups (and the hook record) survive for a rerun.
+  const blockedPaths: string[] = [];
+  const keptBackups: SettingBackup[] = [];
+  let hookBlocked = false;
+
   for (const [resolvedPath, filePath] of filesToInspect.entries()) {
-    if (!(await pathExists(filePath))) {
+    const fileBackups = backupsByFile.get(resolvedPath) ?? [];
+    const block = (): void => {
+      blockedPaths.push(filePath);
+      keptBackups.push(...fileBackups);
+      if (removeHook && resolvedPath === resolvedClaudeSettingsPath) {
+        hookBlocked = true;
+      }
+    };
+
+    let target: WriteTarget;
+    try {
+      target = await resolveWriteTarget(filePath);
+      await assertReplaceableTarget(filePath, target);
+    } catch {
+      block();
+      continue;
+    }
+    if (!(await pathExists(target.path))) {
+      if (await reachesDanglingLink(filePath)) {
+        block();
+      }
+      continue;
+    }
+    if (targetMoved(existingConfig, filePath, target)) {
+      block();
       continue;
     }
 
-    const loaded = await readJsonObject(filePath);
+    const loaded = await readJsonObject(filePath, target);
     const doc = loaded.data;
     let fileDirty = false;
 
@@ -773,7 +916,6 @@ export async function runKeepUninstall(
       }
     }
 
-    const fileBackups = backupsByFile.get(resolvedPath) ?? [];
     for (const backup of fileBackups) {
       const currentHasKey = Object.prototype.hasOwnProperty.call(
         doc,
@@ -822,7 +964,7 @@ export async function runKeepUninstall(
     }
 
     if (fileDirty && !dryRun) {
-      await atomicWriteFile(filePath, `${JSON.stringify(doc, null, 2)}\n`);
+      await writeSettings(filePath, target, doc);
     }
   }
 
@@ -830,11 +972,28 @@ export async function runKeepUninstall(
     const clearedConfig: KeepConfig = {
       schemaVersion: 1,
       updatedAtUtc: now.toISOString(),
-      settingsBackups: [],
-      claudeHookInstalled: false,
-      claudeSettingsPath: null,
+      settingsBackups: keptBackups,
+      claudeHookInstalled: hookBlocked,
+      ...(hookBlocked
+        ? {
+            claudeHookEvent: existingConfig.claudeHookEvent,
+            claudeHookTargetPath: existingConfig.claudeHookTargetPath,
+          }
+        : {}),
+      claudeSettingsPath: hookBlocked ? existingConfig.claudeSettingsPath : null,
     };
     await writeKeepConfig(agentyearHome, clearedConfig);
+  }
+
+  if (blockedPaths.length > 0) {
+    throw new Error(
+      blockedPaths
+        .map(
+          (filePath) =>
+            `Left "${filePath}" untouched: its symbolic link is dangling, unsafe to edit, or no longer points to the file keep edited. Fix or remove the link, then rerun \`agentyear keep --uninstall\`.`,
+        )
+        .join("\n"),
+    );
   }
 
   return {

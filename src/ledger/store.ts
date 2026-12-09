@@ -1,9 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import {
+  access,
+  lstat,
   mkdir,
   open,
   readdir,
   readFile,
+  realpath,
   rename,
   stat,
   unlink,
@@ -345,6 +349,111 @@ export interface AtomicWriteOptions {
   readonly ownerOnly?: boolean;
 }
 
+export interface WriteTarget {
+  /** The file to read and replace: the link's real target when `viaLink`. */
+  readonly path: string;
+  /** The configured path is itself a symbolic link. */
+  readonly viaLink: boolean;
+  /**
+   * Canonical path of the file, with every link in it resolved, including a
+   * linked parent folder. keep records it so a later run can tell when the
+   * configured path has been repointed at another file.
+   */
+  readonly realPath: string;
+}
+
+async function canonicalPath(filePath: string): Promise<string> {
+  try {
+    return await realpath(filePath);
+  } catch {
+    try {
+      return path.join(await realpath(path.dirname(filePath)), path.basename(filePath));
+    } catch {
+      return path.resolve(filePath);
+    }
+  }
+}
+
+function refuseLink(filePath: string, reason: string): Error {
+  return new Error(
+    `Refusing to edit "${filePath}": it is a symbolic link ${reason}. Fix the link, or apply the change to the file it manages by hand.`,
+  );
+}
+
+/**
+ * The file a write to `filePath` should edit. A symlink resolves to its target,
+ * so a dotfiles-managed settings file stays a link. A dangling, looping, or
+ * non-regular link is refused rather than replaced with a standalone copy.
+ * Messages name only `filePath`, never the link's target.
+ */
+export async function resolveWriteTarget(filePath: string): Promise<WriteTarget> {
+  try {
+    if (!(await lstat(filePath)).isSymbolicLink()) {
+      return { path: filePath, viaLink: false, realPath: await canonicalPath(filePath) };
+    }
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      return { path: filePath, viaLink: false, realPath: await canonicalPath(filePath) };
+    }
+    throw error;
+  }
+  let target: string;
+  try {
+    target = await realpath(filePath);
+  } catch (error) {
+    const code = errorCode(error);
+    throw refuseLink(
+      filePath,
+      code === "ELOOP"
+        ? "that loops"
+        : code === "ENOENT"
+          ? "whose target is missing"
+          : "whose target cannot be reached",
+    );
+  }
+  let isFile: boolean;
+  try {
+    isFile = (await stat(target)).isFile();
+  } catch {
+    throw refuseLink(filePath, "whose target cannot be reached");
+  }
+  if (!isFile) {
+    throw refuseLink(filePath, "to something other than a regular file");
+  }
+  return { path: target, viaLink: true, realPath: target };
+}
+
+/**
+ * Refuses a linked target that the atomic rename cannot replace as-is: a
+ * read-only folder (a Nix store link) would fail mid-run, and on POSIX a file
+ * owned by another user would change owner.
+ */
+export async function assertReplaceableTarget(
+  filePath: string,
+  target: WriteTarget,
+): Promise<void> {
+  if (!target.viaLink) {
+    return;
+  }
+  try {
+    await access(path.dirname(target.path), fsConstants.W_OK);
+  } catch {
+    throw refuseLink(filePath, "whose target is in a folder agentyear cannot write");
+  }
+  const uid = process.platform === "win32" ? undefined : process.getuid?.();
+  if (uid !== undefined) {
+    let ownerUid: number;
+    try {
+      ownerUid = (await stat(target.path)).uid;
+    } catch {
+      throw refuseLink(filePath, "whose target cannot be reached");
+    }
+    if (ownerUid !== uid) {
+      throw refuseLink(filePath, "whose target is owned by another user");
+    }
+  }
+}
+
 interface ExistingFile {
   readonly mode: number;
   readonly gid: number;
@@ -366,6 +475,7 @@ async function existingFile(filePath: string): Promise<ExistingFile | null> {
 /** Filesystems without POSIX permissions (vfat, exFAT, some CIFS, FUSE, WSL DrvFS). */
 const CHMOD_UNSUPPORTED = new Set(["ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"]);
 
+/** A link at `filePath` itself is replaced, not followed. */
 export async function atomicWriteFile(
   filePath: string,
   content: string,
@@ -416,7 +526,7 @@ export async function atomicWriteFile(
   }
 }
 
-function errorCode(error: unknown): unknown {
+export function errorCode(error: unknown): unknown {
   return typeof error === "object" && error !== null && "code" in error
     ? error.code
     : undefined;
