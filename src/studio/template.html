@@ -39,6 +39,14 @@
     .seg button:first-child { border-radius: 7px 0 0 7px; }
     .seg button:last-child { border-radius: 0 7px 7px 0; }
     .seg button + button { border-left: 1px solid var(--line); }
+    .picker { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    .picker[hidden] { display: none; }
+    .picker select {
+      font: inherit; color: var(--text); background: var(--panel);
+      border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; cursor: pointer;
+    }
+    .picker select:hover { border-color: #3a3940; }
+    .picker select:focus-visible { outline: 2px solid #8fa8e0; outline-offset: 2px; }
     .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 0; }
     #card { display: block; border-radius: 10px; box-shadow: 0 0 0 1px #1d1c20, 0 24px 60px rgba(0, 0, 0, .45); }
     #card[hidden] { display: none; }
@@ -97,16 +105,15 @@
         <div class="seg" role="group" aria-label="Card view">
           <button id="btn-view-persona" type="button" aria-pressed="true">Persona</button>
           <button id="btn-view-numbers" type="button" aria-pressed="false">Numbers</button>
+          <button id="btn-view-api-cost" type="button" aria-pressed="false">API Cost</button>
         </div>
         <div class="seg" role="group" aria-label="Card format">
           <button id="btn-horizontal" type="button" aria-pressed="true">Horizontal</button>
           <button id="btn-story" type="button" aria-pressed="false">Story</button>
         </div>
-        <div class="seg" role="group" aria-label="Card theme">
-          <button id="btn-theme-poster" type="button" aria-pressed="true">Poster</button>
-          <button id="btn-theme-receipt" type="button" aria-pressed="false">Receipt</button>
-          <button id="btn-theme-boring-v0" type="button" aria-pressed="false" title="The launch look">Boring v0</button>
-        </div>
+        <label id="theme-picker-field" class="picker">Theme
+          <select id="theme-picker"></select>
+        </label>
         <div class="seg" role="group" aria-label="Chart period">
           <button id="btn-period-week" type="button" aria-pressed="false" disabled>Weekly</button>
           <button id="btn-period-month" type="button" aria-pressed="false" disabled>Monthly</button>
@@ -275,7 +282,16 @@
       const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
       const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-      const state = { report: null, view: "persona", format: "horizontal", theme: "poster", period: "week", hideUsd: false, showAlternate: false };
+      const state = {
+        report: null,
+        view: "persona",
+        lastNonCostView: null,
+        themeByView: {},
+        format: "horizontal",
+        period: "week",
+        hideUsd: false,
+        showAlternate: false,
+      };
 
       // ---------- formatting ----------
 
@@ -534,6 +550,82 @@
           partialCaption: partialCaption,
           buckets: buckets,
           readWriteInsight: readWriteInsight,
+          coverage: buildCoverage(report),
+        };
+      }
+
+      // The estimate and the difference round like the other cards print them; the comparison is their sum,
+      // so the printed amounts always add up.
+      function buildApiCostCard(report, persona) {
+        const cmp = report.studioApiCost || { kind: "unpriced" };
+        const span = fmtSpan(report.dateSpan && report.dateSpan.earliestDay, report.dateSpan && report.dateSpan.latestDay);
+        const estimate = cmp.kind === "unpriced" ? null : cmp.estimatedUsd;
+        const whole = cmp.kind === "compared" ? cmp.cacheReadsAsInputUsd >= 100 : num(estimate) >= 100;
+        const round = function (usd) { return whole ? Math.round(usd) : Math.round(usd * 100) / 100; };
+        const usd = function (n) {
+          return whole ? "$" + n.toLocaleString("en-US") : "$" + n.toFixed(2);
+        };
+        const shownEstimate = estimate === null ? null : round(estimate);
+        const difference = cmp.kind === "compared" ? round(cmp.differenceUsd) : null;
+        const shownIfUncached = difference === null ? null : round(shownEstimate + difference);
+
+        let callout;
+        if (cmp.kind === "unpriced") {
+          callout = "No session in this range used a model with known API pricing, so there is no estimate.";
+        } else if (difference === null) {
+          callout = "The cache comparison is unavailable for this usage.";
+        } else if (difference > 0) {
+          callout = "Cheaper cache reads cut the estimate by " + usd(difference) + ".";
+        } else {
+          callout = "No difference. Billing cache reads as regular input adds " + usd(0) + ".";
+        }
+
+        const notes = ["Both amounts are estimates at public API list prices."];
+        const unpriced = num(report.unpricedSessionCount);
+        if (cmp.kind !== "unpriced" && unpriced > 0) {
+          notes.push("Leaves out " + fmtCount(unpriced) + (unpriced === 1 ? " session" : " sessions") + " on models without known pricing.");
+        }
+        const reported = cmp.kind === "compared" ? cmp.reportedCostProviders.map(providerLabel) : [];
+        if (reported.length > 0) {
+          notes.push(reported.join(", ") + " cost is reported without a cache split and counts the same on both lines.");
+        }
+        const partial = (Array.isArray(report.coverage) ? report.coverage : [])
+          .filter(function (c) { return c.partial; })
+          .map(function (c) { return providerLabel(c.provider); });
+        if (partial.length > 0) {
+          notes.push("Logs are incomplete for " + partial.join(", ") + ".");
+        }
+
+        const max = Math.max(num(shownEstimate), num(shownIfUncached));
+        const row = function (label, shown, color) {
+          return {
+            label: label,
+            available: shown !== null,
+            amount: shown === null ? "Unavailable" : usd(shown),
+            share: shown !== null && max > 0 ? shown / max : 0,
+            color: color,
+          };
+        };
+        const shareText = shownEstimate === null
+          ? null
+          : "My " + report.year + " with AI coding agents: an estimated " + usd(shownEstimate) + " in API cost" +
+            (shownIfUncached === null ? "" : ", or " + usd(shownIfUncached) + " if cache reads were billed as regular input") +
+            ". Get yours: npx agentyear";
+        return {
+          year: report.year,
+          span: span || "No sessions yet",
+          accent: persona.accent,
+          eyebrow: "Estimated API cost",
+          hero: shownEstimate === null ? "Unavailable" : usd(shownEstimate),
+          heroSubline: "Estimate for " + (span ? span + ", " + report.year : String(report.year)),
+          rows: [
+            row("Estimated API cost", shownEstimate, persona.accent),
+            row("If cache reads were billed as regular input", shownIfUncached, C.muted),
+          ],
+          difference: difference === null ? null : usd(difference),
+          callout: callout,
+          notes: notes,
+          shareText: shareText,
           coverage: buildCoverage(report),
         };
       }
@@ -1520,6 +1612,110 @@
         }
       }
 
+      // ---------- api cost card ----------
+
+      function drawCostRows(ctx, card, x, top, w, o) {
+        let y = top;
+        card.rows.forEach(function (r) {
+          const labelO = { size: o.label, color: C.muted };
+          const amountO = { size: o.amount, weight: 600, color: r.available ? C.text : C.muted, align: "right" };
+          const lineH = Math.max(normalLineHeight(ctx, labelO), normalLineHeight(ctx, amountO));
+          const amountW = width(ctx, r.amount, amountO);
+          draw(ctx, r.label, x, y, Object.assign({ lineHeight: lineH, maxWidth: w - amountW - 24 }, labelO));
+          draw(ctx, r.amount, x + w, y, Object.assign({ lineHeight: lineH }, amountO));
+          y += lineH + o.barGap;
+          roundRect(ctx, x, y, w, o.bar, o.bar / 2, C.cellIdle);
+          if (r.share > 0) roundRect(ctx, x, y, Math.max(o.bar, w * r.share), o.bar, o.bar / 2, r.color);
+          y += o.bar + o.rowGap;
+        });
+        return y - top - o.rowGap;
+      }
+
+      function drawCostNotes(ctx, card, x, bottom, w, o) {
+        const lines = [];
+        card.notes.forEach(function (n) { wrap(ctx, n, w, o).forEach(function (l) { lines.push(l); }); });
+        const lh = o.lineHeight;
+        lines.forEach(function (l, i) { draw(ctx, l, x, bottom - (lines.length - i) * lh, o); });
+        return lines.length * lh;
+      }
+
+      function drawApiCostHorizontal(ctx, card) {
+        const X = 56, R = 1144, T = 46, B = 635;
+        const W = R - X;
+        const footO = { size: 11, family: "mono", color: C.foot };
+        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
+
+        let y = T + drawTop(ctx, card, X, T, W, 12.5) + 28;
+        const eyebrow = { size: 12, family: "mono", spacing: 12 * 0.14, color: card.accent };
+        draw(ctx, card.eyebrow.toUpperCase(), X, y, eyebrow);
+        y += normalLineHeight(ctx, eyebrow) + 6 + TYPE.eyebrowGap;
+
+        // The dollar sign and comma reach past the line box, so the hero gets room above and below.
+        const hero = TYPE.heroTechH;
+        y += hero.size * 0.1;
+        draw(ctx, card.hero, X, y, hero);
+        y += hero.lineHeight + hero.size * 0.16;
+        const sub = { size: 15.5, color: C.muted };
+        draw(ctx, card.heroSubline, X, y, sub);
+        y += normalLineHeight(ctx, sub) + 28;
+
+        const noteO = { size: 13, color: C.label, lineHeight: 18 };
+        const notesH = drawCostNotes(ctx, card, X, footRuleY - 16, W, noteO);
+        const notesTop = footRuleY - 16 - notesH;
+
+        drawLabel(ctx, "Same usage, cache reads billed two ways", X, y, H_SIZES);
+        y += normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" }) + 14;
+        y += drawCostRows(ctx, card, X, y, W, { label: 15, amount: 22, bar: 10, barGap: 8, rowGap: 18 }) + 24;
+
+        const callO = Object.assign({ size: 26, color: C.text, lineHeight: 30 }, TYPE.prose);
+        wrap(ctx, card.callout, W, callO).slice(0, 2).forEach(function (l) {
+          if (y + callO.lineHeight <= notesTop - 8) {
+            draw(ctx, l, X, y, callO);
+            y += callO.lineHeight;
+          }
+        });
+      }
+
+      function drawApiCostStory(ctx, card) {
+        const X = 84, R = 996, T = 72, B = 1856;
+        const w = R - X;
+        const footO = { size: 18, family: "mono", color: C.foot, lineHeight: 27 };
+        const cmdO = { size: 26, family: "mono", color: C.text };
+        const footRuleY = drawFooter(ctx, card, X, R, B, 26, 40, footO, cmdO);
+
+        let y = T + drawTop(ctx, card, X, T, w, 24) + 120;
+        const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: card.accent };
+        draw(ctx, card.eyebrow.toUpperCase(), X, y, eyebrow);
+        y += normalLineHeight(ctx, eyebrow) + 14 + TYPE.eyebrowGap;
+
+        const hero = TYPE.heroTechS;
+        y += hero.size * 0.1;
+        draw(ctx, card.hero, X, y, Object.assign({ maxWidth: w }, hero));
+        y += hero.lineHeight + hero.size * 0.16;
+        const sub = { size: 28, color: C.muted };
+        draw(ctx, card.heroSubline, X, y, sub);
+        y += normalLineHeight(ctx, sub);
+
+        const noteO = { size: 24, color: C.label, lineHeight: 34 };
+        const notesTop = footRuleY - STORY_MIN_FOOT_GAP - drawCostNotes(ctx, card, X, footRuleY - STORY_MIN_FOOT_GAP, w, noteO);
+
+        const labelH = normalLineHeight(ctx, { size: S_SIZES.label, family: "mono" }) + 28;
+        const rowsO = { label: 26, amount: 40, bar: 20, barGap: 16, rowGap: 44 };
+        const rowsH = card.rows.length * (normalLineHeight(ctx, { size: rowsO.amount, weight: 600 }) + rowsO.barGap + rowsO.bar) + (card.rows.length - 1) * rowsO.rowGap;
+        const callO = Object.assign({ size: 48, color: C.text, lineHeight: 58 }, TYPE.prose);
+        const callLines = wrap(ctx, card.callout, w, callO).slice(0, 3);
+        const blockH = labelH + rowsH + 80 + callLines.length * callO.lineHeight;
+        y = Math.max(y + 110, y + (notesTop - y - blockH) / 2);
+
+        drawLabel(ctx, "Same usage, cache reads billed two ways", X, y, S_SIZES);
+        y += labelH;
+        y += drawCostRows(ctx, card, X, y, w, rowsO) + 80;
+        callLines.forEach(function (l) {
+          draw(ctx, l, X, y, callO);
+          y += callO.lineHeight;
+        });
+      }
+
       // ---------- receipt theme ----------
 
       const R_INK = { desk: "#151514", paper: "#f1ede3", ink: "#25231f", soft: "#79746a", faint: "#cdc7b9" };
@@ -1966,13 +2162,57 @@
 
       // ---------- the one renderer: preview and export share this canvas ----------
 
-      // A theme draws the persona card model in its own layout, palette and type. It never chooses the data.
-      const THEMES = {
-        poster: { file: "", type: TYPE_THEMES.poster, horizontal: drawHorizontal, story: drawStory },
-        receipt: { file: "-receipt", type: TYPE_THEMES.poster, horizontal: drawReceiptHorizontal, story: drawReceiptStory },
-        "boring-v0": { file: "-boring-v0", type: TYPE_THEMES["boring-v0"], horizontal: drawHorizontal, story: drawStory },
+      // A view owns the card model; a theme draws it in its own layout, palette and type and never chooses the data.
+      const VIEWS = {
+        persona: { file: function () { return ""; }, needsUsd: false },
+        numbers: { file: function () { return "-numbers" + (state.period === "month" ? "-monthly" : ""); }, needsUsd: false },
+        "api-cost": { file: function () { return "-api-cost"; }, needsUsd: true },
       };
-      const NUMBERS = { horizontal: drawNumbersHorizontal, story: drawNumbersStory };
+      // The Theme picker renders from this table: a theme supports exactly the views it can draw.
+      const THEMES = {
+        poster: {
+          label: "Poster",
+          file: "",
+          type: TYPE_THEMES.poster,
+          views: {
+            persona: { horizontal: drawHorizontal, story: drawStory },
+            numbers: { horizontal: drawNumbersHorizontal, story: drawNumbersStory },
+            "api-cost": { horizontal: drawApiCostHorizontal, story: drawApiCostStory },
+          },
+        },
+        receipt: {
+          label: "Receipt",
+          file: "-receipt",
+          type: TYPE_THEMES.poster,
+          views: { persona: { horizontal: drawReceiptHorizontal, story: drawReceiptStory } },
+        },
+        "boring-v0": {
+          label: "Boring v0",
+          file: "-boring-v0",
+          type: TYPE_THEMES["boring-v0"],
+          views: { persona: { horizontal: drawHorizontal, story: drawStory } },
+        },
+      };
+
+      function themesFor(view) {
+        return Object.keys(THEMES).filter(function (id) { return Boolean(THEMES[id].views[view]); });
+      }
+      function activeTheme() {
+        const picked = state.themeByView[state.view];
+        return picked && THEMES[picked].views[state.view] ? picked : themesFor(state.view)[0];
+      }
+      function viewAvailable(view) {
+        return !(VIEWS[view].needsUsd && state.hideUsd);
+      }
+      function setView(view) {
+        if (!viewAvailable(view)) return;
+        if (!VIEWS[state.view].needsUsd) state.lastNonCostView = state.view;
+        state.view = view;
+      }
+      function setHideUsd(hideUsd) {
+        state.hideUsd = hideUsd;
+        if (!viewAvailable(state.view)) state.view = state.lastNonCostView || "numbers";
+      }
 
       function renderCard(canvas, card, view, format, theme) {
         const f = FORMATS[format];
@@ -1980,12 +2220,13 @@
         canvas.height = f.height;
         canvas.dataset.format = format;
         canvas.dataset.view = view;
+        canvas.dataset.theme = theme;
         const ctx = canvas.getContext("2d");
         ctx.fillStyle = C.bg;
         ctx.fillRect(0, 0, f.width, f.height);
-        TYPE = view === "numbers" ? TYPE_THEMES.poster : THEMES[theme].type;
+        TYPE = THEMES[theme].type;
         FAMILY = TYPE.families;
-        (view === "numbers" ? NUMBERS : THEMES[theme])[format](ctx, card);
+        THEMES[theme].views[view][format](ctx, card);
       }
 
       // ---------- studio ----------
@@ -2006,12 +2247,35 @@
         if (state.view === "numbers") {
           return buildNumbersCard(state.report, currentPersona(), state.hideUsd, state.period);
         }
+        if (state.view === "api-cost") {
+          return buildApiCostCard(state.report, currentPersona());
+        }
         return buildCard(state.report, currentPersona(), state.hideUsd, state.format);
       }
 
+      const themePicker = document.getElementById("theme-picker");
+      const themePickerField = document.getElementById("theme-picker-field");
+
+      function renderThemePicker(theme) {
+        const ids = themesFor(state.view);
+        themePickerField.hidden = ids.length < 2;
+        themePicker.textContent = "";
+        ids.forEach(function (id) {
+          const option = document.createElement("option");
+          option.value = id;
+          option.textContent = THEMES[id].label;
+          themePicker.append(option);
+        });
+        themePicker.value = theme;
+      }
+
       function render() {
-        document.getElementById("btn-view-persona").setAttribute("aria-pressed", String(state.view === "persona"));
-        document.getElementById("btn-view-numbers").setAttribute("aria-pressed", String(state.view === "numbers"));
+        Object.keys(VIEWS).forEach(function (view) {
+          const btn = document.getElementById("btn-view-" + view);
+          btn.setAttribute("aria-pressed", String(state.view === view));
+          btn.disabled = !viewAvailable(view);
+          btn.title = viewAvailable(view) ? "" : "Turn off Hide USD to show this card";
+        });
         document.getElementById("btn-horizontal").setAttribute("aria-pressed", String(state.format === "horizontal"));
         document.getElementById("btn-story").setAttribute("aria-pressed", String(state.format === "story"));
         document.getElementById("btn-hide-usd").setAttribute("aria-pressed", String(state.hideUsd));
@@ -2021,20 +2285,16 @@
           btn.disabled = state.view !== "numbers";
           btn.title = state.view === "numbers" ? "" : "Switches the Numbers card chart";
         });
-        Object.keys(THEMES).forEach(function (id) {
-          const btn = document.getElementById("btn-theme-" + id);
-          btn.setAttribute("aria-pressed", String(state.view === "persona" && state.theme === id));
-          btn.disabled = state.view !== "persona";
-          btn.title = state.view === "persona" ? "" : "Themes restyle the Persona card";
-        });
+        const theme = activeTheme();
+        renderThemePicker(theme);
         if (!state.report) return;
         const card = currentCard();
-        renderCard(canvas, card, state.view, state.format, state.theme);
+        renderCard(canvas, card, state.view, state.format, theme);
         canvas.setAttribute(
           "aria-label",
-          state.view === "numbers"
-            ? card.eyebrow + ": " + card.hero + " " + card.heroSubline
-            : card.persona.title + ": " + card.persona.line,
+          state.view === "persona"
+            ? card.persona.title + ": " + card.persona.line
+            : card.eyebrow + ": " + card.hero + " " + (state.view === "api-cost" ? card.callout : card.heroSubline),
         );
         renderAlternate();
         renderBreakdown();
@@ -2189,16 +2449,22 @@
       }
 
       function exportName() {
-        const viewPart = state.view === "numbers"
-          ? "-numbers" + (state.period === "month" ? "-monthly" : "")
-          : THEMES[state.theme].file;
-        return "agentyear-" + state.report.year + viewPart + FORMATS[state.format].file + ".png";
+        return "agentyear-" + state.report.year + VIEWS[state.view].file() + THEMES[activeTheme()].file + FORMATS[state.format].file + ".png";
       }
       function exportSize() {
         return canvas.width + "×" + canvas.height;
       }
 
       function privacyRows(card) {
+        if (state.view === "api-cost") {
+          return card.rows.map(function (r) { return [r.label, r.amount]; }).concat([
+            ["Difference", card.difference ?? "Unavailable"],
+            ["Callout", card.callout],
+            ["Notes", card.notes.join(" ")],
+            ["Date span", card.span],
+            ["Footer", card.coverage],
+          ]);
+        }
         if (state.view === "numbers") {
           const rows = [
             ["Processed tokens", card.hero],
@@ -2221,7 +2487,7 @@
           rows.push(["Date span", card.span], ["Footer", card.coverage]);
           return rows;
         }
-        if (state.theme === "receipt") {
+        if (activeTheme() === "receipt") {
           const rows = [
             ["Persona", card.persona.title],
             ["Persona line", card.persona.line],
@@ -2260,12 +2526,12 @@
 
       // Mirrors what the card draws: evidence models, the Top model stat, and the Top models list where shown.
       function cardModelLabels(card) {
-        if (state.view === "numbers") return [];
+        if (state.view !== "persona") return [];
         const labels = [];
         const ev = card.persona.evidence;
         if (ev && ev.kind === "agent-models") (ev.models || []).slice(0, 5).forEach(function (m) { labels.push(m.model); });
         if (state.report.topModel) labels.push(state.report.topModel.model);
-        const showsList = state.theme === "receipt" ? showsTopModels(card) : card.persona.id === "multi-agent-conductor";
+        const showsList = activeTheme() === "receipt" ? showsTopModels(card) : card.persona.id === "multi-agent-conductor";
         if (showsList) card.topModels.forEach(function (m) { labels.push(m.model); });
         return labels.filter(function (m, i) { return labels.indexOf(m) === i; });
       }
@@ -2333,15 +2599,12 @@
         render();
       }
 
-      document.getElementById("btn-view-persona").addEventListener("click", function () {
-        state.view = "persona";
-        render();
-        if (dialog.open) renderPrivacy();
-      });
-      document.getElementById("btn-view-numbers").addEventListener("click", function () {
-        state.view = "numbers";
-        render();
-        if (dialog.open) renderPrivacy();
+      Object.keys(VIEWS).forEach(function (view) {
+        document.getElementById("btn-view-" + view).addEventListener("click", function () {
+          setView(view);
+          render();
+          if (dialog.open) renderPrivacy();
+        });
       });
       document.getElementById("btn-horizontal").addEventListener("click", function () {
         state.format = "horizontal";
@@ -2353,12 +2616,11 @@
         render();
         if (dialog.open) renderPrivacy();
       });
-      Object.keys(THEMES).forEach(function (id) {
-        document.getElementById("btn-theme-" + id).addEventListener("click", function () {
-          state.theme = id;
-          render();
-          if (dialog.open) renderPrivacy();
-        });
+      themePicker.addEventListener("change", function () {
+        if (!THEMES[themePicker.value] || !THEMES[themePicker.value].views[state.view]) return;
+        state.themeByView[state.view] = themePicker.value;
+        render();
+        if (dialog.open) renderPrivacy();
       });
       ["week", "month"].forEach(function (period) {
         document.getElementById("btn-period-" + period).addEventListener("click", function () {
@@ -2368,7 +2630,7 @@
         });
       });
       document.getElementById("btn-hide-usd").addEventListener("click", function () {
-        state.hideUsd = !state.hideUsd;
+        setHideUsd(!state.hideUsd);
         render();
         if (dialog.open) renderPrivacy();
       });
@@ -2403,9 +2665,12 @@
 
       document.getElementById("btn-share-x").addEventListener("click", function () {
         if (!state.report) return;
-        const intentUrl = state.view === "numbers"
-          ? buildNumbersXShareUrl(state.report)
-          : buildXShareUrl(state.report, currentPersona());
+        const apiCostText = state.view === "api-cost" && !state.hideUsd ? currentCard().shareText : null;
+        const intentUrl = apiCostText
+          ? xIntentUrl(apiCostText)
+          : state.view === "persona"
+            ? buildXShareUrl(state.report, currentPersona())
+            : buildNumbersXShareUrl(state.report);
         downloadPng(function (name) {
           toast("Downloaded " + name + " — attach it to your post on X", 8000);
         });

@@ -41,11 +41,13 @@ No Node installed? `bunx agentyear` works if you have Bun; otherwise install [No
 
 agentyear reads the session history your agents already keep on disk, prints a summary in the terminal, and opens a local page where you can export your recap card as a PNG, in landscape or story format. Hide the dollar amounts with one click before you share it.
 
+The **API Cost** card shows your estimated API cost next to what the same usage would cost if cache reads were billed as regular input, so you can see how much the cheaper cache rate saved.
+
 You also get a persona for your year, picked from how you actually worked: Multi-Agent Conductor, Night Owl, Early Bird, Relentless Shipper, Weekend Warrior, Marathoner, Sprinter, Loyalist or Daily Builder. Each one comes with the number that earned it.
 
 ## Themes
 
-Pick a look in the studio before you export:
+Pick a look for the Persona card from the **Theme** menu in the studio before you export:
 
 - **Poster**: the default card above.
 - **Receipt**: your year printed on thermal paper. One line item per agent, the cache savings as a discount, and your persona as the cashier stamp.
