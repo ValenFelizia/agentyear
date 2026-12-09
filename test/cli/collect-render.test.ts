@@ -1,0 +1,273 @@
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { afterEach, describe, expect, it } from "vitest";
+import { runCli } from "../../src/cli.js";
+import { combineCollections, parseCollectBundle } from "../../src/collect/bundle.js";
+import { aggregateRecap } from "../../src/domain/aggregate.js";
+import type { RecapReport } from "../../src/domain/types.js";
+import { findBrowser } from "../../src/studio/browser.js";
+import { startStudioServer } from "../../src/studio/server.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CURSOR_ACCOUNT_USERDATA = path.resolve(__dirname, "../fixtures/t3-cursor-account/userdata");
+const ZONE = "UTC";
+const NOW = new Date("2026-12-06T12:00:00Z");
+const NO_BROWSER = { AGENTYEAR_BROWSER: path.join(os.tmpdir(), "agentyear-no-such-browser") };
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function tempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+interface CliRun {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+async function cli(args: readonly string[], homeDir: string, env: NodeJS.ProcessEnv, now = NOW): Promise<CliRun> {
+  let stdout = "";
+  let stderr = "";
+  const code = await runCli(args, {
+    homeDir,
+    env,
+    hostTimeZone: ZONE,
+    now,
+    cwd: homeDir,
+    stdout: (text) => { stdout += text; },
+    stderr: (text) => { stderr += text; },
+    isTTY: false,
+  });
+  return { code, stdout, stderr };
+}
+
+function line(timestamp: string, type: string, payload: unknown): string {
+  return JSON.stringify({ timestamp, type, payload });
+}
+
+/** One machine's isolated history: Codex rollouts, plus T3's Cursor account cache when `cursorAccount`. */
+async function machine(name: string, rollouts: readonly { id: string; at: string; output: number }[], cursorAccount: boolean) {
+  const homeDir = await tempDir(`agentyear-${name}-`);
+  const rolloutDir = path.join(homeDir, "codex", "sessions");
+  await mkdir(rolloutDir, { recursive: true });
+  await mkdir(path.join(homeDir, "opencode"));
+  for (const rollout of rollouts) {
+    await writeFile(path.join(rolloutDir, `${rollout.id}.jsonl`), [
+      line(rollout.at, "session_meta", { id: rollout.id, cwd: `/home/${name}/secret-repo`, model: "gpt-5-codex", source: "cli" }),
+      line(rollout.at, "event_msg", {
+        type: "token_count", info: { last_token_usage: { input_tokens: 1_000, output_tokens: rollout.output } },
+      }),
+    ].join("\n"));
+  }
+  const t3Home = path.join(homeDir, "t3");
+  if (cursorAccount) {
+    await mkdir(path.join(t3Home, "userdata"), { recursive: true });
+    for (const file of ["usage-cursor-account-cache-v1.json", "usage-cursor-account-cache-v2.json"]) {
+      await copyFile(path.join(CURSOR_ACCOUNT_USERDATA, file), path.join(t3Home, "userdata", file));
+    }
+  }
+  const env: NodeJS.ProcessEnv = {
+    CODEX_HOME: path.join(homeDir, "codex"),
+    OPENCODE_DATA_DIR: path.join(homeDir, "opencode"),
+    AGENTYEAR_HOME: path.join(homeDir, "agentyear"),
+    T3_HOME: t3Home,
+  };
+  return {
+    homeDir,
+    env,
+    async collect(now = NOW): Promise<string> {
+      const run = await cli(["collect", "--year", "2026"], homeDir, env, now);
+      expect(run.code).toBe(0);
+      return run.stdout;
+    },
+    async recap(): Promise<RecapReport> {
+      const run = await cli(["--json", "--year", "2026"], homeDir, env);
+      expect(run.code).toBe(0);
+      return JSON.parse(run.stdout) as RecapReport;
+    },
+  };
+}
+
+/** Desktop and laptop share a Codex session id and a T3 Cursor account, on overlapping days. */
+async function twoMachines() {
+  const desktop = await machine("desktop", [
+    { id: "same-id", at: "2026-03-10T15:00:00Z", output: 40_000 },
+    { id: "desktop-only", at: "2026-03-11T15:00:00Z", output: 7_000 },
+  ], true);
+  const laptop = await machine("laptop", [
+    { id: "same-id", at: "2026-03-10T18:00:00Z", output: 25_000 },
+    { id: "laptop-only", at: "2026-03-12T15:00:00Z", output: 3_000 },
+  ], true);
+  return { desktop, laptop };
+}
+
+interface RenderJson {
+  readonly png: string | null;
+  readonly error: string | null;
+  readonly partial: boolean;
+  readonly sources: readonly { name: string; status: string; hostId: string | null; reason?: string }[];
+  readonly possibleOverlap: readonly unknown[];
+  readonly summary: {
+    readonly totalTokens: number;
+    readonly costUsd: number | null;
+    readonly sessionCount: number;
+    readonly activeDays: number;
+    readonly providers: readonly { provider: string; totalTokens: number; sessionCount: number; costUsd: number | null }[];
+  } | null;
+}
+
+async function render(dir: string, from: Record<string, string>, extra: readonly string[] = [], env: NodeJS.ProcessEnv = NO_BROWSER) {
+  const args = ["render"];
+  for (const [name, text] of Object.entries(from)) {
+    const file = path.join(dir, `${name}.json`);
+    await writeFile(file, text);
+    args.push("--from", `${name}=${file}`);
+  }
+  const run = await cli([...args, ...extra], dir, env);
+  return { ...run, json: JSON.parse(run.stdout) as RenderJson };
+}
+
+const ACCOUNT_PROVIDERS = new Set(["grok-build", "grok-bot"]);
+function tokensOf(report: RecapReport, keep: (provider: string) => boolean): number {
+  return report.providers.filter((p) => keep(p.provider)).reduce((sum, p) => sum + p.totalTokens, 0);
+}
+
+describe("collect and render across machines", () => {
+  it("prints a versioned bundle with no paths, repo names or raw hostname", async () => {
+    const { desktop } = await twoMachines();
+    const text = await desktop.collect();
+    expect(text).not.toContain("secret-repo");
+    expect(text).not.toContain(desktop.homeDir);
+    expect(text).not.toContain(JSON.stringify(os.hostname()));
+    const bundle = JSON.parse(text);
+    expect(bundle).toMatchObject({ format: "agentyear-collect", version: 1, year: 2026, hostTimeZone: ZONE });
+    expect(bundle.hostId).toBe((await readFile(path.join(desktop.env["AGENTYEAR_HOME"]!, "host-id"), "utf8")).trim());
+    expect(bundle.hostId).not.toBe(os.hostname());
+  });
+
+  it("adds both machines before totals: a shared session id counts on each, the shared account once", async () => {
+    const { desktop, laptop } = await twoMachines();
+    const dir = await tempDir("agentyear-render-");
+    const [desktopRecap, laptopRecap] = [await desktop.recap(), await laptop.recap()];
+    const accountTokens = tokensOf(desktopRecap, (p) => ACCOUNT_PROVIDERS.has(p));
+    expect(accountTokens).toBeGreaterThan(0);
+    expect(tokensOf(laptopRecap, (p) => ACCOUNT_PROVIDERS.has(p))).toBe(accountTokens);
+
+    const { code, stderr, json } = await render(dir, { desktop: await desktop.collect(), laptop: await laptop.collect() }, [
+      "--theme", "receipt", "--format", "story", "--hide-usd",
+    ]);
+
+    // No browser here: the JSON still carries the combined numbers.
+    expect(code).toBe(1);
+    expect(stderr).toContain("AGENTYEAR_BROWSER");
+    expect(json.png).toBeNull();
+    expect(json.partial).toBe(false);
+    expect(json.possibleOverlap).toEqual([]);
+    expect(json.sources.map((s) => [s.name, s.status])).toEqual([["desktop", "ok"], ["laptop", "ok"]]);
+    expect(new Set(json.sources.map((s) => s.hostId)).size).toBe(2);
+    expect(json.summary!.totalTokens).toBe(desktopRecap.totalTokens + laptopRecap.totalTokens - accountTokens);
+    const codex = json.summary!.providers.find((p) => p.provider === "codex")!;
+    expect(codex).toMatchObject({ sessionCount: 4, costUsd: null });
+    expect(codex.totalTokens).toBe(tokensOf(desktopRecap, (p) => p === "codex") + tokensOf(laptopRecap, (p) => p === "codex"));
+    expect(json.summary!.costUsd).toBeNull();
+    expect(json.summary!.activeDays).toBe(desktopRecap.activeDays + 1); // Mar 12 is only on the laptop
+  });
+
+  it("counts a machine collected twice once, keeping its newest collection", async () => {
+    const { desktop, laptop } = await twoMachines();
+    const dir = await tempDir("agentyear-render-");
+    const first = await desktop.collect(new Date("2026-12-01T00:00:00Z"));
+    const second = await desktop.collect();
+    const once = await render(dir, { desktop: second, laptop: await laptop.collect() });
+    const twice = await render(dir, { early: first, desktop: second, laptop: await laptop.collect() });
+
+    expect(twice.json.summary).toEqual(once.json.summary);
+    expect(twice.json.sources.map((s) => [s.name, s.status])).toEqual([
+      ["early", "superseded"], ["desktop", "ok"], ["laptop", "ok"],
+    ]);
+    expect(twice.json.partial).toBe(false);
+  });
+
+  it("marks a missing or unreadable machine as partial instead of counting it as zero", async () => {
+    const { desktop } = await twoMachines();
+    const dir = await tempDir("agentyear-render-");
+    const desktopRecap = await desktop.recap();
+    const bundle = JSON.parse(await desktop.collect());
+    const { json } = await render(dir, {
+      desktop: JSON.stringify(bundle),
+      laptop: "",
+      wrongFormat: JSON.stringify({ ...bundle, format: "something-else" }),
+      newerVersion: JSON.stringify({ ...bundle, version: 2 }),
+    }, ["--from", `gone=${path.join(dir, "never-written.json")}`]);
+
+    expect(json.partial).toBe(true);
+    expect(json.sources.map((s) => [s.name, s.status])).toEqual([
+      ["desktop", "ok"], ["laptop", "missing"], ["wrongFormat", "invalid"], ["newerVersion", "invalid"], ["gone", "missing"],
+    ]);
+    expect(json.sources.find((s) => s.name === "newerVersion")!.reason).toMatch(/version 2/);
+    expect(json.summary!.totalTokens).toBe(desktopRecap.totalTokens);
+  });
+
+  it("renders no card when no source can be read", async () => {
+    const dir = await tempDir("agentyear-render-");
+    const { code, json } = await render(dir, { laptop: "{\"format\":\"agentyear-collect\",\"version\":1}" });
+    expect(code).toBe(1);
+    expect(json).toMatchObject({ png: null, partial: true, summary: null });
+  });
+});
+
+const browserPath = await findBrowser(process.env);
+
+describe.skipIf(browserPath === null)("render with a headless browser", () => {
+  it("saves the same PNG bytes Studio's Download PNG button saves", async () => {
+    const { desktop, laptop } = await twoMachines();
+    const dir = await tempDir("agentyear-render-");
+    const bundles = { desktop: await desktop.collect(), laptop: await laptop.collect() };
+    const out = path.join(dir, "card.png");
+    const rendered = await render(dir, bundles, [
+      "--theme", "receipt", "--format", "story", "--hide-usd", "--out", out,
+    ], { AGENTYEAR_BROWSER: browserPath! });
+    expect(rendered.stderr).toBe("");
+    expect(rendered.code).toBe(0);
+    expect(rendered.json.png).toBe(out);
+    const cliBytes = await readFile(out);
+    expect(cliBytes.subarray(1, 4).toString("latin1")).toBe("PNG");
+
+    // The same report, opened in Studio and downloaded the way a person does it.
+    const combined = combineCollections(Object.entries(bundles).map(([name, text]) => {
+      const parsed = parseCollectBundle(text);
+      if (!parsed.ok) throw new Error(parsed.reason);
+      return { name, status: "ok" as const, bundle: parsed.bundle };
+    }));
+    const report = aggregateRecap({
+      year: 2026, hostTimeZone: ZONE, sessions: combined.sessions, coverage: combined.coverage, generatedAtUtc: NOW.toISOString(),
+    });
+    const studio = await startStudioServer({ report, namesHidden: false });
+    const browser = await chromium.launch({ executablePath: browserPath!, headless: true });
+    try {
+      const page = await browser.newPage({ acceptDownloads: true });
+      await page.goto(studio.url);
+      await page.locator("#btn-download-png:not([disabled])").waitFor();
+      await page.click("#btn-story");
+      await page.click("#btn-hide-usd");
+      await page.selectOption("#theme-picker", "receipt");
+      const [download] = await Promise.all([page.waitForEvent("download"), page.click("#btn-download-png")]);
+      const studioFile = path.join(dir, "studio.png");
+      await download.saveAs(studioFile);
+      expect(cliBytes.equals(await readFile(studioFile))).toBe(true);
+    } finally {
+      await browser.close();
+      await studio.close();
+    }
+  }, 120_000);
+});
