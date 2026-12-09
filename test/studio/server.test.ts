@@ -405,7 +405,7 @@ describe("studio loopback server E2E", () => {
     const studioFetch = await openStudioSession(handle.url);
     const granted = await studioFetch("/api/recap.json");
     expect(granted.status).toBe(200);
-    expect((await granted.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object) });
+    expect((await granted.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object), studioApiCost: expect.any(Object) });
   });
 
   it("redeems the launch link once for a separate session cookie", async () => {
@@ -436,7 +436,7 @@ describe("studio loopback server E2E", () => {
       headers: { Cookie: cookie },
     });
     expect(api.status).toBe(200);
-    expect((await api.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object) });
+    expect((await api.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object), studioApiCost: expect.any(Object) });
   });
 
   it("writes a private launch file that redirects to the link and is deleted once redeemed", async () => {
@@ -492,6 +492,7 @@ describe("studio loopback server E2E", () => {
     height: number;
     title: string;
     type: string;
+    value: string;
     readonly dataset: Record<string, string>;
     readonly attributes: Map<string, string>;
     readonly styleProps: Map<string, string>;
@@ -590,6 +591,7 @@ describe("studio loopback server E2E", () => {
         height: 0,
         title: "",
         type: "",
+        value: "",
         dataset: {},
         attributes,
         styleProps,
@@ -694,7 +696,17 @@ describe("studio loopback server E2E", () => {
     await Promise.all(fetchPromises);
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    return { html, elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, openedUrls };
+    const picker = elementsById.get("theme-picker")!;
+    const themeOptions = () =>
+      elementsById.get("theme-picker-field")!.hidden
+        ? []
+        : picker.children.flatMap((option) => (typeof option === "string" ? [] : [option.value]));
+    const pickTheme = (id: string) => {
+      picker.value = id;
+      for (const fn of picker.listeners.get("change") ?? []) fn();
+    };
+
+    return { html, elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, openedUrls, picker, themeOptions, pickTheme };
   };
 
   it("draws the longest stretch duration on the card", async () => {
@@ -1132,31 +1144,34 @@ describe("studio loopback server E2E", () => {
     const page = await runStudioPage(report);
     const title = report.persona.title;
     const titleFont = () => page.drawnTexts.find((d) => d.text.toLowerCase() === title.toLowerCase())?.font ?? "";
-    const pressed = () => ["poster", "receipt", "boring-v0"].filter((id) => page.elementsById.get(`btn-theme-${id}`)!.getAttribute("aria-pressed") === "true");
-
-    expect(pressed()).toEqual(["poster"]);
+    expect(page.themeOptions()).toEqual(["poster", "receipt", "boring-v0"]);
+    expect(page.picker.value).toBe("poster");
     expect(page.drawnCanvasStrings).toContain(title.toUpperCase());
     expect(titleFont()).toContain("Big Shoulders Display");
 
     page.drawnTexts.length = 0;
     page.drawnCanvasStrings.length = 0;
-    page.elementsById.get("btn-theme-boring-v0")!.click();
-    expect(pressed()).toEqual(["boring-v0"]);
+    page.pickTheme("boring-v0");
+    expect(page.picker.value).toBe("boring-v0");
     expect(page.drawnCanvasStrings).toContain(title);
     expect(titleFont()).toContain("Instrument Serif");
     expect(page.drawnTexts.some((d) => d.font.includes("Big Shoulders"))).toBe(false);
 
     page.drawnTexts.length = 0;
-    page.elementsById.get("btn-theme-receipt")!.click();
-    expect(pressed()).toEqual(["receipt"]);
+    page.pickTheme("receipt");
+    expect(page.picker.value).toBe("receipt");
     expect(page.drawnTexts.some((d) => d.font.includes("Instrument Serif"))).toBe(false);
 
-    // Numbers keeps its own look whatever theme was picked last.
-    page.elementsById.get("btn-theme-boring-v0")!.click();
+    page.pickTheme("boring-v0");
     page.drawnTexts.length = 0;
     page.elementsById.get("btn-view-numbers")!.click();
-    expect(pressed()).toEqual([]);
+    expect(page.themeOptions()).toEqual([]);
+    expect(page.picker.value).toBe("poster");
     expect(page.drawnTexts.some((d) => d.font.includes("Geist") || d.font.includes("Instrument Serif"))).toBe(false);
+
+    page.elementsById.get("btn-view-persona")!.click();
+    expect(page.themeOptions()).toEqual(["poster", "receipt", "boring-v0"]);
+    expect(page.picker.value).toBe("boring-v0");
   });
 
   it("prints the Receipt theme for every evidence kind in both formats, and Hide USD drops every price line", async () => {
@@ -1187,13 +1202,12 @@ describe("studio loopback server E2E", () => {
     };
     for (const evidence of evidences) {
       const page = await runStudioPage({ ...base, persona: { ...base.persona, evidence } });
-      const receipt = page.elementsById.get("btn-theme-receipt")!;
       for (const format of ["btn-horizontal", "btn-story"]) {
         page.elementsById.get(format)!.click();
         page.drawnCanvasStrings.length = 0;
         page.drawnFillRects.length = 0;
-        receipt.click();
-        expect(receipt.getAttribute("aria-pressed")).toBe("true");
+        page.pickTheme("receipt");
+        expect(page.picker.value).toBe("receipt");
         expect(page.drawnCanvasStrings).toEqual(expect.arrayContaining(["AGENTYEAR", "CLAUDE CODE", "SUBTOTAL", "TOTAL", "SERVED BY"]));
         expect(page.drawnCanvasStrings.some((s) => s.startsWith("$"))).toBe(true);
         expect(page.drawnCanvasStrings).toContain(titles[evidence.kind]);
@@ -1218,7 +1232,7 @@ describe("studio loopback server E2E", () => {
       cacheSavingsUsd: sixAgents.reduce((sum, p) => sum + p.cacheSavingsUsd, 0),
     });
     six.drawnCanvasStrings.length = 0;
-    six.elementsById.get("btn-theme-receipt")!.click();
+    six.pickTheme("receipt");
     const cents = (str: string) => Math.round(Number(str.replace(/[$,]/g, "")) * 100);
     const printed = six.drawnCanvasStrings;
     expect(printed).toEqual(expect.arrayContaining(["CLAUDE CODE", "CODEX", "OPENCODE", "ANTIGRAVITY", "GROK BUILD", "GROK BOT"]));
@@ -1238,7 +1252,7 @@ describe("studio loopback server E2E", () => {
       cacheSavingsUsd: 1.035,
     });
     halfCent.drawnCanvasStrings.length = 0;
-    halfCent.elementsById.get("btn-theme-receipt")!.click();
+    halfCent.pickTheme("receipt");
     const hc = halfCent.drawnCanvasStrings;
     const [claudeLine, codexLine, hcSubtotal, hcTotal] = hc.filter((str) => /^\$\d+\.\d\d$/.test(str)).map(cents);
     expect(codexLine).toBe(0);
@@ -1248,7 +1262,7 @@ describe("studio loopback server E2E", () => {
     expect(hcSubtotal! - cents(hc.find((str) => str.startsWith("-$"))!.slice(1))).toBe(hcTotal);
 
     const page = await runStudioPage(base);
-    page.elementsById.get("btn-theme-receipt")!.click();
+    page.pickTheme("receipt");
     page.elementsById.get("btn-story")!.click();
     page.drawnCanvasStrings.length = 0;
     page.elementsById.get("btn-hide-usd")!.click();
@@ -1263,8 +1277,7 @@ describe("studio loopback server E2E", () => {
     expect(privacy).not.toContain("$");
 
     page.elementsById.get("btn-view-numbers")!.click();
-    expect(page.elementsById.get("btn-theme-receipt")!.disabled).toBe(true);
-    expect(page.elementsById.get("btn-theme-receipt")!.getAttribute("aria-pressed")).toBe("false");
+    expect(page.themeOptions()).toEqual([]);
   });
 
   it("never leaves a lone word on the last line of the Receipt persona line, in either format", async () => {
@@ -1277,7 +1290,7 @@ describe("studio loopback server E2E", () => {
       const page = await runStudioPage({ ...base, persona: { ...base.persona, line } });
       page.elementsById.get(format)!.click();
       page.drawnCanvasStrings.length = 0;
-      page.elementsById.get("btn-theme-receipt")!.click();
+      page.pickTheme("receipt");
       const printed = page.drawnCanvasStrings;
       const start = printed.findIndex((s) => s.length > 0 && line.startsWith(s));
       const wrapped: string[] = [];
@@ -1412,5 +1425,97 @@ describe("studio loopback server E2E", () => {
     expect(page.drawnCanvasStrings).toContain("Grok Bot");
     expect(page.drawnFillRects.some((r) => r.fillStyle === "#8db89a")).toBe(true);
     expect(page.drawnFillRects.some((r) => r.fillStyle === "#d68f9e")).toBe(true);
+  });
+
+  it("draws the API Cost card in both formats, lists it on What's on this card, and shares the estimate", async () => {
+    const base = createSampleReport();
+    const page = await runStudioPage({
+      ...base,
+      costUsd: 1234.4,
+      cacheSavingsUsd: 3332.9,
+      unpricedSessionCount: 2,
+      coverage: base.coverage.map((c) => ({ ...c, partial: true })),
+    });
+    page.elementsById.get("btn-view-api-cost")!.click();
+    expect(page.themeOptions()).toEqual([]);
+
+    for (const format of ["btn-horizontal", "btn-story"]) {
+      page.drawnCanvasStrings.length = 0;
+      page.elementsById.get(format)!.click();
+      expect(page.drawnCanvasStrings).toEqual(
+        expect.arrayContaining([
+          "ESTIMATED API COST",
+          "$1,234",
+          "Estimated API cost",
+          "If cache reads were billed as regular input",
+          "$4,567",
+          "Cheaper cache reads cut the estimate by $3,333.",
+          "Both amounts are estimates at public API list prices.",
+          "Leaves out 2 sessions on models without known pricing.",
+          "Logs are incomplete for Claude Code.",
+        ]),
+      );
+      expect(page.drawnCanvasStrings.join(" ")).toContain("Jun 15");
+    }
+
+    page.elementsById.get("btn-whats-on-card")!.click();
+    const privacy = collectText(page.elementsById.get("privacy-body")!);
+    expect(privacy).toContain("Estimated API cost$1,234");
+    expect(privacy).toContain("If cache reads were billed as regular input$4,567");
+    expect(privacy).toContain("Difference$3,333");
+    expect(privacy).toContain("Leaves out 2 sessions on models without known pricing.");
+    expect(privacy).toContain("This card shows no model names.");
+
+    page.elementsById.get("btn-share-x")!.click();
+    const text = new URL(page.openedUrls.at(-1)!).searchParams.get("text") ?? "";
+    expect(text).toContain("an estimated $1,234 in API cost, or $4,567 if cache reads were billed as regular input");
+  });
+
+  it("keeps API Cost unavailable while USD is hidden and returns to the last non-cost view", async () => {
+    const page = await runStudioPage(createSampleReport());
+    const canvas = page.elementsById.get("card")!;
+    const apiCost = page.elementsById.get("btn-view-api-cost")!;
+    const hideUsd = page.elementsById.get("btn-hide-usd")!;
+
+    for (const view of ["numbers", "persona"]) {
+      page.elementsById.get(`btn-view-${view}`)!.click();
+      apiCost.click();
+      expect(canvas.dataset["view"]).toBe("api-cost");
+      page.drawnCanvasStrings.length = 0;
+      hideUsd.click();
+      expect(canvas.dataset["view"]).toBe(view);
+      expect(apiCost.disabled).toBe(true);
+      expect(page.drawnCanvasStrings.filter((str) => str.includes("$"))).toEqual([]);
+
+      apiCost.click();
+      expect(canvas.dataset["view"]).toBe(view);
+      page.elementsById.get("btn-share-x")!.click();
+      expect(new URL(page.openedUrls.at(-1)!).searchParams.get("text")).not.toContain("$");
+      hideUsd.click();
+      expect(apiCost.disabled).toBe(false);
+    }
+  });
+
+  it("prints a genuine zero and says when the estimate or the comparison is unavailable", async () => {
+    const base = createSampleReport();
+    const cases = [
+      { costUsd: 0, cacheSavingsUsd: 0, hero: "$0.00", amounts: ["$0.00", "$0.00"], callout: "No difference" },
+      { costUsd: null, cacheSavingsUsd: null, hero: "Unavailable", amounts: ["Unavailable", "Unavailable"], callout: "so there is no estimate" },
+      { costUsd: 5, cacheSavingsUsd: null, hero: "$5.00", amounts: ["$5.00", "Unavailable"], callout: "The cache comparison is unavailable" },
+    ];
+    for (const c of cases) {
+      const page = await runStudioPage({ ...base, costUsd: c.costUsd, cacheSavingsUsd: c.cacheSavingsUsd });
+      for (const format of ["btn-horizontal", "btn-story"]) {
+        page.elementsById.get(format)!.click();
+        page.drawnCanvasStrings.length = 0;
+        page.elementsById.get("btn-view-api-cost")!.click();
+        const printed = page.drawnCanvasStrings;
+        const hero = printed.indexOf("ESTIMATED API COST") + 1;
+        expect(printed[hero]).toBe(c.hero);
+        expect(printed.filter((str) => str === c.amounts[0] || str === c.amounts[1]).length).toBeGreaterThanOrEqual(2);
+        expect(printed.join(" ")).toContain(c.callout);
+        page.elementsById.get("btn-view-persona")!.click();
+      }
+    }
   });
 });

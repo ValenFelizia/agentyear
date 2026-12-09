@@ -40,11 +40,11 @@ try {
   await page.locator("#alt button").click();
   await saveCard("card-alternate.png");
   await page.locator("#alt button").click();
-  await page.getByRole("button", { name: "Receipt" }).click();
+  await page.getByLabel("Theme").selectOption("receipt");
   await page.getByRole("button", { name: "Story" }).click();
   await saveCard("card-receipt.png");
   await page.getByRole("button", { name: "Horizontal" }).click();
-  await page.getByRole("button", { name: "Boring v0" }).click();
+  await page.getByLabel("Theme").selectOption("boring-v0");
   await saveCard("card-boring-v0.png");
 } finally {
   await Promise.all([browser.close(), studio?.close()]);

@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { compareApiCost } from "../domain/apiCost.js";
 import { formatActiveDuration } from "../domain/duration.js";
 import { listPrivateModels } from "../domain/privateNames.js";
 import type { RecapReport } from "../domain/types.js";
@@ -259,6 +260,7 @@ export async function startStudioServer(
       hidden: options.namesHidden === true,
       privateModels: listPrivateModels(options.report),
     },
+    studioApiCost: compareApiCost(options.report),
   });
 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
