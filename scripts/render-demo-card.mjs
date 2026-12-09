@@ -36,6 +36,8 @@ try {
   await saveCard("card.png");
   await page.getByRole("button", { name: "Numbers" }).click();
   await saveCard("card-numbers.png");
+  await page.getByRole("button", { name: "API Cost" }).click();
+  await saveCard("card-api-cost.png");
   await page.getByRole("button", { name: "Persona" }).click();
   await page.locator("#alt button").click();
   await saveCard("card-alternate.png");
