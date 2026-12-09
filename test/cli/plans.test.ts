@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -34,13 +34,17 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function runRecapJson(homeDir: string): Promise<{ report: RecapReport; stdout: string }> {
+async function runAgentyear(
+  homeDir: string,
+  args: readonly string[],
+  codexHome = path.join(fixturesRoot, "codex"),
+): Promise<string> {
   let stdout = "";
   let stderr = "";
-  const exitCode = await runCli(["--json", "--year", "2026"], {
+  const exitCode = await runCli([...args], {
     env: {
       CLAUDE_CONFIG_DIR: path.join(fixturesRoot, "claude"),
-      CODEX_HOME: path.join(fixturesRoot, "codex"),
+      CODEX_HOME: codexHome,
       AGENTYEAR_HOME: path.join(homeDir, "agentyear"),
     },
     homeDir,
@@ -56,6 +60,11 @@ async function runRecapJson(homeDir: string): Promise<{ report: RecapReport; std
   });
   expect(stderr).toBe("");
   expect(exitCode).toBe(0);
+  return stdout;
+}
+
+async function runRecapJson(homeDir: string, codexHome?: string): Promise<{ report: RecapReport; stdout: string }> {
+  const stdout = await runAgentyear(homeDir, ["--json", "--year", "2026"], codexHome);
   return { report: JSON.parse(stdout) as RecapReport, stdout };
 }
 
@@ -84,12 +93,13 @@ describe("subscription plans", () => {
     const { report, stdout } = await runRecapJson(await tempHome());
 
     expect(report.planSuggestions).toEqual([
-      // Jul and Sep logs predate plan_type, so they carry November's tier; August had no Codex usage.
+      // Jul–Sep logs predate plan_type, so they carry November's tier. A session
+      // started Jul 31 used Codex on Aug 1 too, so August counts; October had no Codex usage.
       {
         planId: "chatgpt-plus",
         source: "codex-logs",
-        months: ["2026-07", "2026-09", "2026-11"],
-        inferredMonths: ["2026-07", "2026-09"],
+        months: ["2026-07", "2026-08", "2026-09", "2026-11"],
+        inferredMonths: ["2026-07", "2026-08", "2026-09"],
       },
       { planId: "chatgpt-pro", source: "codex-logs", months: ["2026-12"], inferredMonths: [] },
       // The subscription started in August: July is earlier and August had no Claude usage.
@@ -203,5 +213,21 @@ describe("subscription plans", () => {
     expect(body.studioPlans.confirmed).toEqual(charged);
     expect(body.subscriptionRoi?.paidUsd).toBe(20);
     expect(JSON.parse(await readFile(plansFile, "utf8"))).toEqual({ version: 1, plans: charged });
+  });
+
+  it("charges a month a session's usage reached after it started, from the ledger too", async () => {
+    const home = await tempHome();
+    // The session that started Jul 31 used Codex on Aug 1, so August is eligible.
+    const plans: PlanEntry[] = [{ planId: "chatgpt-plus", months: ["2026-07", "2026-08"], monthlyUsd: 20 }];
+    await runAgentyear(home, ["snapshot", "--quiet"]);
+    await writeFile(path.join(home, "agentyear", "plans.json"), JSON.stringify({ version: 1, plans }));
+
+    const live = await runRecapJson(home);
+    expect(live.report.subscriptionRoi?.plans.map((plan) => plan.months)).toEqual([["2026-07", "2026-08"]]);
+    // Without the transcripts, the ledger's dated rows still make August eligible.
+    const emptyCodex = path.join(home, "no-codex");
+    await mkdir(emptyCodex);
+    const ledgerOnly = await runRecapJson(home, emptyCodex);
+    expect(ledgerOnly.report.subscriptionRoi?.plans.map((plan) => plan.months)).toEqual([["2026-07", "2026-08"]]);
   });
 });

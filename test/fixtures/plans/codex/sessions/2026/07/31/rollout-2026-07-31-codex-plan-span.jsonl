@@ -1,0 +1,7 @@
+{"timestamp":"2026-07-31T23:30:00.000Z","type":"session_meta","payload":{"id":"codex-plan-span","cwd":"/home/dev/secret-plans-repo","timestamp":"2026-07-31T23:30:00.000Z"}}
+{"timestamp":"2026-07-31T23:30:01.000Z","type":"turn_context","payload":{"model":"gpt-5.3-codex"}}
+{"timestamp":"2026-07-31T23:30:05.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix it."}]}}
+{"timestamp":"2026-07-31T23:40:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":4000,"cached_input_tokens":2000,"output_tokens":300,"reasoning_output_tokens":100},"last_token_usage":{"input_tokens":4000,"cached_input_tokens":2000,"output_tokens":300,"reasoning_output_tokens":100}},"rate_limits":{"primary":{"used_percent":5.0,"window_minutes":300}}}}
+{"timestamp":"2026-07-31T23:41:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Keep going."}]}}
+{"timestamp":"2026-08-01T00:20:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":9000,"cached_input_tokens":5000,"output_tokens":700,"reasoning_output_tokens":200},"last_token_usage":{"input_tokens":5000,"cached_input_tokens":3000,"output_tokens":400,"reasoning_output_tokens":100}},"rate_limits":{"primary":{"used_percent":9.0,"window_minutes":300}}}}
+{"timestamp":"2026-08-01T00:21:00.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}}
