@@ -170,6 +170,12 @@ export async function walkFiles(
 export interface UsageEntry {
   /** When the tokens were used; null attributes them to the session start. */
   readonly atMs: number | null;
+  /**
+   * True when `atMs` is a fallback (conversation, scan or row-write time) rather
+   * than the moment of the request: it still places the usage in a year, but the
+   * usage counts toward no day.
+   */
+  readonly estimatedTime?: boolean;
   readonly model: string;
   readonly tokens: NormalizedTokens;
   /** Set only by providers that report cost, null when this entry reported none. */

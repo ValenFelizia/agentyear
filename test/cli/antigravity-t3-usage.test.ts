@@ -243,3 +243,27 @@ it("marks Antigravity coverage partial when another T3 source contributes and th
   expect(antigravity?.sessionCount).toBe(1);
   expect(antigravity?.coverage.partial).toBe(true);
 });
+
+it("dates only usage with the request's own timestamp; fallback dates stay in totals but count toward no day", async () => {
+  const { homeDir, userdata, acp, strings } = await setup();
+  const conversations = path.join(acp, "conversations");
+  await writeCache(userdata, strings, {
+    [path.join(conversations, `${WITH_TOKENS}.db`)]: {
+      f: "1:1:1/-", m: [[7, null]],
+      c: [
+        // Only a conversation-level date: Oct 5 is a guess, not when the request ran.
+        usageRow(strings, { ts: "2026-10-05T12:00:00Z", model: "gemini-4-neon", session: WITH_TOKENS, uncached: 1_000, cached: 0, output: 0, keys: ["antigravity:11:req-guess"], tsQuality: 1 }),
+        usageRow(strings, { ts: "2026-10-06T12:00:00Z", model: "gemini-4-neon", session: WITH_TOKENS, uncached: 100, cached: 0, output: 0, keys: ["antigravity:11:req-real"] }),
+      ],
+    },
+  });
+
+  const result = await run(homeDir, ["--json", "--year", "2026"]);
+  expect(result.code).toBe(0);
+  const report = JSON.parse(result.stdout) as RecapReport;
+  expect(report).toMatchObject({
+    totalTokens: 1_100,
+    dailyAttribution: { attributedTokens: 100, unattributedTokens: 1_000, attributedDays: 1 },
+    dailyPeak: { localDay: "2026-10-06", totalTokens: 100, qualifier: "highest-observed" },
+  });
+});
