@@ -113,6 +113,18 @@ function secondaryGroup(): number | null {
   return groups.find((gid) => gid !== process.getegid?.() && gid !== tmpGid) ?? null;
 }
 
+/**
+ * A group the user is not in, which only root can give their file, so keep
+ * cannot restore it. Null without passwordless sudo (CI runners have it).
+ */
+function foreignGroup(): number | null {
+  if (process.platform === "win32" || spawnSync("sudo", ["-n", "true"]).status !== 0) {
+    return null;
+  }
+  const groups = execFileSync("id", ["-G"], { encoding: "utf8" }).trim().split(/\s+/).map(Number);
+  return [0, 1, 2, 3].find((gid) => !groups.includes(gid)) ?? null;
+}
+
 describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
   "private file modes (POSIX permission bits; Windows ignores them)",
   () => {
@@ -171,6 +183,22 @@ describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
         const after = await stat(claudeSettings);
         expect(after.gid).toBe(gid);
         expect((after.mode & 0o777).toString(8)).toBe("640");
+      },
+    );
+
+    it.skipIf(foreignGroup() === null)(
+      "makes settings owner-only when their group cannot be kept",
+      async () => {
+        const sandbox = await createSandbox();
+        const claudeSettings = path.join(sandbox.claudeDir, "settings.json");
+        await writeFile(claudeSettings, `${JSON.stringify({ cleanupPeriodDays: 30 }, null, 2)}\n`);
+        // Readable by others but not by the group: once keep cannot restore
+        // that group, its members must not read the file through "other".
+        execFileSync("sudo", ["-n", "chgrp", String(foreignGroup()), claudeSettings]);
+        await chmod(claudeSettings, 0o604);
+
+        runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+        expect(await fileMode(claudeSettings)).toBe("600");
       },
     );
 

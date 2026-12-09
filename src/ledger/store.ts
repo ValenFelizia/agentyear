@@ -389,8 +389,9 @@ export async function atomicWriteFile(
         try {
           await handle.chown(-1, existing.gid);
         } catch {
-          // The new group must not gain the access the original group had.
-          mode &= ~0o070;
+          // The group changes, so neither its members nor former members
+          // excluded only by the old group may gain access through it.
+          mode &= ~0o077;
         }
       }
       // Set through the handle so the umask cannot change it.
