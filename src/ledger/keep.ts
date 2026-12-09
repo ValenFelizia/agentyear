@@ -141,10 +141,10 @@ export interface ResolvedHook {
 export interface PlanKeepOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDir: string;
-  readonly installHook?: boolean | undefined;
+  readonly installHook: boolean;
   /** From resolveKeepHook; resolved on this machine when omitted. */
   readonly hook?: ResolvedHook | undefined;
-  readonly raiseRetention?: boolean | undefined;
+  readonly raiseRetention: boolean;
 }
 
 export interface SnapshotOptions {
@@ -169,10 +169,10 @@ export interface KeepOptions {
   readonly homeDir: string;
   readonly hostTimeZone: string;
   readonly dryRun?: boolean | undefined;
-  readonly installHook?: boolean | undefined;
+  readonly installHook: boolean;
   /** From resolveKeepHook; resolved on this machine when omitted. */
   readonly hook?: ResolvedHook | undefined;
-  readonly raiseRetention?: boolean | undefined;
+  readonly raiseRetention: boolean;
   readonly applySettings?: boolean | undefined;
   readonly now?: Date | undefined;
   readonly adapters?: readonly ProviderAdapter[] | undefined;
@@ -737,7 +737,7 @@ async function planKeep(options: PlanKeepOptions): Promise<{
   const agentyearHome = resolveAgentyearHome(options.env, options.homeDir);
   const existingConfig = await readKeepConfig(agentyearHome);
   const resolved =
-    options.installHook === true
+    options.installHook
       ? (options.hook ??
         (await resolveKeepHook(
           options.env,
@@ -757,7 +757,7 @@ async function planKeep(options: PlanKeepOptions): Promise<{
     hook,
   ].filter((known) => known != null);
   const claudeSettings = await readJsonObject(claudeSettingsPath, claudeTarget);
-  const raiseRetention = options.raiseRetention !== false;
+  const raiseRetention = options.raiseRetention;
 
   const existingCleanup = claudeSettings.data["cleanupPeriodDays"];
   const hasSufficientCleanup =
