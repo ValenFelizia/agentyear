@@ -230,4 +230,37 @@ describe("subscription plans", () => {
     const ledgerOnly = await runRecapJson(home, emptyCodex);
     expect(ledgerOnly.report.subscriptionRoi?.plans.map((plan) => plan.months)).toEqual([["2026-07", "2026-08"]]);
   });
+
+  it("keeps every year's plans when saving one year, and never overwrites a file it can't read", async () => {
+    const home = await tempHome();
+    const plansFile = path.join(home, "agentyear", "plans.json");
+    const { report } = await runRecapJson(home);
+    const handle = await startStudioServer({ report, plansFile });
+    handles.push(handle);
+    const studio = await openStudioSession(handle.url);
+    const origin = new URL(handle.url).origin;
+
+    // A full 2025: 24 rows, two disjoint ones for each of 12 plans.
+    const catalogIds = [
+      "claude-pro", "claude-max-5x", "claude-max-20x", "chatgpt-plus", "chatgpt-business", "chatgpt-pro",
+      "google-ai-pro", "google-ai-ultra", "supergrok", "cursor-pro", "github-copilot-pro", "other",
+    ];
+    const history: PlanEntry[] = catalogIds.flatMap((planId) => [
+      { planId, months: ["2025-01"], monthlyUsd: 10 },
+      { planId, months: ["2025-02"], monthlyUsd: 10 },
+    ]);
+    await mkdir(path.dirname(plansFile), { recursive: true });
+    await writeFile(plansFile, JSON.stringify({ version: 1, plans: history }));
+    const plans: PlanEntry[] = [{ planId: "chatgpt-plus", months: ["2026-07"], monthlyUsd: 20 }];
+    expect((await postPlans(studio, origin, JSON.stringify({ plans }))).status).toBe(200);
+    expect(JSON.parse(await readFile(plansFile, "utf8"))).toEqual({ version: 1, plans: [...history, ...plans] });
+    expect((await postPlans(studio, origin, JSON.stringify({ plans: [] }))).status).toBe(200);
+    expect(JSON.parse(await readFile(plansFile, "utf8"))).toEqual({ version: 1, plans: history });
+
+    for (const corrupt of ["{\"version\":1,\"plans\":[", JSON.stringify({ version: 2, plans: [] })]) {
+      await writeFile(plansFile, corrupt);
+      expect((await postPlans(studio, origin, JSON.stringify({ plans }))).status).toBe(500);
+      expect(await readFile(plansFile, "utf8")).toBe(corrupt);
+    }
+  });
 });

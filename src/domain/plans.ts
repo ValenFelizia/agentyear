@@ -205,7 +205,8 @@ export function computeSubscriptionRoi(
   };
 }
 
-const MAX_PLANS = 24;
+/** Per recap year, so years of saved history never push the file past the cap. */
+const MAX_PLANS_PER_YEAR = 24;
 const MAX_MONTHLY_USD = 10_000;
 const PLAN_KEYS = new Set(["planId", "months", "monthlyUsd"]);
 
@@ -239,11 +240,15 @@ function parsePlanEntry(raw: unknown): PlanEntry | null {
  * rejects the whole list.
  */
 export function parsePlanEntries(raw: unknown): PlanEntry[] | null {
-  if (!Array.isArray(raw) || raw.length > MAX_PLANS) return null;
+  if (!Array.isArray(raw)) return null;
   const plans: PlanEntry[] = [];
+  const perYear = new Map<number, number>();
   for (const item of raw) {
     const plan = parsePlanEntry(item);
     if (plan === null) return null;
+    const count = (perYear.get(planYear(plan)) ?? 0) + 1;
+    if (count > MAX_PLANS_PER_YEAR) return null;
+    perYear.set(planYear(plan), count);
     plans.push(plan);
   }
   return plans;
