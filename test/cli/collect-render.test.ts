@@ -8,6 +8,7 @@ import { runCli } from "../../src/cli.js";
 import { combineCollections, parseCollectBundle } from "../../src/collect/bundle.js";
 import { aggregateRecap } from "../../src/domain/aggregate.js";
 import type { RecapReport } from "../../src/domain/types.js";
+import { machineStateDir } from "../../src/collect/machine.js";
 import { findBrowser } from "../../src/studio/browser.js";
 import { startStudioServer } from "../../src/studio/server.js";
 
@@ -155,8 +156,11 @@ describe("collect and render across machines", () => {
     expect(text).not.toContain(JSON.stringify(os.hostname()));
     const bundle = JSON.parse(text);
     expect(bundle).toMatchObject({ format: "agentyear-collect", version: 1, year: 2026, hostTimeZone: ZONE });
-    expect(bundle.hostId).toBe((await readFile(path.join(desktop.env["AGENTYEAR_HOME"]!, "host-id"), "utf8")).trim());
+    const stateDir = machineStateDir(desktop.env, process.platform, desktop.homeDir);
+    expect(bundle.hostId).toBe((await readFile(path.join(stateDir, "host-id"), "utf8")).trim());
     expect(bundle.hostId).not.toBe(os.hostname());
+    expect(bundle.machine).toMatch(/^[0-9a-f]{16}$/);
+    expect(text).not.toContain(os.userInfo().username);
   });
 
   it("leaves other years' ledger rows out of a year's bundle", async () => {
@@ -195,6 +199,39 @@ describe("collect and render across machines", () => {
     expect(codex.totalTokens).toBe(tokensOf(desktopRecap, (p) => p === "codex") + tokensOf(laptopRecap, (p) => p === "codex"));
     expect(json.summary!.costUsd).toBeNull();
     expect(json.summary!.activeDays).toBe(desktopRecap.activeDays + 1); // Mar 12 is only on the laptop
+  });
+
+  it("counts two machines that share a synced agentyear home as two machines", async () => {
+    const desktop = await machine("desktop", [{ id: "desktop-only", at: "2026-03-11T15:00:00Z", output: 7_000 }], true);
+    const laptop = await machine("laptop", [{ id: "laptop-only", at: "2026-03-12T15:00:00Z", output: 3_000 }], true);
+    const shared = path.join(await tempDir("agentyear-synced-"), "agentyear");
+    await mkdir(shared);
+    await writeFile(path.join(shared, "host-id"), "synced-host-id\n");
+    desktop.env["AGENTYEAR_HOME"] = shared;
+    laptop.env["AGENTYEAR_HOME"] = shared;
+    const [desktopRecap, laptopRecap] = [await desktop.recap(), await laptop.recap()];
+    const accountTokens = tokensOf(desktopRecap, (p) => ACCOUNT_PROVIDERS.has(p));
+
+    const { json } = await render(await tempDir("agentyear-render-"), {
+      desktop: await desktop.collect(), laptop: await laptop.collect(),
+    });
+    expect(json.sources.map((s) => s.status)).toEqual(["ok", "ok"]);
+    expect(json.summary!.totalTokens).toBe(desktopRecap.totalTokens + laptopRecap.totalTokens - accountTokens);
+  });
+
+  it("keeps two machines with a copied host id apart and flags the overlap", async () => {
+    const { desktop, laptop } = await twoMachines();
+    const desktopBundle = JSON.parse(await desktop.collect());
+    const laptopBundle = { ...JSON.parse(await laptop.collect()), hostId: desktopBundle.hostId };
+    const [desktopRecap, laptopRecap] = [await desktop.recap(), await laptop.recap()];
+    const accountTokens = tokensOf(desktopRecap, (p) => ACCOUNT_PROVIDERS.has(p));
+
+    const { json } = await render(await tempDir("agentyear-render-"), {
+      desktop: JSON.stringify(desktopBundle), laptop: JSON.stringify(laptopBundle),
+    });
+    expect(json.sources.map((s) => s.status)).toEqual(["ok", "ok"]);
+    expect(json.possibleOverlap).toContainEqual(expect.objectContaining({ provider: "codex", sources: ["desktop", "laptop"] }));
+    expect(json.summary!.totalTokens).toBe(desktopRecap.totalTokens + laptopRecap.totalTokens - accountTokens);
   });
 
   it("counts a machine collected twice once, keeping its newest collection", async () => {

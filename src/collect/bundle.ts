@@ -28,8 +28,10 @@ export interface CollectBundle {
   readonly format: typeof COLLECT_FORMAT;
   readonly version: typeof COLLECT_VERSION;
   readonly agentyearVersion: string;
-  /** The ledger's random host id, or a hash of the hostname; never the raw hostname. */
+  /** A random id kept in this machine's local state, outside `AGENTYEAR_HOME`; never the hostname. */
   readonly hostId: string;
+  /** A salted hash of the hostname and OS user, never the raw values: tells apart machines that share a copied `hostId`. */
+  readonly machine: string;
   readonly hostTimeZone: string;
   readonly year: number;
   readonly generatedAtUtc: string;
@@ -43,6 +45,7 @@ export function buildCollectBundle(input: Omit<CollectBundle, "format" | "versio
     version: COLLECT_VERSION,
     agentyearVersion: input.agentyearVersion,
     hostId: input.hostId,
+    machine: input.machine,
     hostTimeZone: input.hostTimeZone,
     year: input.year,
     generatedAtUtc: input.generatedAtUtc,
@@ -56,7 +59,7 @@ export type ParseBundleResult =
   | { readonly ok: false; readonly reason: string };
 
 const BUNDLE_KEYS = new Set([
-  "format", "version", "agentyearVersion", "hostId", "hostTimeZone", "year", "generatedAtUtc", "records", "coverage",
+  "format", "version", "agentyearVersion", "hostId", "machine", "hostTimeZone", "year", "generatedAtUtc", "records", "coverage",
 ]);
 const PROVIDER_ID_SET: ReadonlySet<string> = new Set(PROVIDER_IDS);
 const SOURCE_ID_SET: ReadonlySet<string> = new Set<SourceId>([...PROVIDER_IDS, "t3-cache"]);
@@ -107,12 +110,15 @@ export function parseCollectBundle(text: string): ParseBundleResult {
   const unknownKey = Object.keys(raw).find((key) => !BUNDLE_KEYS.has(key));
   if (unknownKey !== undefined) return { ok: false, reason: `unknown field "${unknownKey}"` };
 
-  const { agentyearVersion, hostId, hostTimeZone, year, generatedAtUtc, records, coverage } = raw;
+  const { agentyearVersion, hostId, machine, hostTimeZone, year, generatedAtUtc, records, coverage } = raw;
   if (typeof agentyearVersion !== "string" || agentyearVersion.length === 0) {
     return { ok: false, reason: "missing agentyearVersion" };
   }
   if (typeof hostId !== "string" || !SAFE_HOST_ID_PATTERN.test(hostId)) {
     return { ok: false, reason: "invalid hostId" };
+  }
+  if (typeof machine !== "string" || !/^[0-9a-f]{16}$/.test(machine)) {
+    return { ok: false, reason: "invalid machine" };
   }
   if (typeof hostTimeZone !== "string" || hostTimeZone.length === 0) {
     return { ok: false, reason: "invalid hostTimeZone" };
@@ -140,6 +146,7 @@ export function parseCollectBundle(text: string): ParseBundleResult {
       version: COLLECT_VERSION,
       agentyearVersion,
       hostId,
+      machine,
       hostTimeZone,
       year,
       generatedAtUtc,
@@ -213,6 +220,11 @@ function compareGenerated(a: CollectBundle, b: CollectBundle): number {
   return Date.parse(a.generatedAtUtc) - Date.parse(b.generatedAtUtc);
 }
 
+/** A machine is its host id and its discriminator, so a copied host id never hides another machine. */
+function machineKey(bundle: CollectBundle): string {
+  return sessionKey(bundle.hostId, bundle.machine);
+}
+
 function sessionKey(...parts: string[]): string {
   return JSON.stringify(parts);
 }
@@ -230,9 +242,10 @@ export function combineCollections(inputs: readonly SourceInput[]): CombinedColl
   const newestByHost = new Map<string, { name: string; bundle: CollectBundle }>();
   for (const input of inputs) {
     if (input.status !== "ok") continue;
-    const current = newestByHost.get(input.bundle.hostId);
+    const key = machineKey(input.bundle);
+    const current = newestByHost.get(key);
     if (current === undefined || compareGenerated(input.bundle, current.bundle) > 0) {
-      newestByHost.set(input.bundle.hostId, { name: input.name, bundle: input.bundle });
+      newestByHost.set(key, { name: input.name, bundle: input.bundle });
     }
   }
 
@@ -240,7 +253,7 @@ export function combineCollections(inputs: readonly SourceInput[]): CombinedColl
     if (input.status !== "ok") {
       return { name: input.name, status: input.status, hostId: null, generatedAtUtc: null, coverage: [], reason: input.reason };
     }
-    const kept = newestByHost.get(input.bundle.hostId)!;
+    const kept = newestByHost.get(machineKey(input.bundle))!;
     const base = {
       name: input.name,
       hostId: input.bundle.hostId,
@@ -255,6 +268,25 @@ export function combineCollections(inputs: readonly SourceInput[]): CombinedColl
   const kept = Array.from(newestByHost.values());
   const years = new Set(kept.map(({ bundle }) => bundle.year));
   const possibleOverlap: PossibleOverlap[] = [];
+
+  // A copied machine-local state dir (a cloned disk or VM) carries one host id onto two machines.
+  const machinesByHostId = new Map<string, { name: string; bundle: CollectBundle }[]>();
+  for (const entry of kept) {
+    machinesByHostId.set(entry.bundle.hostId, [...(machinesByHostId.get(entry.bundle.hostId) ?? []), entry]);
+  }
+  for (const group of machinesByHostId.values()) {
+    if (group.length < 2) continue;
+    for (const provider of new Set(group.flatMap(({ bundle }) => bundle.records.map((record) => record.provider)))) {
+      possibleOverlap.push({
+        provider,
+        sources: group.map(({ name }) => name).sort(compareStrings),
+        sessionCount: new Set(group.flatMap(({ bundle }) => bundle.records
+          .filter((record) => record.provider === provider)
+          .map((record) => sessionKey(record.hostId, record.sessionId)))).size,
+        reason: "Different machines share a host id, possibly a copied state folder; sessions with the same id counted once",
+      });
+    }
+  }
 
   // A ledger synced between machines can carry another host's records; the host's own bundle wins.
   const byIdentity = new Map<string, TaggedRecord>();

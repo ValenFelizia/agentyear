@@ -32,7 +32,6 @@ import {
 import { plansConfigFile, readConfirmedPlans } from "./ledger/plans.js";
 import { readPackageVersion } from "./version.js";
 import {
-  getOrCreateHostId,
   readLedgerSessions,
   resolveAgentyearHome,
 } from "./ledger/store.js";
@@ -50,6 +49,7 @@ import {
   type StudioView,
 } from "./studio/browser.js";
 import { runCollect, runRender } from "./collect/commands.js";
+import { getMachineIdentity } from "./collect/machine.js";
 import {
   renderEmptyGuidance,
   renderTerminalSummary,
@@ -340,12 +340,15 @@ async function scanLocalYear(options: {
   readonly hostTimeZone: string;
   readonly agentyearHome: string;
   readonly year: number;
-  /** Collected files from two machines must never share an id, and hostnames can repeat. */
-  readonly createHostId: boolean;
+  /**
+   * Records keep the ledger's host id so they dedupe against its rows. Without
+   * one, collect uses the machine-local id: hostnames can repeat.
+   */
+  readonly machineHostId: string | null;
 }): Promise<{ readonly hostId: string; readonly scanned: Awaited<ReturnType<typeof scanAllAdapters>> }> {
-  const hostId = options.createHostId
-    ? await getOrCreateHostId(options.agentyearHome)
-    : await resolveHostId(options.agentyearHome);
+  const hostId = options.machineHostId === null
+    ? await resolveHostId(options.agentyearHome)
+    : (await readExistingHostId(options.agentyearHome)) ?? options.machineHostId;
   // Ledger files are keyed by start month, so an earlier file can contain activity in the recap year.
   const ledgerSessions = await readLedgerSessions(options.agentyearHome);
   const scanned = await scanAllAdapters({
@@ -642,19 +645,22 @@ async function runCommand(
   const targetYear = resolveTargetYear(now, parsed.year, hostTimeZone);
   const agentyearHome = resolveAgentyearHome(env, homeDir);
   const stopProgress = isTTY && !parsed.json && parsed.command === "recap" ? startProgress(stderr) : () => {};
+  const machine = parsed.command === "collect" ? await getMachineIdentity(env, homeDir) : null;
   let hostId: string;
   let scanned: Awaited<ReturnType<typeof scanAllAdapters>>;
   try {
-    ({ hostId, scanned } = await scanLocalYear({ env, homeDir, hostTimeZone, agentyearHome, year: targetYear, createHostId: parsed.command === "collect" }));
+    ({ hostId, scanned } = await scanLocalYear({
+      env, homeDir, hostTimeZone, agentyearHome, year: targetYear, machineHostId: machine?.hostId ?? null,
+    }));
   } finally {
     stopProgress();
   }
 
-  if (parsed.command === "collect") {
+  if (machine !== null) {
     return runCollect({
       stdout,
       writeWarnings: (warnings) => writeWarnings(warnings, homeDir, stderr),
-      hostId,
+      machine,
       hostTimeZone,
       year: targetYear,
       now,

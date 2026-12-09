@@ -13,6 +13,7 @@ import {
   type CardOptions,
 } from "../studio/browser.js";
 import { readPackageVersion } from "../version.js";
+import type { MachineIdentity } from "./machine.js";
 import {
   buildCollectBundle,
   combineCollections,
@@ -26,7 +27,7 @@ import {
 export interface CollectCommandInput {
   readonly stdout: (text: string) => void;
   readonly writeWarnings: (warnings: readonly string[]) => void;
-  readonly hostId: string;
+  readonly machine: MachineIdentity;
   readonly hostTimeZone: string;
   readonly year: number;
   readonly now: Date;
@@ -53,7 +54,8 @@ export async function runCollect(input: CollectCommandInput): Promise<number> {
   input.writeWarnings(input.scanned.warnings);
   const bundle = buildCollectBundle({
     agentyearVersion: await readPackageVersion(),
-    hostId: input.hostId,
+    hostId: input.machine.hostId,
+    machine: input.machine.machine,
     hostTimeZone: input.hostTimeZone,
     year: input.year,
     generatedAtUtc: input.now.toISOString(),
