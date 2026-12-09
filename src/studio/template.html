@@ -676,13 +676,21 @@
         }
 
         const roi = report.subscriptionRoi;
-        const paid = roi && shownEstimate !== null ? round(roi.paidUsd) : null;
-        const max = Math.max(num(shownEstimate), num(shownIfUncached), num(paid));
-        const row = function (label, shown, color) {
+        // Under $10 keeps its cents, so a small positive amount never reads as "$0".
+        const paidCents = !whole || (roi !== null && roi !== undefined && roi.paidUsd < 10);
+        const paid = roi && shownEstimate !== null
+          ? (paidCents ? Math.round(roi.paidUsd * 100) / 100 : Math.round(roi.paidUsd))
+          : null;
+        const paidUsd = function (n) { return paidCents ? "$" + n.toFixed(2) : usd(n); };
+        // The ROI card has two bars, scaled by the two amounts it shows.
+        const max = paid !== null
+          ? Math.max(num(shownEstimate), paid)
+          : Math.max(num(shownEstimate), num(shownIfUncached));
+        const row = function (label, shown, color, format) {
           return {
             label: label,
             available: shown !== null,
-            amount: shown === null ? "Unavailable" : usd(shown),
+            amount: shown === null ? "Unavailable" : (format || usd)(shown),
             share: shown !== null && max > 0 ? shown / max : 0,
             color: color,
           };
@@ -691,7 +699,9 @@
           const labels = roi.plans.map(function (p) { return p.label; })
             .filter(function (l, i, all) { return all.indexOf(l) === i; });
           const names = labels.length <= 2 ? labels.join(" + ") : labels.length + " plans";
-          const times = fmtMultiple(roi.multiple);
+          // From the amounts on the card, so the multiple matches what readers can check.
+          const multiple = shownEstimate / paid;
+          const times = fmtMultiple(multiple);
           const roiNotes = ["The API amount is an estimate at public API list prices."].concat(notes.slice(1).filter(function (n) {
             return n.indexOf("without a cache split") === -1;
           }));
@@ -708,19 +718,19 @@
             heroSubline: "Estimate for " + (span ? span + ", " + report.year : String(report.year)),
             rowsLabel: "What you paid vs. API list prices",
             rows: [
-              row("Paid for plans", paid, C.text),
+              row("Paid for plans", paid, C.text, paidUsd),
               row("Same usage at API prices", shownEstimate, persona.accent),
             ],
             plans: roi.plans.map(function (p) {
               return p.label + " · " + fmtMonths(p.months) + " · " + fmtUsd(p.monthlyUsd) + "/mo";
             }),
             difference: difference === null ? null : usd(difference),
-            callout: roi.multiple >= 1
-              ? "You paid " + usd(paid) + " for " + names + ". That's " + times + " your money back."
-              : "You paid " + usd(paid) + " for " + names + ", more than this usage would cost at API prices.",
+            callout: multiple >= 1
+              ? "You paid " + paidUsd(paid) + " for " + names + ". That's " + times + " your money back."
+              : "You paid " + paidUsd(paid) + " for " + names + ", more than this usage would cost at API prices.",
             notes: roiNotes,
-            shareText: "My " + report.year + " with AI coding agents: " + usd(paid) + " in plans, " + usd(shownEstimate) +
-              " of usage at API prices" + (roi.multiple >= 1 ? ", " + times + " my money back" : "") + ". Get yours: npx agentyear",
+            shareText: "My " + report.year + " with AI coding agents: " + paidUsd(paid) + " in plans, " + usd(shownEstimate) +
+              " of usage at API prices" + (multiple >= 1 ? ", " + times + " my money back" : "") + ". Get yours: npx agentyear",
             coverage: buildCoverage(report),
           };
         }
@@ -2792,10 +2802,12 @@
         const roi = state.report.subscriptionRoi;
         const summary = el("span");
         if (roi) {
+          // fmtUsd's rounding, so the multiple is the ratio of the amounts shown.
+          const shown = function (n) { return n >= 100 ? Math.round(n) : Math.round(n * 100) / 100; };
           summary.append(
             el("span", null, "Paid "), el("strong", null, fmtUsd(roi.paidUsd)),
             el("span", null, " · API value "), el("strong", null, fmtUsd(roi.apiValueUsd)),
-            el("span", null, " · "), el("strong", null, fmtMultiple(roi.multiple)),
+            el("span", null, " · "), el("strong", null, fmtMultiple(shown(roi.apiValueUsd) / shown(roi.paidUsd))),
           );
         } else {
           summary.textContent = "Confirm a plan to compare it with the API estimate on the card.";
