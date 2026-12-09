@@ -24,8 +24,8 @@ function makeTokens(
 
 describe("DEFAULT_PRICING_SNAPSHOT integrity", () => {
   it("contains expected metadata and all required v0.1 canonical models", () => {
-    expect(DEFAULT_PRICING_SNAPSHOT.pricingVersion).toBe("litellm-2026-12-06");
-    expect(DEFAULT_PRICING_SNAPSHOT.updatedAt).toBe("2026-12-06");
+    expect(DEFAULT_PRICING_SNAPSHOT.pricingVersion).toBe("litellm-2026-12-09");
+    expect(DEFAULT_PRICING_SNAPSHOT.updatedAt).toBe("2026-12-09");
 
     const requiredModels = [
       // Claude
@@ -61,6 +61,11 @@ describe("DEFAULT_PRICING_SNAPSHOT integrity", () => {
       "deepseek-reasoner",
       "deepseek-v4.1-flash",
       "grok-4.7",
+      "muse-spark-1.3",
+      "minimax-m3.1-flash",
+      "glm-5.3-flash",
+      "kimi-k3",
+      "qwen4-max",
     ];
 
     for (const modelId of requiredModels) {
@@ -193,6 +198,25 @@ describe("lookupModelRate", () => {
     );
   });
 
+  it("prices the ids OpenCode writes for its default models, free tiers included", () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ["muse-spark", "muse-spark-1.3"],
+      ["muse-spark-1.2-contributor-free", "muse-spark-1.2-contributor"],
+      ["muse-ember-1.1-free", "muse-ember-1.1"],
+      ["minimax-m3.1-flash-free", "minimax-m3.1-flash"],
+      ["hy4-flash-free", "hy4-flash"],
+      ["glm-5.3-flash-free", "glm-5.3-flash"],
+      ["kimi-k2.5-free", "kimi-k2.5"],
+      ["qwen4-max-free", "qwen4-max"],
+      ["opencode/deepseek-v4-pro", "deepseek-v4-pro"],
+    ];
+    for (const [modelId, canonical] of cases) {
+      expect(lookupModelRate(modelId)?.canonicalModel).toBe(canonical);
+    }
+    expect(lookupModelRate("glm-5.3-flash")?.canonicalModel).not.toBe("glm-5.3");
+    expect(lookupModelRate("big-pickle")).toBeNull();
+  });
+
   it("prefers longest bounded prefix so gpt-4.1-mini never resolves to gpt-4.1", () => {
     expect(lookupModelRate("gpt-4.1")?.canonicalModel).toBe("gpt-4.1");
     expect(lookupModelRate("gpt-4.1-mini")?.canonicalModel).toBe(
@@ -260,7 +284,7 @@ describe("calculateTokenCost", () => {
     const estimate = calculateTokenCost(tokens, "claude-sonnet-4-5");
     expect(estimate).not.toBeNull();
     expect(estimate?.canonicalModel).toBe("claude-sonnet-4-5");
-    expect(estimate?.pricingVersion).toBe("litellm-2026-12-06");
+    expect(estimate?.pricingVersion).toBe("litellm-2026-12-09");
     expect(estimate?.costUsd).toBeCloseTo(3.9, 10);
     expect(estimate?.cacheSavingsUsd).toBeCloseTo(2.7, 10);
   });
@@ -336,7 +360,7 @@ describe("priceSessionModels", () => {
     expect(result.costUsd).toBeCloseTo(6.5, 10);
     expect(result.cacheSavingsUsd).toBeCloseTo(1.5, 10);
     expect(result.unpricedModels).toEqual([]);
-    expect(result.pricingVersion).toBe("litellm-2026-12-06");
+    expect(result.pricingVersion).toBe("litellm-2026-12-09");
   });
 
   it("aggregates costs and cache savings across multiple models", () => {
@@ -384,7 +408,7 @@ describe("priceSessionModels", () => {
     expect(allUnpriced.costUsd).toBeNull();
     expect(allUnpriced.cacheSavingsUsd).toBeNull();
     expect(allUnpriced.unpricedModels).toEqual(["mystery-a", "mystery-b"]);
-    expect(allUnpriced.pricingVersion).toBe("litellm-2026-12-06");
+    expect(allUnpriced.pricingVersion).toBe("litellm-2026-12-09");
 
     const empty = priceSessionModels({});
     expect(empty.costUsd).toBeNull();

@@ -461,6 +461,43 @@ describe("opencodeAdapter", () => {
     ]);
   });
 
+  it("prices muse-spark and free-tier OpenCode models at their list API rates", async () => {
+    const rootDir = await makeTempDir("agentyear-opencode-muse-");
+    const start = Date.UTC(2026, 10, 20, 9, 0, 0);
+    const end = Date.UTC(2026, 10, 20, 9, 30, 0);
+    await mkdir(path.join(rootDir, "storage", "session", "proj_1"), { recursive: true });
+    await mkdir(path.join(rootDir, "storage", "message", "ses_muse"), { recursive: true });
+    await writeFile(
+      path.join(rootDir, "storage", "session", "proj_1", "ses_muse.json"),
+      JSON.stringify({ id: "ses_muse", directory: "/workspace/muse", time: { created: start, updated: end } }),
+      "utf8",
+    );
+    const messages = [
+      { id: "msg_muse_1", modelID: "muse-spark", tokens: { input: 1_000_000, output: 60_000, reasoning: 40_000, cache: { read: 2_000_000, write: 0 } } },
+      { id: "msg_muse_2", modelID: "minimax-m3.1-flash-free", tokens: { input: 1_000_000, output: 1_000_000, reasoning: 0, cache: { read: 0, write: 0 } } },
+    ];
+    for (const message of messages) {
+      await writeFile(
+        path.join(rootDir, "storage", "message", "ses_muse", `${message.id}.json`),
+        JSON.stringify({ ...message, sessionID: "ses_muse", role: "assistant", providerID: "opencode", time: { created: start, completed: end } }),
+        "utf8",
+      );
+    }
+
+    const result = await opencodeAdapter.scan({
+      roots: [rootDir],
+      sinceUtcMs: Date.UTC(2026, 0, 1),
+      untilUtcMs: Date.UTC(2026, 11, 31, 23, 59, 59),
+      hostId: "host-test-01",
+      hostTimeZone: "UTC",
+    });
+
+    const [session] = result.sessions;
+    expect(session?.models["muse-spark"]?.outputTokens).toBe(100_000);
+    expect(session?.costUsd).toBeCloseTo(1.25 + 0.3 + 0.425 + 0.15 + 0.6, 9);
+    expect(session?.pricingVersion).toBe("litellm-2026-12-09");
+  });
+
   it("emits a descriptive warning and continues when opencode.db is corrupt", async () => {
     const rootDir = await makeTempDir("agentyear-opencode-corrupt-");
     await writeFile(
