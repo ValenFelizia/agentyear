@@ -1,0 +1,19 @@
+{
+  "asOf": "2026-12",
+  "asOfLabel": "Dec 2026",
+  "currency": "USD",
+  "plans": [
+    { "id": "claude-pro", "label": "Claude Pro", "agent": "claude", "monthlyUsd": 20 },
+    { "id": "claude-max-5x", "label": "Claude Max 5×", "agent": "claude", "monthlyUsd": 100 },
+    { "id": "claude-max-20x", "label": "Claude Max 20×", "agent": "claude", "monthlyUsd": 200 },
+    { "id": "chatgpt-plus", "label": "ChatGPT Plus", "agent": "codex", "monthlyUsd": 20 },
+    { "id": "chatgpt-business", "label": "ChatGPT Business", "agent": "codex", "monthlyUsd": 30 },
+    { "id": "chatgpt-pro", "label": "ChatGPT Pro", "agent": "codex", "monthlyUsd": 200 },
+    { "id": "google-ai-pro", "label": "Google AI Pro", "agent": "antigravity", "monthlyUsd": 19.99 },
+    { "id": "google-ai-ultra", "label": "Google AI Ultra", "agent": "antigravity", "monthlyUsd": 249.99 },
+    { "id": "supergrok", "label": "SuperGrok", "agent": "grok-build", "monthlyUsd": 30 },
+    { "id": "cursor-pro", "label": "Cursor Pro", "agent": null, "monthlyUsd": 20 },
+    { "id": "github-copilot-pro", "label": "GitHub Copilot Pro", "agent": "opencode", "monthlyUsd": 10 },
+    { "id": "other", "label": "Other plan", "agent": null, "monthlyUsd": 0 }
+  ]
+}

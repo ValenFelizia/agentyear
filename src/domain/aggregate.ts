@@ -1,10 +1,12 @@
 import { formatLocalDay, getLocalHour, parseUtcDayMs } from "./normalize.js";
 import { derivePersonas } from "./persona.js";
+import { computeSubscriptionRoi, detectPlanSuggestions, type PlanSignals } from "./plans.js";
 import { collectActivityByDay, groupSessionRuns } from "./sessionRuns.js";
 import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./tokens.js";
 import type {
   DailyAttribution,
   DailyPeakSummary,
+  PlanEntry,
   LongestSessionSummary,
   ModelSummary,
   NormalizedSessionRecord,
@@ -66,6 +68,8 @@ export interface AggregateRecapOptions {
   readonly generatedAtUtc?: string | undefined;
   readonly asOfLocalDay?: string | undefined;
   readonly topToolsLimit?: number | undefined;
+  readonly planSignals?: PlanSignals | undefined;
+  readonly confirmedPlans?: readonly PlanEntry[] | undefined;
 }
 
 export interface StreakSummary {
@@ -762,6 +766,8 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     providers,
   });
 
+  const costUsd = hasCost ? costSum : null;
+
   return {
     year: options.year,
     generatedAtUtc,
@@ -769,7 +775,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     dateSpan,
     totals,
     totalTokens: reportTotalTokens,
-    costUsd: hasCost ? costSum : null,
+    costUsd,
     cacheSavingsUsd: hasCacheSavings ? cacheSavingsSum : null,
     unpricedSessionCount,
     topUnpricedModels,
@@ -798,5 +804,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     personaScores,
     runnersUp,
     hasPartialCoverage,
+    planSuggestions: detectPlanSuggestions(byMonth, options.planSignals ?? {}),
+    subscriptionRoi: computeSubscriptionRoi(options.confirmedPlans ?? [], costUsd, options.year),
   };
 }

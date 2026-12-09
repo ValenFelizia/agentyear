@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { normalizeTokens } from "../domain/normalize.js";
+import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
 import { groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
 import { totalTokenCount } from "../domain/tokens.js";
 import type { NormalizedSessionRecord } from "../domain/types.js";
@@ -259,6 +259,21 @@ export interface CodexRolloutScan {
   readonly sessions: readonly NormalizedSessionRecord[];
   readonly warnings: readonly string[];
   readonly parents: ReadonlyMap<string, string>;
+  /** `rate_limits.plan_type` event counts per local month. */
+  readonly planTypes: PlanTypeCounts;
+}
+
+type PlanTypeCounts = Record<string, Record<string, number>>;
+
+const PLAN_TYPE = /^[a-z][a-z0-9_]{0,31}$/;
+
+function addPlanTypes(target: PlanTypeCounts, source: Readonly<PlanTypeCounts>): void {
+  for (const [month, counts] of Object.entries(source)) {
+    const into = (target[month] ??= {});
+    for (const [planType, count] of Object.entries(counts)) {
+      into[planType] = (into[planType] ?? 0) + count;
+    }
+  }
 }
 
 export async function scanCodexRollouts(
@@ -269,6 +284,7 @@ export async function scanCodexRollouts(
   const warnings: string[] = [];
   const sessions: NormalizedSessionRecord[] = [];
   const parents = new Map<string, string>();
+  const planTypes: PlanTypeCounts = {};
   rollouts: for (const { filePath, metadataOnly } of files) {
     if (metadataOnly) {
       let header: unknown;
@@ -308,6 +324,7 @@ export async function scanCodexRollouts(
     const fileParents = new Map<string, string>();
     let lastTotalSignature: string | null = null;
     let prevTotalUsage: CodexTokenCounts | null = null;
+    const filePlanTypes: PlanTypeCounts = {};
 
     const touchTimestamp = (ts: number | null): void => {
       if (ts === null) {
@@ -412,6 +429,13 @@ export async function scanCodexRollouts(
           }
           const payloadType = readNonEmptyString(payload.type);
           if (payloadType === "token_count") {
+            const planType = isRecord(payload.rate_limits)
+              ? readNonEmptyString(payload.rate_limits.plan_type)
+              : null;
+            if (planType !== null && PLAN_TYPE.test(planType) && entryTimestampMs !== null) {
+              const month = formatLocalDay(new Date(entryTimestampMs), options.hostTimeZone).slice(0, 7);
+              addPlanTypes(filePlanTypes, { [month]: { [planType]: 1 } });
+            }
             const info = isRecord(payload.info) ? payload.info : null;
             if (info === null) {
               break;
@@ -500,6 +524,7 @@ export async function scanCodexRollouts(
       }
     }
     for (const [child, parent] of fileParents) parents.set(child, parent);
+    addPlanTypes(planTypes, filePlanTypes);
 
     if (!Number.isFinite(startedAtMs) || !Number.isFinite(endedAtMs)) {
       continue;
@@ -529,7 +554,7 @@ export async function scanCodexRollouts(
       },
     }));
   }
-  return { sessions, warnings, parents };
+  return { sessions, warnings, parents, planTypes };
 }
 
 export function mergeCodexRolloutScans(
@@ -537,8 +562,10 @@ export function mergeCodexRolloutScans(
 ): ProviderScanResult {
   const sessionsById = new Map<string, NormalizedSessionRecord>();
   const parents = new Map<string, string>();
+  const planTypes: PlanTypeCounts = {};
   for (const scan of scans) {
     for (const [child, parent] of scan.parents) parents.set(child, parent);
+    addPlanTypes(planTypes, scan.planTypes);
     const { sessions } = scan;
     for (const session of sessions) {
       const existing = sessionsById.get(session.sessionId);
@@ -569,5 +596,6 @@ export function mergeCodexRolloutScans(
       }),
     ],
     warnings,
+    codexPlanTypes: planTypes,
   };
 }

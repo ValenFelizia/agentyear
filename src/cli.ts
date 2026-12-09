@@ -6,6 +6,7 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { readClaudeSubscription } from "./adapters/claudeAccount.js";
 import { listCheckedAdapterLocations } from "./adapters/locations.js";
 import { scanAllAdapters } from "./adapters/registry.js";
 import { startProgress } from "./terminal/progress.js";
@@ -28,6 +29,7 @@ import {
   type HookLauncher,
   type PlannedFileChange,
 } from "./ledger/keep.js";
+import { plansConfigFile, readConfirmedPlans } from "./ledger/plans.js";
 import { readPackageVersion } from "./version.js";
 import {
   readLedgerSessions,
@@ -519,6 +521,11 @@ async function runCommand(
     "local";
   const stopProgress = isTTY && !parsed.json ? startProgress(stderr) : () => {};
   let scanned: Awaited<ReturnType<typeof scanAllAdapters>>;
+  const plansFile = plansConfigFile(agentyearHome);
+  const [claudeSubscription, confirmedPlans] = await Promise.all([
+    readClaudeSubscription(env, homeDir, hostTimeZone),
+    readConfirmedPlans(plansFile).catch(() => null),
+  ]);
   try {
     // Ledger files are keyed by start month, so an earlier file can contain activity in the recap year.
     const ledgerSessions = await readLedgerSessions(agentyearHome);
@@ -541,6 +548,8 @@ async function runCommand(
     sessions: scanned.sessions,
     coverage: scanned.coverage,
     generatedAtUtc: now.toISOString(),
+    planSignals: { codexPlanTypes: scanned.codexPlanTypes, claudeSubscription },
+    confirmedPlans: confirmedPlans ?? [],
   });
   const report = parsed.hidePrivateNames ? hidePrivateNames(aggregated) : aggregated;
 
@@ -586,6 +595,7 @@ async function runCommand(
         namesHidden: parsed.hidePrivateNames,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         launchDir: studioLaunchDir(agentyearHome),
+        plansFile,
       });
       const idleMinutes = Math.round(DEFAULT_IDLE_TIMEOUT_MS / 60_000);
       stdout(
@@ -605,6 +615,7 @@ async function runCommand(
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         onClose: resolveServerClosed,
         launchDir: studioLaunchDir(agentyearHome),
+        plansFile,
       });
       stdout(`\nStudio running at ${handle.url}\n${LINK_WORKS_ONCE}`);
       if (handle.launchFile !== null) {

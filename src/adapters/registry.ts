@@ -43,6 +43,8 @@ export interface ScanAllAdaptersResult {
   readonly sessions: readonly NormalizedSessionRecord[];
   readonly coverage: readonly ProviderCoverage[];
   readonly warnings: readonly string[];
+  /** Codex `rate_limits.plan_type` event counts per local month. */
+  readonly codexPlanTypes?: ProviderScanResult["codexPlanTypes"];
 }
 
 async function runCodexWorker(batch: CodexScanBatch): Promise<CodexRolloutScan> {
@@ -98,6 +100,7 @@ export async function scanAllAdapters(
   const batches: SessionSourceBatch[] = [];
   const coverage: ProviderCoverage[] = [];
   const warnings: string[] = [];
+  let codexPlanTypes: ProviderScanResult["codexPlanTypes"];
 
   const detected = await Promise.all(
     adapters.map(async (adapter) => ({
@@ -139,6 +142,7 @@ export async function scanAllAdapters(
     batches.push({ origin, sessions: result.sessionRuns ?? result.sessions });
     coverage.push(...result.coverage);
     warnings.push(...result.warnings);
+    codexPlanTypes ??= result.codexPlanTypes;
   }
 
   if (options.ledgerSessions && options.ledgerSessions.length > 0) {
@@ -149,5 +153,6 @@ export async function scanAllAdapters(
     sessions: mergeSessionRecords(batches),
     coverage,
     warnings,
+    ...(codexPlanTypes === undefined ? {} : { codexPlanTypes }),
   };
 }

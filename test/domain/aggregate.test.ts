@@ -249,6 +249,8 @@ describe("aggregateRecap", () => {
       ],
       runnersUp: [],
       hasPartialCoverage: false,
+      planSuggestions: [],
+      subscriptionRoi: null,
     });
   });
 
