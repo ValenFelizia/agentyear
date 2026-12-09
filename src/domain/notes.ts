@@ -109,12 +109,14 @@ export const NOTE_RULES: readonly NoteRule[] = [
       if (half === null || half.activeDays < CONCENTRATION_MIN_DAYS) return null;
       const share = half.days / half.activeDays;
       if (share > CONCENTRATION_MAX_SHARE) return null;
-      // Usage without a timestamp has no day, so the claim covers dated usage only.
-      const usage = report.dailyAttribution.unattributedTokens > 0 ? "your dated token usage" : "your token usage";
+      // Usage without a day, or from a source read only in part, is missing here, so the claim covers dated usage only.
+      const partial = report.dailyAttribution.unattributedTokens > 0 || report.hasPartialCoverage;
+      const usage = partial ? "your dated token usage" : "your token usage";
       const who = half.days === 1 ? "A single day" : `Just ${days(half.days)}`;
+      // The busiest days can overshoot half by a lot.
       return {
         id: "concentration",
-        line: `${who} accounted for half ${usage}.`,
+        line: `${who} accounted for at least half ${usage}.`,
         value: half.days,
         strength: ramp(1 - share, 1 - CONCENTRATION_MAX_SHARE, 0.97),
       };

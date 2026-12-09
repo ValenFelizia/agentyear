@@ -55,6 +55,8 @@ async function fixture() {
       ].map((line) => JSON.stringify(line)).join("\n"));
       return path.join(codexDir, `${id}.jsonl`);
     },
+    /** A transcript the Claude adapter cannot parse, which marks its coverage partial. */
+    damagedClaude: () => writeFile(path.join(claudeDir, "damaged.jsonl"), "{not json\n"),
     /** A null model leaves the turn without one, as old transcripts do. */
     async claude(id: string, at: string, output: number, model: string | null = "claude-sonnet-4-6") {
       await writeFile(path.join(claudeDir, `${id}.jsonl`), JSON.stringify({
@@ -88,24 +90,29 @@ it("counts each local date with two or more agents once, and keeps the note off 
   expect(await ctx.summary()).toContain("Notes\n  You used 2 or more agents on 6 days.");
 });
 
-it("finds the fewest days holding half the usage, and says dated once some usage has no day", async () => {
+async function concentratedJune() {
   const ctx = await fixture();
   // Ten weekdays in June: eight quiet ones and two big ones.
   const quiet = ["01", "02", "03", "04", "05", "08", "09", "10"];
   for (const day of quiet) await ctx.codex(`quiet-${day}`, `2026-06-${day}T10:00:00Z`, 1_000);
   await ctx.codex("big-11", "2026-06-11T10:00:00Z", 100_000);
   await ctx.codex("big-12", "2026-06-12T10:00:00Z", 100_000);
+  return ctx;
+}
+
+it("finds the fewest days holding half the usage, and says dated once some usage has no day", async () => {
+  const ctx = await concentratedJune();
 
   const report = await ctx.recap();
   expect(report.persona.id).toBe("loyalist");
   expect(report.notes.map((note) => note.id)).toEqual(["peak-vs-typical", "model-loyalty", "concentration"]);
   expect(report.notes.find((note) => note.id === "concentration")).toMatchObject({
     value: 2,
-    line: "Just 2 days accounted for half your token usage.",
+    line: "Just 2 days accounted for at least half your token usage.",
   });
   // Loyalist already names its share, so the peak note goes on the card.
   expect(report.selectedNote).toMatchObject({ id: "peak-vs-typical", value: 100 });
-  expect(await ctx.summary()).toContain("  Just 2 days accounted for half your token usage.");
+  expect(await ctx.summary()).toContain("  Just 2 days accounted for at least half your token usage.");
 
   // A March session archived before daily detail existed has no day.
   const legacy = await ctx.codex("legacy", "2026-03-10T10:00:00Z", 1_000_000);
@@ -119,7 +126,7 @@ it("finds the fewest days holding half the usage, and says dated once some usage
   expect(withLegacy.dailyAttribution.unattributedTokens).toBe(1_000_000);
   expect(withLegacy.notes.find((note) => note.id === "concentration")).toMatchObject({
     value: 2,
-    line: "Just 2 days accounted for half your dated token usage.",
+    line: "Just 2 days accounted for at least half your dated token usage.",
   });
 });
 
@@ -155,4 +162,16 @@ it("puts the model fact on a Loyalist card whose line names an agent", async () 
     id: "model-loyalty",
     line: "90% of your output came from one model. You know what you like.",
   });
+});
+
+it("says dated when a source was read only in part", async () => {
+  const ctx = await concentratedJune();
+  await ctx.damagedClaude();
+
+  const report = await ctx.recap();
+  expect(report.hasPartialCoverage).toBe(true);
+  expect(report.dailyAttribution.unattributedTokens).toBe(0);
+  expect(report.notes.find((note) => note.id === "concentration")?.line).toBe(
+    "Just 2 days accounted for at least half your dated token usage.",
+  );
 });
