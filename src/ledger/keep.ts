@@ -14,6 +14,7 @@ import {
   atomicWriteFile,
   getOrCreateHostId,
   resolveAgentyearHome,
+  resolveWriteTarget,
   upsertLedgerSessions,
   type IncomingLedgerRecord,
   type UpsertLedgerResult,
@@ -380,6 +381,7 @@ export async function planKeepChanges(
     options.env,
     options.homeDir,
   );
+  await resolveWriteTarget(claudeSettingsPath);
   const claudeSettings = await readJsonObject(claudeSettingsPath);
 
   const existingCleanup = claudeSettings.data["cleanupPeriodDays"];
@@ -434,6 +436,7 @@ export async function planKeepChanges(
     (await pathExists(t3UserdataDir)) || (await pathExists(t3SettingsPath));
 
   if (t3Present) {
+    await resolveWriteTarget(t3SettingsPath);
     const t3Settings = await readJsonObject(t3SettingsPath);
     const existingRetention = t3Settings.data["usageHistoryRetentionDays"];
     if (existingRetention !== T3_TARGET_RETENTION) {
@@ -723,6 +726,11 @@ export async function runKeepUninstall(
     if (!filesToInspect.has(resolvedClaudeSettingsPath)) {
       filesToInspect.set(resolvedClaudeSettingsPath, claudeSettingsPath);
     }
+  }
+
+  // A dangling link would otherwise be skipped as missing and its backups cleared.
+  for (const filePath of filesToInspect.values()) {
+    await resolveWriteTarget(filePath);
   }
 
   for (const [resolvedPath, filePath] of filesToInspect.entries()) {

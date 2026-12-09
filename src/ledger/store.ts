@@ -1,9 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  lstat,
   mkdir,
   open,
   readdir,
   readFile,
+  realpath,
   rename,
   stat,
   unlink,
@@ -340,9 +342,50 @@ export interface AtomicWriteOptions {
   /**
    * agentyear's own state: always owner-only, tightening a wider existing
    * file. Otherwise an existing file keeps its permission bits and a new one
-   * is owner-only.
+   * is owner-only. A symlink at an ownerOnly path is replaced, never followed,
+   * so agentyear's state cannot be written outside its home.
    */
   readonly ownerOnly?: boolean;
+}
+
+/**
+ * The file a write to `filePath` should edit. A symlink resolves to its target,
+ * so a dotfiles-managed settings file stays a link. A dangling, looping, or
+ * non-regular link is refused rather than replaced with a standalone copy.
+ * Messages name only `filePath`, never the link's target.
+ */
+export async function resolveWriteTarget(filePath: string): Promise<string> {
+  try {
+    if (!(await lstat(filePath)).isSymbolicLink()) {
+      return filePath;
+    }
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      return filePath;
+    }
+    throw error;
+  }
+  const refuse = (reason: string): Error =>
+    new Error(
+      `Refusing to edit "${filePath}": it is a symbolic link ${reason}. Fix the link, or apply the change to the file it manages by hand.`,
+    );
+  let target: string;
+  try {
+    target = await realpath(filePath);
+  } catch (error) {
+    const code = errorCode(error);
+    const reason =
+      code === "ELOOP"
+        ? "that loops"
+        : code === "ENOENT" || code === "ENOTDIR"
+          ? "whose target is missing"
+          : "whose target cannot be reached";
+    throw refuse(reason);
+  }
+  if (!(await stat(target)).isFile()) {
+    throw refuse("to something other than a regular file");
+  }
+  return target;
 }
 
 interface ExistingFile {
@@ -371,6 +414,9 @@ export async function atomicWriteFile(
   content: string,
   options: AtomicWriteOptions = {},
 ): Promise<void> {
+  if (options.ownerOnly !== true) {
+    filePath = await resolveWriteTarget(filePath);
+  }
   await mkdir(path.dirname(filePath), { recursive: true, mode: PRIVATE_DIR_MODE });
   const existing = options.ownerOnly === true ? null : await existingFile(filePath);
   let mode = existing?.mode ?? PRIVATE_FILE_MODE;
