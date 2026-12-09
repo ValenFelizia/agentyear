@@ -265,14 +265,7 @@
       // Swapped by renderCard for the active theme; the draw functions read these.
       let TYPE = TYPE_THEMES.poster;
       let FAMILY = TYPE.families;
-      const PROVIDERS = {
-        claude: { label: "Claude Code", color: "#d4a27f" },
-        codex: { label: "Codex", color: "#e9e7e1" },
-        opencode: { label: "OpenCode", color: "#86a9b8" },
-        antigravity: { label: "Antigravity", color: "#a397d6" },
-        "grok-build": { label: "Grok Build", color: "#8db89a" },
-        "grok-bot": { label: "Grok Bot", color: "#d68f9e" },
-      };
+      const PROVIDERS = /*@providers*/;
       const TOKEN_BUCKETS = [
         { key: "cache-read", field: "cachedInputTokens", label: "Cache read", color: "#6d8f7b" },
         { key: "uncached-input", field: "uncachedInputTokens", label: "Uncached input", color: "#86a9b8" },
@@ -327,8 +320,8 @@
       function providerLabel(id) {
         return PROVIDERS[id] ? PROVIDERS[id].label : String(id);
       }
-      function providerColor(id) {
-        return PROVIDERS[id] ? PROVIDERS[id].color : C.muted;
+      function providerMark(id) {
+        return PROVIDERS[id] || { color: C.muted };
       }
       function article(title) {
         return /^[aeiou]/i.test(title) ? "an" : "a";
@@ -479,7 +472,7 @@
           return {
             id: p.provider,
             label: providerLabel(p.provider),
-            color: providerColor(p.provider),
+            mark: providerMark(p.provider),
             sessions: sessions,
             sessionsText: fmtCount(sessions) + (sessions === 1 ? " session" : " sessions"),
             tokens: tokens,
@@ -522,7 +515,7 @@
             total: num(b.totalTokens),
             partial: Array.isArray(b.partialProviders) && b.partialProviders.length > 0,
             segments: agents
-              .map(function (a) { return { id: a.id, color: a.color, tokens: num(providerTokens[a.id]) }; })
+              .map(function (a) { return { mark: a.mark, tokens: num(providerTokens[a.id]) }; })
               .filter(function (seg) { return seg.tokens > 0; }),
           };
         });
@@ -747,6 +740,57 @@
         ctx.fill();
         return o.size * 0.64;
       }
+      function providerFill(ctx, mark, x, y, w, sideEdge = 0) {
+        if (!mark.split && !sideEdge) return mark.color;
+        const fill = ctx.createLinearGradient(x, y, x + w, y);
+        const left = mark.split || mark.color;
+        const inset = sideEdge / w;
+        fill.addColorStop(0, sideEdge ? mark.edge : left);
+        if (sideEdge) {
+          fill.addColorStop(inset, mark.edge);
+          fill.addColorStop(inset, left);
+        }
+        fill.addColorStop(0.5, left);
+        fill.addColorStop(0.5, mark.color);
+        if (sideEdge) {
+          fill.addColorStop(1 - inset, mark.color);
+          fill.addColorStop(1 - inset, mark.edge);
+        }
+        fill.addColorStop(1, sideEdge ? mark.edge : mark.color);
+        return fill;
+      }
+      function drawProviderMark(ctx, mark, x, y, w, h, radius) {
+        if (w <= 0 || h <= 0) return;
+        if (radius === 0) {
+          // Side edges preserve the dark center even on one-pixel weekly slices.
+          ctx.fillStyle = providerFill(ctx, mark, x, y, w, mark.edge ? Math.min(1, w / 4) : 0);
+          ctx.fillRect(x, y, w, h);
+          if (mark.edge && h >= 3) {
+            ctx.fillStyle = mark.edge;
+            ctx.fillRect(x, y, w, 1);
+            ctx.fillRect(x, y + h - 1, w, 1);
+          }
+          return;
+        }
+        if (mark.edge) {
+          const inset = Math.min(1, w / 4, h / 4);
+          roundRect(ctx, x, y, w, h, radius, mark.edge);
+          x += inset;
+          y += inset;
+          w -= inset * 2;
+          h -= inset * 2;
+          radius -= inset;
+        }
+        const fill = providerFill(ctx, mark, x, y, w);
+        roundRect(ctx, x, y, w, h, radius, fill);
+      }
+      function providerDot(ctx, x, top, o, mark) {
+        if (!mark.edge) return dot(ctx, x, top, o, mark.color);
+        const size = o.size * 0.64;
+        const lh = o.lineHeight || normalLineHeight(ctx, o);
+        drawProviderMark(ctx, mark, x, top + (lh - size) / 2, size, size, size / 2);
+        return size;
+      }
       function hexToRgb(hex) {
         const v = parseInt(hex.slice(1), 16);
         return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
@@ -884,7 +928,7 @@
           let cx = x;
           items.forEach(function (item, i) {
             if (i > 0) cx += draw(ctx, " · ", cx, cy, sepO);
-            cx += dot(ctx, cx, cy, o, item.m.color);
+            cx += providerDot(ctx, cx, cy, o, item.m.mark);
             cx += draw(ctx, item.label, cx, cy, o);
             cx += draw(ctx, item.pct, cx, cy, pctO);
           });
@@ -999,22 +1043,28 @@
         const cy = top + size / 2;
         const r = 38 * k;
         const gap = 3 / 38;
-        ctx.lineWidth = 11 * k;
+        const ringWidth = 11 * k;
         ctx.lineCap = "butt";
-        if (card.mix.length === 0) {
-          ctx.strokeStyle = C.cellIdle;
+        const strokeArc = function (radius, strokeWidth, color, start, end) {
+          ctx.lineWidth = strokeWidth;
+          ctx.strokeStyle = color;
           ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.arc(cx, cy, radius, start, end);
           ctx.stroke();
+        };
+        if (card.mix.length === 0) {
+          strokeArc(r, ringWidth, C.cellIdle, 0, Math.PI * 2);
         }
         let angle = -Math.PI / 2;
         card.mix.forEach(function (m) {
           const sweep = m.share * Math.PI * 2;
           const spacing = card.mix.length > 1 ? Math.min(gap, sweep / 2) : 0;
-          ctx.strokeStyle = m.color;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, angle, angle + sweep - spacing);
-          ctx.stroke();
+          const end = angle + sweep - spacing;
+          const mark = m.mark;
+          const innerWidth = mark.edge ? ringWidth - 2 : ringWidth;
+          if (mark.edge) strokeArc(r, ringWidth, mark.edge, angle, end);
+          strokeArc(r, innerWidth, mark.color, angle, end);
+          if (mark.split) strokeArc(r - innerWidth / 4, innerWidth / 2, mark.split, angle, end);
           angle += sweep;
         });
         const big = { size: 19 * k, weight: 600, color: C.text, align: "center" };
@@ -1031,7 +1081,7 @@
         const lh = normalLineHeight(ctx, o);
         card.mix.forEach(function (m, i) {
           const rowTop = top + i * (lh + rowGap);
-          const dw = dot(ctx, x, rowTop, o, m.color);
+          const dw = providerDot(ctx, x, rowTop, o, m.mark);
           draw(ctx, "\u00a0 " + m.label, x + dw, rowTop, Object.assign({ color: C.muted }, o));
           draw(ctx, fmtPct(m.share), x + w, rowTop, Object.assign({ color: C.text, weight: 500, align: "right" }, o));
         });
@@ -1355,8 +1405,7 @@
             const segH = h * (seg.tokens / max);
             const drawH = segH > 2 ? segH - 1 : Math.max(1, segH);
             const yTop = Math.max(top, yb - segH);
-            ctx.fillStyle = seg.color;
-            ctx.fillRect(bx, yTop, bw, Math.min(drawH, yb - yTop));
+            drawProviderMark(ctx, seg.mark, bx, yTop, bw, Math.min(drawH, yb - yTop), 0);
             yb -= segH;
           });
         }
@@ -1552,7 +1601,7 @@
 
         card.agents.forEach(function (a) {
           const rowTop = sy + 9;
-          dot(ctx, sideX, rowTop, nameO, a.color);
+          providerDot(ctx, sideX, rowTop, nameO, a.mark);
           draw(ctx, a.label, sideX + dotOffset, rowTop, Object.assign({ maxWidth: tokensX - sideX - dotOffset - 54 }, nameO));
           draw(ctx, a.tokensText, tokensX, rowTop, tokO);
           draw(ctx, a.shareText, shareX, rowTop, pctO);
@@ -1564,7 +1613,7 @@
           draw(ctx, a.sessionsText, sideX + dotOffset, line2Top, sessO);
           const trackY = line2Top + (sessLh - 3) / 2;
           roundRect(ctx, shareX - barW, trackY, barW, 3, 1.5, C.cellIdle);
-          roundRect(ctx, shareX - barW, trackY, Math.max(3, barW * a.share), 3, 1.5, a.color);
+          drawProviderMark(ctx, a.mark, shareX - barW, trackY, Math.max(3, barW * a.share), 3, 1.5);
 
           sy = line2Top + sessLh + 9;
           rule(ctx, sideX, sy, sideW, C.rule);
@@ -1644,7 +1693,7 @@
 
         card.agents.forEach(function (a) {
           const rowTop = y + 18;
-          dot(ctx, X, rowTop, nameO, a.color);
+          providerDot(ctx, X, rowTop, nameO, a.mark);
           draw(ctx, a.label, X + dotOffset, rowTop, Object.assign({ maxWidth: tokensX - X - dotOffset - 120 }, nameO));
           draw(ctx, a.tokensText, tokensX, rowTop, tokO);
           draw(ctx, a.shareText, shareX, rowTop, pctO);
@@ -1656,7 +1705,7 @@
           draw(ctx, a.sessionsText, X + dotOffset, line2Top, sessO);
           const trackY = line2Top + (sessLh - 6) / 2;
           roundRect(ctx, shareX - barW, trackY, barW, 6, 3, C.cellIdle);
-          roundRect(ctx, shareX - barW, trackY, Math.max(6, barW * a.share), 6, 3, a.color);
+          drawProviderMark(ctx, a.mark, shareX - barW, trackY, Math.max(6, barW * a.share), 6, 3);
 
           y = line2Top + sessLh + 18;
           rule(ctx, X, y, w, C.rule);
@@ -2304,13 +2353,13 @@
       const MIX_ROWS = 4;
       function agentMix(providers) {
         const row = function (p) {
-          return { id: p.provider, label: providerLabel(p.provider), color: providerColor(p.provider), share: num(p.share) };
+          return { id: p.provider, label: providerLabel(p.provider), mark: providerMark(p.provider), share: num(p.share) };
         };
         if (providers.length <= MIX_ROWS) return providers.map(row);
         const rest = providers.slice(MIX_ROWS - 1);
         const others = rest.reduce(function (sum, p) { return sum + num(p.share); }, 0);
         return providers.slice(0, MIX_ROWS - 1).map(row).concat([
-          { id: "others", label: rest.length + " others", color: C.label, share: others },
+          { id: "others", label: rest.length + " others", mark: { color: C.label }, share: others },
         ]);
       }
 

@@ -1,0 +1,8 @@
+{
+  "claude": { "label": "Claude Code", "color": "#d97757" },
+  "codex": { "label": "Codex", "color": "#7875f0" },
+  "opencode": { "label": "OpenCode", "color": "#a8a8a8" },
+  "antigravity": { "label": "Antigravity", "color": "#00b95c" },
+  "grok-build": { "label": "Grok Build", "color": "#000000", "edge": "#8c8c8c" },
+  "grok-bot": { "label": "Grok Bot", "color": "#000000", "edge": "#8c8c8c", "split": "#ffffff" }
+}
