@@ -1,0 +1,351 @@
+import { CURSOR_ACCOUNT_PROVIDER_IDS } from "../adapters/t3CursorAccount.js";
+import { MAX_TARGET_YEAR, MIN_TARGET_YEAR } from "../domain/normalize.js";
+import { compareStrings, isRecord } from "../domain/parse.js";
+import { totalTokenCount } from "../domain/tokens.js";
+import {
+  PROVIDER_IDS,
+  type NormalizedSessionRecord,
+  type NormalizedTokens,
+  type ProviderCoverage,
+  type ProviderId,
+  type SourceId,
+} from "../domain/types.js";
+import {
+  parseSessionRecord,
+  SAFE_HOST_ID_PATTERN,
+  sanitizeRecordForLedger,
+} from "../ledger/store.js";
+
+export const COLLECT_FORMAT = "agentyear-collect";
+export const COLLECT_VERSION = 1;
+
+/**
+ * What `agentyear collect` prints: one machine's normalized session records
+ * for one recap year. It carries no conversation text, paths or repo names,
+ * only what the ledger already stores.
+ */
+export interface CollectBundle {
+  readonly format: typeof COLLECT_FORMAT;
+  readonly version: typeof COLLECT_VERSION;
+  readonly agentyearVersion: string;
+  /** The ledger's random host id, or a hash of the hostname; never the raw hostname. */
+  readonly hostId: string;
+  readonly hostTimeZone: string;
+  readonly year: number;
+  readonly generatedAtUtc: string;
+  readonly records: readonly NormalizedSessionRecord[];
+  readonly coverage: readonly ProviderCoverage[];
+}
+
+export function buildCollectBundle(input: Omit<CollectBundle, "format" | "version">): CollectBundle {
+  return {
+    format: COLLECT_FORMAT,
+    version: COLLECT_VERSION,
+    agentyearVersion: input.agentyearVersion,
+    hostId: input.hostId,
+    hostTimeZone: input.hostTimeZone,
+    year: input.year,
+    generatedAtUtc: input.generatedAtUtc,
+    records: input.records.map(sanitizeRecordForLedger),
+    coverage: input.coverage.map(copyCoverage),
+  };
+}
+
+export type ParseBundleResult =
+  | { readonly ok: true; readonly bundle: CollectBundle }
+  | { readonly ok: false; readonly reason: string };
+
+const BUNDLE_KEYS = new Set([
+  "format", "version", "agentyearVersion", "hostId", "hostTimeZone", "year", "generatedAtUtc", "records", "coverage",
+]);
+const PROVIDER_ID_SET: ReadonlySet<string> = new Set(PROVIDER_IDS);
+const SOURCE_ID_SET: ReadonlySet<string> = new Set<SourceId>([...PROVIDER_IDS, "t3-cache"]);
+const LOCAL_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isCoverage(value: unknown): value is ProviderCoverage {
+  if (!isRecord(value)) return false;
+  const { provider, sources, sessionCount, earliestDay, latestDay, partial, partialReason } = value;
+  const isDay = (day: unknown): boolean => day === null || (typeof day === "string" && LOCAL_DAY_PATTERN.test(day));
+  return typeof provider === "string" && PROVIDER_ID_SET.has(provider) &&
+    Array.isArray(sources) && sources.every((source) => typeof source === "string" && SOURCE_ID_SET.has(source)) &&
+    typeof sessionCount === "number" && Number.isSafeInteger(sessionCount) && sessionCount >= 0 &&
+    isDay(earliestDay) && isDay(latestDay) &&
+    typeof partial === "boolean" &&
+    (partialReason === null || typeof partialReason === "string");
+}
+
+function copyCoverage(coverage: ProviderCoverage): ProviderCoverage {
+  return {
+    provider: coverage.provider,
+    sources: [...coverage.sources],
+    sessionCount: coverage.sessionCount,
+    earliestDay: coverage.earliestDay,
+    latestDay: coverage.latestDay,
+    partial: coverage.partial,
+    partialReason: coverage.partialReason,
+  };
+}
+
+/** Parses a bundle from untrusted JSON text. Any unknown format, version, key or malformed record rejects it whole. */
+export function parseCollectBundle(text: string): ParseBundleResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: "not JSON" };
+  }
+  if (!isRecord(raw)) return { ok: false, reason: "not a JSON object" };
+  if (raw["format"] !== COLLECT_FORMAT) {
+    return { ok: false, reason: `not an ${COLLECT_FORMAT} file` };
+  }
+  if (raw["version"] !== COLLECT_VERSION) {
+    return {
+      ok: false,
+      reason: `unsupported ${COLLECT_FORMAT} version ${JSON.stringify(raw["version"])}; this agentyear reads version ${COLLECT_VERSION}`,
+    };
+  }
+  const unknownKey = Object.keys(raw).find((key) => !BUNDLE_KEYS.has(key));
+  if (unknownKey !== undefined) return { ok: false, reason: `unknown field "${unknownKey}"` };
+
+  const { agentyearVersion, hostId, hostTimeZone, year, generatedAtUtc, records, coverage } = raw;
+  if (typeof agentyearVersion !== "string" || agentyearVersion.length === 0) {
+    return { ok: false, reason: "missing agentyearVersion" };
+  }
+  if (typeof hostId !== "string" || !SAFE_HOST_ID_PATTERN.test(hostId)) {
+    return { ok: false, reason: "invalid hostId" };
+  }
+  if (typeof hostTimeZone !== "string" || hostTimeZone.length === 0) {
+    return { ok: false, reason: "invalid hostTimeZone" };
+  }
+  if (typeof year !== "number" || !Number.isInteger(year) || year < MIN_TARGET_YEAR || year > MAX_TARGET_YEAR) {
+    return { ok: false, reason: "invalid year" };
+  }
+  if (typeof generatedAtUtc !== "string" || !Number.isFinite(Date.parse(generatedAtUtc))) {
+    return { ok: false, reason: "invalid generatedAtUtc" };
+  }
+  if (!Array.isArray(records)) return { ok: false, reason: "records is not an array" };
+  if (!Array.isArray(coverage) || !coverage.every(isCoverage)) {
+    return { ok: false, reason: "invalid coverage" };
+  }
+  const parsedRecords: NormalizedSessionRecord[] = [];
+  for (const [index, value] of records.entries()) {
+    const record = parseSessionRecord(value);
+    if (record === null) return { ok: false, reason: `invalid record at index ${index}` };
+    parsedRecords.push(record);
+  }
+  return {
+    ok: true,
+    bundle: {
+      format: COLLECT_FORMAT,
+      version: COLLECT_VERSION,
+      agentyearVersion,
+      hostId,
+      hostTimeZone,
+      year,
+      generatedAtUtc,
+      records: parsedRecords,
+      coverage: coverage.map(copyCoverage),
+    },
+  };
+}
+
+export type SourceInput =
+  | { readonly name: string; readonly status: "ok"; readonly bundle: CollectBundle }
+  | { readonly name: string; readonly status: "missing" | "invalid"; readonly reason: string };
+
+export type SourceStatus = "ok" | "missing" | "invalid" | "superseded";
+
+export interface SourceReport {
+  readonly name: string;
+  readonly status: SourceStatus;
+  readonly hostId: string | null;
+  readonly generatedAtUtc: string | null;
+  readonly coverage: readonly ProviderCoverage[];
+  /** Why a source is missing, invalid or superseded. */
+  readonly reason?: string;
+}
+
+/**
+ * Usage the merge kept apart because it could not prove two records are the
+ * same session, or merged only by keeping the larger of two partial copies.
+ */
+export interface PossibleOverlap {
+  readonly provider: ProviderId;
+  readonly sources: readonly string[];
+  readonly sessionCount: number;
+  readonly reason: string;
+}
+
+export interface CombinedCollection {
+  readonly year: number | null;
+  readonly sessions: readonly NormalizedSessionRecord[];
+  readonly coverage: readonly ProviderCoverage[];
+  readonly sources: readonly SourceReport[];
+  /** True when any named source is missing or invalid. */
+  readonly partial: boolean;
+  readonly possibleOverlap: readonly PossibleOverlap[];
+}
+
+interface TaggedRecord {
+  readonly source: string;
+  readonly bundle: CollectBundle;
+  readonly record: NormalizedSessionRecord;
+}
+
+const ACCOUNT_SCOPED_PROVIDERS: ReadonlySet<ProviderId> = new Set(CURSOR_ACCOUNT_PROVIDER_IDS);
+
+/** Account-scoped caches hold the same account history on every machine, keyed by the account's own session id. */
+function isAccountScoped(record: NormalizedSessionRecord): boolean {
+  return ACCOUNT_SCOPED_PROVIDERS.has(record.provider) && record.source === "t3-cache";
+}
+
+const TOKEN_FIELDS: readonly (keyof NormalizedTokens)[] = [
+  "uncachedInputTokens", "cachedInputTokens", "cacheCreationTokens", "outputTokens", "reasoningTokens",
+];
+
+/** Whether `a` holds all of `b`'s usage: at least its tokens in every category and on every dated day. */
+function covers(a: NormalizedSessionRecord, b: NormalizedSessionRecord): boolean {
+  return TOKEN_FIELDS.every((field) => a.totals[field] >= b.totals[field]) &&
+    Object.entries(b.dailyTokens ?? {}).every(([day, tokens]) => (a.dailyTokens?.[day] ?? 0) >= tokens);
+}
+
+function compareGenerated(a: CollectBundle, b: CollectBundle): number {
+  return Date.parse(a.generatedAtUtc) - Date.parse(b.generatedAtUtc);
+}
+
+function sessionKey(...parts: string[]): string {
+  return JSON.stringify(parts);
+}
+
+/**
+ * Merges several machines' bundles into one set of session records before any
+ * total is computed:
+ * - bundles from the same host keep only the newest whole, so collecting twice counts once;
+ * - records keep their `(hostId, provider, sessionId)` identity, so two machines
+ *   that reuse a session id both count;
+ * - account-scoped caches (T3's Cursor account cache) dedupe on the account's
+ *   session id across machines, keeping the copy that holds the other's usage.
+ */
+export function combineCollections(inputs: readonly SourceInput[]): CombinedCollection {
+  const newestByHost = new Map<string, { name: string; bundle: CollectBundle }>();
+  for (const input of inputs) {
+    if (input.status !== "ok") continue;
+    const current = newestByHost.get(input.bundle.hostId);
+    if (current === undefined || compareGenerated(input.bundle, current.bundle) > 0) {
+      newestByHost.set(input.bundle.hostId, { name: input.name, bundle: input.bundle });
+    }
+  }
+
+  const sources: SourceReport[] = inputs.map((input) => {
+    if (input.status !== "ok") {
+      return { name: input.name, status: input.status, hostId: null, generatedAtUtc: null, coverage: [], reason: input.reason };
+    }
+    const kept = newestByHost.get(input.bundle.hostId)!;
+    const base = {
+      name: input.name,
+      hostId: input.bundle.hostId,
+      generatedAtUtc: input.bundle.generatedAtUtc,
+      coverage: input.bundle.coverage,
+    };
+    return kept.name === input.name
+      ? { ...base, status: "ok" }
+      : { ...base, status: "superseded", reason: `same machine as "${kept.name}", which was collected later` };
+  });
+
+  const kept = Array.from(newestByHost.values());
+  const years = new Set(kept.map(({ bundle }) => bundle.year));
+  const possibleOverlap: PossibleOverlap[] = [];
+
+  // A ledger synced between machines can carry another host's records; the host's own bundle wins.
+  const byIdentity = new Map<string, TaggedRecord>();
+  for (const { name, bundle } of kept) {
+    for (const record of bundle.records) {
+      const key = sessionKey(record.hostId, record.provider, record.sessionId);
+      const existing = byIdentity.get(key);
+      const candidate = { source: name, bundle, record };
+      if (existing === undefined || prefers(candidate, existing)) {
+        byIdentity.set(key, candidate);
+      }
+    }
+  }
+
+  const accountGroups = new Map<string, TaggedRecord[]>();
+  const hostRecords: TaggedRecord[] = [];
+  for (const tagged of byIdentity.values()) {
+    if (isAccountScoped(tagged.record)) {
+      const key = sessionKey(tagged.record.provider, tagged.record.sessionId);
+      const group = accountGroups.get(key) ?? [];
+      group.push(tagged);
+      accountGroups.set(key, group);
+    } else {
+      hostRecords.push(tagged);
+    }
+  }
+
+  const overlapCounts = new Map<string, { provider: ProviderId; sources: string[]; reason: string; count: number }>();
+  const noteOverlap = (provider: ProviderId, group: readonly TaggedRecord[], reason: string): void => {
+    const names = Array.from(new Set(group.map((tagged) => tagged.source))).sort(compareStrings);
+    const key = sessionKey(provider, reason, ...names);
+    const entry = overlapCounts.get(key) ?? { provider, sources: names, reason, count: 0 };
+    entry.count += 1;
+    overlapCounts.set(key, entry);
+  };
+
+  const sessions: NormalizedSessionRecord[] = hostRecords.map((tagged) => tagged.record);
+  for (const group of accountGroups.values()) {
+    const largest = group.reduce((best, tagged) =>
+      totalTokenCount(tagged.record.totals) > totalTokenCount(best.record.totals) ? tagged : best,
+    );
+    if (!group.every((tagged) => covers(largest.record, tagged.record))) {
+      noteOverlap(
+        largest.record.provider,
+        group,
+        "Account history seen on several machines with different usage for the same session; kept the largest copy",
+      );
+    }
+    sessions.push(largest.record);
+  }
+
+  // Native sessions copied between machines (a synced history folder) keep their ids and timestamps.
+  const nativeCopies = new Map<string, TaggedRecord[]>();
+  for (const tagged of hostRecords) {
+    const { record } = tagged;
+    const key = sessionKey(record.provider, record.sessionId, record.startedAtUtc, JSON.stringify(record.totals));
+    const group = nativeCopies.get(key) ?? [];
+    group.push(tagged);
+    nativeCopies.set(key, group);
+  }
+  for (const group of nativeCopies.values()) {
+    if (new Set(group.map((tagged) => tagged.record.hostId)).size > 1) {
+      noteOverlap(
+        group[0]!.record.provider,
+        group,
+        "Identical session on several machines, possibly a synced history folder; counted on each machine",
+      );
+    }
+  }
+  for (const entry of overlapCounts.values()) {
+    possibleOverlap.push({ provider: entry.provider, sources: entry.sources, sessionCount: entry.count, reason: entry.reason });
+  }
+
+  const coverage = kept.flatMap(({ name, bundle }) => bundle.coverage.map((entry) => ({
+    ...entry,
+    partialReason: entry.partialReason === null ? null : `${name}: ${entry.partialReason}`,
+  })));
+
+  return {
+    year: years.size === 1 ? Array.from(years)[0]! : null,
+    sessions,
+    coverage,
+    sources,
+    partial: inputs.some((input) => input.status !== "ok"),
+    possibleOverlap,
+  };
+}
+
+function prefers(candidate: TaggedRecord, existing: TaggedRecord): boolean {
+  const candidateOwn = candidate.bundle.hostId === candidate.record.hostId;
+  const existingOwn = existing.bundle.hostId === existing.record.hostId;
+  if (candidateOwn !== existingOwn) return candidateOwn;
+  return compareGenerated(candidate.bundle, existing.bundle) > 0;
+}

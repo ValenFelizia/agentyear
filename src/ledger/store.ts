@@ -37,7 +37,7 @@ import { compareStrings, isRecord } from "../domain/parse.js";
 
 const MONTHLY_LEDGER_FILE_PATTERN = /^\d{4}-\d{2}\.jsonl$/;
 const MONTH_KEY_PATTERN = /^\d{4}-\d{2}$/;
-const SAFE_HOST_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+export const SAFE_HOST_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 const LOCK_TIMEOUT_MS = 5_000;
 const LOCK_STALE_MS = 30_000;
 
@@ -236,7 +236,8 @@ function isLedgerRow(
   return true;
 }
 
-function sanitizeRecordForLedger(
+/** Copies only the v1 record fields, so nothing else a scan attached can leave the machine. */
+export function sanitizeRecordForLedger(
   record: NormalizedSessionRecord,
 ): NormalizedSessionRecord {
   const models: Record<string, NormalizedTokens> = {};
@@ -304,6 +305,11 @@ function sanitizeRecordForLedger(
     pricingVersion: record.pricingVersion,
     behavior,
   };
+}
+
+/** Parses one v1 session record from untrusted JSON, or null when it does not match. */
+export function parseSessionRecord(value: unknown): NormalizedSessionRecord | null {
+  return isLedgerRow(value) ? sanitizeRecordForLedger(fromLedgerRow(value)) : null;
 }
 
 function compareIsoTimestamps(a: string, b: string): number {
