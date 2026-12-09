@@ -143,6 +143,43 @@ async function render(dir: string, from: Record<string, string>, extra: readonly
 }
 
 const ACCOUNT_PROVIDERS = new Set(["grok-build", "grok-bot"]);
+
+interface HandRecord {
+  readonly hostId: string;
+  readonly hostTimeZone: string;
+  readonly provider?: string;
+  readonly source?: string;
+  readonly sessionId: string;
+  readonly startedAtUtc: string;
+  readonly endedAtUtc?: string;
+  readonly localDay: string;
+  readonly output: number;
+  readonly model?: string;
+}
+
+/** A session record as a bundle carries it, for cases a real history cannot set up on one machine. */
+function handRecord(r: HandRecord) {
+  const tokens = { uncachedInputTokens: 0, cachedInputTokens: 0, cacheCreationTokens: 0, outputTokens: r.output, reasoningTokens: 0 };
+  return {
+    schemaVersion: 1, hostId: r.hostId, hostTimeZone: r.hostTimeZone, provider: r.provider ?? "grok-build",
+    source: r.source ?? "t3-cache", sessionId: r.sessionId, workspaceHash: null, startedAtUtc: r.startedAtUtc,
+    endedAtUtc: r.endedAtUtc ?? r.startedAtUtc, localDay: r.localDay, dailyTokens: { [r.localDay]: r.output },
+    primaryModel: r.model ?? "grok-4", models: { [r.model ?? "grok-4"]: tokens }, totals: tokens,
+    tokenDefinitionApplied: "anthropic-split", costUsd: null, cacheSavingsUsd: null, pricingVersion: "test", behavior: null,
+  };
+}
+
+function handBundle(hostId: string, hostTimeZone: string, generatedAtUtc: string, records: readonly ReturnType<typeof handRecord>[]) {
+  const providers = Array.from(new Set(records.map((r) => r.provider)));
+  return JSON.stringify({
+    format: "agentyear-collect", version: 1, agentyearVersion: "0.0.0", hostId,
+    machine: hostId.padEnd(16, "0").slice(0, 16).replace(/[^0-9a-f]/g, "0"), hostTimeZone, year: 2026, generatedAtUtc, records,
+    coverage: providers.map((provider) => ({
+      provider, sources: [records.find((r) => r.provider === provider)!.source], sessionCount: records.filter((r) => r.provider === provider).length,
+      earliestDay: null, latestDay: null, partial: false, partialReason: null,
+    })),
+  });
+}
 function tokensOf(report: RecapReport, keep: (provider: string) => boolean): number {
   return report.providers.filter((p) => keep(p.provider)).reduce((sum, p) => sum + p.totalTokens, 0);
 }
@@ -232,6 +269,21 @@ describe("collect and render across machines", () => {
     expect(json.sources.map((s) => s.status)).toEqual(["ok", "ok"]);
     expect(json.possibleOverlap).toContainEqual(expect.objectContaining({ provider: "codex", sources: ["desktop", "laptop"] }));
     expect(json.summary!.totalTokens).toBe(desktopRecap.totalTokens + laptopRecap.totalTokens - accountTokens);
+  });
+
+  it("counts an account session split at different New Years on two hosts once, in one calendar", async () => {
+    // 200 tokens at 03:00 UTC on Jan 1 (Dec 31 in Los Angeles) and 100 at 10:00 UTC: 300 real tokens.
+    const utc = handBundle("utc-host", "UTC", "2026-12-06T12:00:00Z", [
+      handRecord({ hostId: "utc-host", hostTimeZone: "UTC", sessionId: "acct-1", startedAtUtc: "2026-01-01T03:00:00Z", endedAtUtc: "2026-01-01T10:00:00Z", localDay: "2026-01-01", output: 300 }),
+    ]);
+    const la = handBundle("la-host", "America/Los_Angeles", "2026-12-05T12:00:00Z", [
+      handRecord({ hostId: "la-host", hostTimeZone: "America/Los_Angeles", sessionId: "acct-1", startedAtUtc: "2026-01-01T03:00:00Z", localDay: "2025-12-31", output: 200 }),
+      handRecord({ hostId: "la-host", hostTimeZone: "America/Los_Angeles", sessionId: "acct-1@2026", startedAtUtc: "2026-01-01T10:00:00Z", localDay: "2026-01-01", output: 100 }),
+    ]);
+    const { json } = await render(await tempDir("agentyear-render-"), { utc, la });
+    expect(json.sources.map((s) => s.status)).toEqual(["ok", "ok"]);
+    expect(json.summary!.totalTokens).toBe(300);
+    expect(json.possibleOverlap).toEqual([]);
   });
 
   it("counts a machine collected twice once, keeping its newest collection", async () => {

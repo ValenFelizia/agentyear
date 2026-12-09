@@ -1,7 +1,8 @@
 import { CURSOR_ACCOUNT_PROVIDER_IDS } from "../adapters/t3CursorAccount.js";
 import { MAX_TARGET_YEAR, MIN_TARGET_YEAR } from "../domain/normalize.js";
 import { compareStrings, isRecord } from "../domain/parse.js";
-import { totalTokenCount } from "../domain/tokens.js";
+import { baseSessionId } from "../domain/sessionRuns.js";
+import { sumTokens, totalTokenCount } from "../domain/tokens.js";
 import {
   PROVIDER_IDS,
   type NormalizedSessionRecord,
@@ -210,12 +211,6 @@ const TOKEN_FIELDS: readonly (keyof NormalizedTokens)[] = [
   "uncachedInputTokens", "cachedInputTokens", "cacheCreationTokens", "outputTokens", "reasoningTokens",
 ];
 
-/** Whether `a` holds all of `b`'s usage: at least its tokens in every category and on every dated day. */
-function covers(a: NormalizedSessionRecord, b: NormalizedSessionRecord): boolean {
-  return TOKEN_FIELDS.every((field) => a.totals[field] >= b.totals[field]) &&
-    Object.entries(b.dailyTokens ?? {}).every(([day, tokens]) => (a.dailyTokens?.[day] ?? 0) >= tokens);
-}
-
 function compareGenerated(a: CollectBundle, b: CollectBundle): number {
   return Date.parse(a.generatedAtUtc) - Date.parse(b.generatedAtUtc);
 }
@@ -301,14 +296,15 @@ export function combineCollections(inputs: readonly SourceInput[]): CombinedColl
     }
   }
 
-  const accountGroups = new Map<string, TaggedRecord[]>();
+  // Each host splits a session at its own local New Year, so match whole families before picking pieces.
+  const accountFamilies = new Map<string, Map<string, TaggedRecord[]>>();
   const hostRecords: TaggedRecord[] = [];
   for (const tagged of byIdentity.values()) {
     if (isAccountScoped(tagged.record)) {
-      const key = sessionKey(tagged.record.provider, tagged.record.sessionId);
-      const group = accountGroups.get(key) ?? [];
-      group.push(tagged);
-      accountGroups.set(key, group);
+      const key = sessionKey(tagged.record.provider, baseSessionId(tagged.record.sessionId));
+      const family = accountFamilies.get(key) ?? new Map<string, TaggedRecord[]>();
+      family.set(tagged.record.hostId, [...(family.get(tagged.record.hostId) ?? []), tagged]);
+      accountFamilies.set(key, family);
     } else {
       hostRecords.push(tagged);
     }
@@ -324,18 +320,25 @@ export function combineCollections(inputs: readonly SourceInput[]): CombinedColl
   };
 
   const sessions: NormalizedSessionRecord[] = hostRecords.map((tagged) => tagged.record);
-  for (const group of accountGroups.values()) {
-    const largest = group.reduce((best, tagged) =>
-      totalTokenCount(tagged.record.totals) > totalTokenCount(best.record.totals) ? tagged : best,
-    );
-    if (!group.every((tagged) => covers(largest.record, tagged.record))) {
+  for (const family of accountFamilies.values()) {
+    // One host's pieces, in that host's calendar: the most usage wins, then the newest collection, then the host id.
+    const copies = Array.from(family.entries(), ([hostId, pieces]) => ({
+      hostId,
+      pieces,
+      totals: pieces.map((tagged) => tagged.record.totals).reduce(sumTokens),
+      generatedMs: Math.max(...pieces.map((tagged) => Date.parse(tagged.bundle.generatedAtUtc))),
+    }));
+    copies.sort((a, b) => totalTokenCount(b.totals) - totalTokenCount(a.totals) ||
+      b.generatedMs - a.generatedMs || compareStrings(a.hostId, b.hostId));
+    const winner = copies[0]!;
+    if (!copies.every((copy) => TOKEN_FIELDS.every((field) => winner.totals[field] >= copy.totals[field]))) {
       noteOverlap(
-        largest.record.provider,
-        group,
+        winner.pieces[0]!.record.provider,
+        copies.flatMap((copy) => copy.pieces),
         "Account history seen on several machines with different usage for the same session; kept the largest copy",
       );
     }
-    sessions.push(largest.record);
+    sessions.push(...winner.pieces.map((tagged) => tagged.record));
   }
 
   // Native sessions copied between machines (a synced history folder) keep their ids and timestamps.
