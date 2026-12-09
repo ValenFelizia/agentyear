@@ -1044,7 +1044,7 @@
 
         const line = { size: 18, color: C.muted };
         const lineH = normalLineHeight(ctx, line);
-        wrap(ctx, p.line, 560, line).slice(0, 2).forEach(function (l) {
+        wrapBalanced(ctx, p.line, 560, line).slice(0, 2).forEach(function (l) {
           draw(ctx, l, X, y, line);
           y += lineH;
         });
@@ -1160,7 +1160,7 @@
         const statV = { size: 40, weight: 500, spacing: -0.8, color: C.text };
         const labelH = normalLineHeight(ctx, { size: S_SIZES.label, family: "mono" });
         const titleLines = wrap(ctx, TYPE.upperTitles ? p.title.toUpperCase() : p.title, w, title);
-        const lineLines = wrap(ctx, p.line, w, line);
+        const lineLines = wrapBalanced(ctx, p.line, w, line);
         const stats = card.stats;
         const statRows = stats.length / 2;
         const isConductor = p.id === "multi-agent-conductor";
