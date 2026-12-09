@@ -322,6 +322,81 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     expect(config["claudeHookInstalled"]).toBe(true);
   });
 
+  it("leaves a hook-only install alone when the link is repointed before uninstall", async (ctx) => {
+    const sandbox = await createSandbox();
+    const original = path.join(sandbox.dotfiles, "claude-settings.json");
+    if (!(await linkSettings(sandbox.claudeSettings, original, { cleanupPeriodDays: 400 }))) {
+      return ctx.skip();
+    }
+    expect(runCli(sandbox, ["keep", "--yes", "--hook"]).status).toBe(0);
+    const kept = await readFile(original, "utf8");
+    expect(await readBackupKeys(sandbox)).not.toContain("claude:cleanupPeriodDays");
+
+    const replacement = path.join(sandbox.dotfiles, "other-settings.json");
+    await copyFile(original, replacement);
+    const replacementText = await readFile(replacement, "utf8");
+    await unlink(sandbox.claudeSettings);
+    await symlink(replacement, sandbox.claudeSettings);
+
+    const result = runCli(sandbox, ["keep", "--uninstall"]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).not.toContain(PRIVATE_FOLDER);
+    expect(await readFile(original, "utf8")).toBe(kept);
+    expect(await readFile(replacement, "utf8")).toBe(replacementText);
+    const config = await readJson(path.join(sandbox.agentyearHome, "config.json"));
+    expect(config["claudeHookInstalled"]).toBe(true);
+  });
+
+  it("leaves the replacement alone when a linked settings folder is repointed before uninstall", async (ctx) => {
+    const sandbox = await createSandbox();
+    const realDir = path.join(sandbox.dotfiles, "claude");
+    await rename(sandbox.claudeDir, realDir);
+    if (!(await tryLink(realDir, sandbox.claudeDir, "junction"))) return ctx.skip();
+    await writeJson(sandbox.claudeSettings, { cleanupPeriodDays: 30 });
+    expect(runCli(sandbox, ["keep", "--yes"]).status).toBe(0);
+
+    const otherDir = path.join(sandbox.dotfiles, "claude-other");
+    await mkdir(otherDir);
+    await writeJson(path.join(otherDir, "settings.json"), { cleanupPeriodDays: 365, theme: "dark" });
+    const replacementText = await readFile(path.join(otherDir, "settings.json"), "utf8");
+    await unlink(sandbox.claudeDir);
+    await symlink(otherDir, sandbox.claudeDir, "junction");
+
+    const result = runCli(sandbox, ["keep", "--uninstall"]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).not.toContain(PRIVATE_FOLDER);
+    expect(await readFile(path.join(otherDir, "settings.json"), "utf8")).toBe(replacementText);
+    expect(await readBackupKeys(sandbox)).toEqual(["claude:cleanupPeriodDays"]);
+  });
+
+  it("refuses to edit a repointed link on rerun before the prompt and keeps the first backup", async (ctx) => {
+    const sandbox = await createSandbox();
+    const first = path.join(sandbox.dotfiles, "claude-settings.json");
+    if (!(await linkSettings(sandbox.claudeSettings, first, { cleanupPeriodDays: 30 }))) {
+      return ctx.skip();
+    }
+    expect(runCli(sandbox, ["keep", "--yes"]).status).toBe(0);
+    const configPath = path.join(sandbox.agentyearHome, "config.json");
+    const backups = (await readJson(configPath))["settingsBackups"];
+
+    const second = path.join(sandbox.dotfiles, "other-settings.json");
+    await writeJson(second, { cleanupPeriodDays: 60 });
+    await unlink(sandbox.claudeSettings);
+    await symlink(second, sandbox.claudeSettings);
+
+    const prompted = runCli(sandbox, ["keep"]);
+    expect(prompted.status).not.toBe(0);
+    expect(prompted.stderr).toContain("Point the link back, or remove it");
+    expect(prompted.stderr).not.toContain("Not applied");
+    expect(prompted.stderr).not.toContain(PRIVATE_FOLDER);
+
+    expect(runCli(sandbox, ["keep", "--yes"]).status).not.toBe(0);
+    expect(await readJson(second)).toEqual({ cleanupPeriodDays: 60 });
+    expect((await readJson(configPath))["settingsBackups"]).toEqual(backups);
+  });
+
   it("restores the other files when one settings link dangles at uninstall", async (ctx) => {
     const sandbox = await createSandbox();
     const claudeTarget = path.join(sandbox.dotfiles, "claude-settings.json");

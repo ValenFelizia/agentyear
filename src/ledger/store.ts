@@ -354,6 +354,24 @@ export interface WriteTarget {
   readonly path: string;
   /** The configured path is itself a symbolic link. */
   readonly viaLink: boolean;
+  /**
+   * Canonical path of the file, with every link in it resolved, including a
+   * linked parent folder. keep records it so a later run can tell when the
+   * configured path has been repointed at another file.
+   */
+  readonly realPath: string;
+}
+
+async function canonicalPath(filePath: string): Promise<string> {
+  try {
+    return await realpath(filePath);
+  } catch {
+    try {
+      return path.join(await realpath(path.dirname(filePath)), path.basename(filePath));
+    } catch {
+      return path.resolve(filePath);
+    }
+  }
 }
 
 function refuseLink(filePath: string, reason: string): Error {
@@ -371,11 +389,11 @@ function refuseLink(filePath: string, reason: string): Error {
 export async function resolveWriteTarget(filePath: string): Promise<WriteTarget> {
   try {
     if (!(await lstat(filePath)).isSymbolicLink()) {
-      return { path: filePath, viaLink: false };
+      return { path: filePath, viaLink: false, realPath: await canonicalPath(filePath) };
     }
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
-      return { path: filePath, viaLink: false };
+      return { path: filePath, viaLink: false, realPath: await canonicalPath(filePath) };
     }
     throw error;
   }
@@ -402,7 +420,7 @@ export async function resolveWriteTarget(filePath: string): Promise<WriteTarget>
   if (!isFile) {
     throw refuseLink(filePath, "to something other than a regular file");
   }
-  return { path: target, viaLink: true };
+  return { path: target, viaLink: true, realPath: target };
 }
 
 /**
