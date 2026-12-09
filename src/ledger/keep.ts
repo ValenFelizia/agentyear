@@ -733,6 +733,12 @@ async function planKeep(options: PlanKeepOptions): Promise<{
   readonly hook: AgentyearHook | null;
   readonly knownHooks: readonly AgentyearHook[];
 }> {
+  // The package ships no type declarations, so JavaScript callers reach here unchecked.
+  for (const name of ["installHook", "raiseRetention"] as const) {
+    if (typeof options[name] !== "boolean") {
+      throw new TypeError(`agentyear keep: ${name} must be true or false`);
+    }
+  }
   const planned: PlannedFileChange[] = [];
   const agentyearHome = resolveAgentyearHome(options.env, options.homeDir);
   const existingConfig = await readKeepConfig(agentyearHome);

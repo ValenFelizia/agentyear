@@ -203,6 +203,20 @@ describe("planKeepChanges and runKeep --dry-run", () => {
     expect(fixZero[0]?.before).toBe(0);
     expect(fixZero[0]?.after).toBe(365);
   });
+
+  it("rejects a JavaScript caller that leaves installHook or raiseRetention out", async () => {
+    const root = await createTempDir();
+    const homeDir = path.join(root, "home");
+    const untyped = planKeepChanges as (options: object) => Promise<unknown>;
+
+    await expect(untyped({ env: {}, homeDir, installHook: true })).rejects.toThrow(
+      /raiseRetention/,
+    );
+    await expect(untyped({ env: {}, homeDir, raiseRetention: false })).rejects.toThrow(
+      /installHook/,
+    );
+    expect(await exists(path.join(homeDir, ".claude"))).toBe(false);
+  });
 });
 
 describe("runKeep and runKeepUninstall full round-trip", () => {
