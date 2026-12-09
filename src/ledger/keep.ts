@@ -61,18 +61,22 @@ export interface SettingBackup {
   readonly targetPath?: string;
 }
 
+/** A hook keep installed, one per Claude settings file (one per `CLAUDE_CONFIG_DIR`). */
+export interface ClaudeHookRecord {
+  readonly settingsPath: string;
+  /** Event keep installed its hook under; absent in configs from older builds. */
+  readonly event?: ClaudeHookEvent | undefined;
+  /** The exact hook keep wrote, so replace and uninstall never touch another tool's hook. */
+  readonly hook?: AgentyearHook | undefined;
+  /** Real path of the file keep installed its hook in, like `targetPath`. */
+  readonly targetPath?: string | undefined;
+}
+
 export interface KeepConfig {
   readonly schemaVersion: 1;
   readonly updatedAtUtc: string;
   readonly settingsBackups: readonly SettingBackup[];
-  readonly claudeHookInstalled: boolean;
-  /** Event keep installed its hook under; absent in configs from older builds. */
-  readonly claudeHookEvent?: ClaudeHookEvent | undefined;
-  /** Real path of the file keep installed its hook in, like `targetPath`. */
-  readonly claudeHookTargetPath?: string | undefined;
-  /** The exact hook keep wrote, so replace and uninstall never touch another tool's hook. */
-  readonly claudeHook?: AgentyearHook | undefined;
-  readonly claudeSettingsPath: string | null;
+  readonly claudeHooks: readonly ClaudeHookRecord[];
 }
 
 export interface PlannedFileChange {
@@ -529,6 +533,52 @@ function isClaudeHookEvent(value: unknown): value is ClaudeHookEvent {
   return value === CLAUDE_HOOK_EVENT || value === LEGACY_CLAUDE_HOOK_EVENT;
 }
 
+function parseHookRecord(
+  settingsPath: unknown,
+  event: unknown,
+  hook: unknown,
+  targetPath: unknown,
+): ClaudeHookRecord | null {
+  if (typeof settingsPath !== "string") {
+    return null;
+  }
+  return {
+    settingsPath,
+    event: isClaudeHookEvent(event) ? event : undefined,
+    hook: isAgentyearHookShape(hook) ? hook : undefined,
+    targetPath: typeof targetPath === "string" ? targetPath : undefined,
+  };
+}
+
+/** Configs from older builds record one hook in top-level `claudeHook*` fields. */
+function parseHookRecords(parsed: Record<string, unknown>): ClaudeHookRecord[] | null {
+  const list = parsed["claudeHooks"];
+  if (Array.isArray(list)) {
+    return list.flatMap((entry) => {
+      const record = isRecord(entry)
+        ? parseHookRecord(entry["settingsPath"], entry["event"], entry["hook"], entry["targetPath"])
+        : null;
+      return record === null ? [] : [record];
+    });
+  }
+  const legacyPath = parsed["claudeSettingsPath"];
+  if (
+    typeof parsed["claudeHookInstalled"] !== "boolean" ||
+    (legacyPath !== null && typeof legacyPath !== "string")
+  ) {
+    return null;
+  }
+  const legacy = parsed["claudeHookInstalled"]
+    ? parseHookRecord(
+        legacyPath,
+        parsed["claudeHookEvent"],
+        parsed["claudeHook"],
+        parsed["claudeHookTargetPath"],
+      )
+    : null;
+  return legacy === null ? [] : [legacy];
+}
+
 async function readKeepConfig(
   agentyearHome: string,
 ): Promise<KeepConfig | null> {
@@ -559,11 +609,12 @@ async function readKeepConfig(
     !isRecord(parsed) ||
     parsed["schemaVersion"] !== 1 ||
     typeof parsed["updatedAtUtc"] !== "string" ||
-    !Array.isArray(parsed["settingsBackups"]) ||
-    typeof parsed["claudeHookInstalled"] !== "boolean" ||
-    (parsed["claudeSettingsPath"] !== null &&
-      typeof parsed["claudeSettingsPath"] !== "string")
+    !Array.isArray(parsed["settingsBackups"])
   ) {
+    return null;
+  }
+  const claudeHooks = parseHookRecords(parsed);
+  if (claudeHooks === null) {
     return null;
   }
 
@@ -578,16 +629,7 @@ async function readKeepConfig(
     schemaVersion: 1,
     updatedAtUtc: parsed["updatedAtUtc"],
     settingsBackups,
-    claudeHookInstalled: parsed["claudeHookInstalled"],
-    claudeHookEvent: isClaudeHookEvent(parsed["claudeHookEvent"])
-      ? parsed["claudeHookEvent"]
-      : undefined,
-    claudeHookTargetPath:
-      typeof parsed["claudeHookTargetPath"] === "string"
-        ? parsed["claudeHookTargetPath"]
-        : undefined,
-    claudeHook: isAgentyearHookShape(parsed["claudeHook"]) ? parsed["claudeHook"] : undefined,
-    claudeSettingsPath: parsed["claudeSettingsPath"],
+    claudeHooks,
   };
 }
 
@@ -631,16 +673,14 @@ function targetMoved(
     return false;
   }
   const resolved = path.resolve(filePath);
-  const recorded = config.settingsBackups
-    .filter((backup) => path.resolve(backup.filePath) === resolved)
-    .map((backup) => backup.targetPath);
-  if (
-    config.claudeHookInstalled &&
-    config.claudeSettingsPath !== null &&
-    path.resolve(config.claudeSettingsPath) === resolved
-  ) {
-    recorded.push(config.claudeHookTargetPath);
-  }
+  const recorded = [
+    ...config.settingsBackups
+      .filter((backup) => path.resolve(backup.filePath) === resolved)
+      .map((backup) => backup.targetPath),
+    ...config.claudeHooks
+      .filter((record) => path.resolve(record.settingsPath) === resolved)
+      .map((record) => record.targetPath),
+  ];
   return recorded.some(
     (targetPath) => targetPath !== undefined && targetPath !== target.realPath,
   );
@@ -656,6 +696,10 @@ function assertSameTarget(
       `Refusing to edit "${filePath}": it no longer leads to the file keep edited before. Point the link back, or remove it, then run \`agentyear keep --uninstall\` first.`,
     );
   }
+}
+
+function recordedHooks(config: KeepConfig | null): AgentyearHook[] {
+  return (config?.claudeHooks ?? []).flatMap((record) => (record.hook === undefined ? [] : [record.hook]));
 }
 
 export async function planKeepChanges(
@@ -682,8 +726,7 @@ async function planKeep(options: PlanKeepOptions): Promise<{
         )))
       : null;
   const hook = resolved?.hook ?? null;
-  const recordedHook = existingConfig?.claudeHook;
-  const knownHooks = [recordedHook, hook].filter((known) => known != null);
+  const knownHooks = [...recordedHooks(existingConfig), hook].filter((known) => known != null);
 
   const claudeSettingsPath = resolveClaudeSettingsPath(
     options.env,
@@ -897,11 +940,10 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
       }
     }
 
-    let claudeHookInstalled = existingConfig?.claudeHookInstalled ?? false;
-    let claudeHookEvent = existingConfig?.claudeHookEvent;
-    let claudeHookTargetPath = existingConfig?.claudeHookTargetPath;
-    let claudeHook = existingConfig?.claudeHook;
-    let claudeSettingsPath = existingConfig?.claudeSettingsPath ?? null;
+    const hooksByFile = new Map<string, ClaudeHookRecord>();
+    for (const record of existingConfig?.claudeHooks ?? []) {
+      hooksByFile.set(path.resolve(record.settingsPath), record);
+    }
 
     const changesByFile = new Map<string, PlannedFileChange[]>();
     for (const change of plannedChanges) {
@@ -918,11 +960,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
         schemaVersion: 1,
         updatedAtUtc: now.toISOString(),
         settingsBackups: Array.from(backupsByKey.values()),
-        claudeHookInstalled,
-        claudeHookEvent,
-        claudeHookTargetPath,
-        claudeHook,
-        claudeSettingsPath,
+        claudeHooks: Array.from(hooksByFile.values()),
       });
     };
 
@@ -971,11 +1009,12 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
           }
           const hookList = removeAgentyearHook(rawList ?? [], knownHooks).remaining;
           hookList.push(makeAgentyearHookEntry(hook));
-          claudeHookInstalled = true;
-          claudeHookEvent = CLAUDE_HOOK_EVENT;
-          claudeHook = hook;
-          claudeHookTargetPath = target.realPath;
-          claudeSettingsPath = filePath;
+          hooksByFile.set(path.resolve(filePath), {
+            settingsPath: filePath,
+            event: CLAUDE_HOOK_EVENT,
+            hook,
+            targetPath: target.realPath,
+          });
           hooksObj[CLAUDE_HOOK_EVENT] = hookList;
           doc["hooks"] = hooksObj;
           appliedChanges.push(change);
@@ -1020,10 +1059,6 @@ export async function runKeepUninstall(
   const revertedChanges: PlannedFileChange[] = [];
   let hookRemoved = false;
 
-  const claudeSettingsPath =
-    existingConfig?.claudeSettingsPath ??
-    resolveClaudeSettingsPath(options.env, options.homeDir);
-
   const backupsByFile = new Map<string, SettingBackup[]>();
   if (existingConfig !== null) {
     for (const backup of existingConfig.settingsBackups) {
@@ -1044,33 +1079,38 @@ export async function runKeepUninstall(
       filesToInspect.set(resolved, first.filePath);
     }
   }
-  // Without an install record, recover only the distinctive exec form in SessionEnd.
-  const recordedInstall = existingConfig?.claudeHookInstalled === true;
-  const hookEvents: readonly ClaudeHookEvent[] =
-    !recordedInstall
-      ? [CLAUDE_HOOK_EVENT]
-      : existingConfig.claudeHookEvent !== undefined
-        ? [existingConfig.claudeHookEvent]
-        : [CLAUDE_HOOK_EVENT, LEGACY_CLAUDE_HOOK_EVENT];
-  const knownHooks = recordedInstall && existingConfig.claudeHook !== undefined ? [existingConfig.claudeHook] : [];
-  const resolvedClaudeSettingsPath = path.resolve(claudeSettingsPath);
-  if (!filesToInspect.has(resolvedClaudeSettingsPath)) {
-    filesToInspect.set(resolvedClaudeSettingsPath, claudeSettingsPath);
+  const hookRecords = existingConfig?.claudeHooks ?? [];
+  const hooksByFile = new Map<string, ClaudeHookRecord>();
+  for (const record of hookRecords) {
+    const resolved = path.resolve(record.settingsPath);
+    hooksByFile.set(resolved, record);
+    if (!filesToInspect.has(resolved)) {
+      filesToInspect.set(resolved, record.settingsPath);
+    }
   }
+  // Without an install record, recover only the distinctive exec form in SessionEnd
+  // of the current profile's settings.
+  const currentSettingsPath = resolveClaudeSettingsPath(options.env, options.homeDir);
+  const unrecordedPath = hookRecords.length === 0 ? path.resolve(currentSettingsPath) : null;
+  if (unrecordedPath !== null && !filesToInspect.has(unrecordedPath)) {
+    filesToInspect.set(unrecordedPath, currentSettingsPath);
+  }
+  const knownHooks = recordedHooks(existingConfig);
 
   // Files left untouched because their link no longer leads to what keep
-  // edited; their backups (and the hook record) survive for a rerun.
+  // edited; their backups and hook records survive for a rerun.
   const blockedPaths: string[] = [];
   const keptBackups: SettingBackup[] = [];
-  let hookBlocked = false;
+  const keptHooks: ClaudeHookRecord[] = [];
 
   for (const [resolvedPath, filePath] of filesToInspect.entries()) {
     const fileBackups = backupsByFile.get(resolvedPath) ?? [];
+    const fileHook = hooksByFile.get(resolvedPath);
     const block = (): void => {
       blockedPaths.push(filePath);
       keptBackups.push(...fileBackups);
-      if (recordedInstall && resolvedPath === resolvedClaudeSettingsPath) {
-        hookBlocked = true;
+      if (fileHook !== undefined) {
+        keptHooks.push(fileHook);
       }
     };
 
@@ -1097,7 +1137,14 @@ export async function runKeepUninstall(
     const doc = loaded.data;
     let fileDirty = false;
 
-    if (resolvedPath === resolvedClaudeSettingsPath) {
+    if (fileHook !== undefined || resolvedPath === unrecordedPath) {
+      const recordedInstall = fileHook !== undefined;
+      const hookEvents: readonly ClaudeHookEvent[] =
+        fileHook === undefined
+          ? [CLAUDE_HOOK_EVENT]
+          : fileHook.event !== undefined
+            ? [fileHook.event]
+            : [CLAUDE_HOOK_EVENT, LEGACY_CLAUDE_HOOK_EVENT];
       for (const event of hookEvents) {
         const rawHooks = doc["hooks"];
         if (!isRecord(rawHooks) || !Array.isArray(rawHooks[event])) {
@@ -1190,15 +1237,7 @@ export async function runKeepUninstall(
       schemaVersion: 1,
       updatedAtUtc: now.toISOString(),
       settingsBackups: keptBackups,
-      claudeHookInstalled: hookBlocked,
-      ...(hookBlocked
-        ? {
-            claudeHookEvent: existingConfig.claudeHookEvent,
-            claudeHook: existingConfig.claudeHook,
-            claudeHookTargetPath: existingConfig.claudeHookTargetPath,
-          }
-        : {}),
-      claudeSettingsPath: hookBlocked ? existingConfig.claudeSettingsPath : null,
+      claudeHooks: keptHooks,
     };
     await writeKeepConfig(agentyearHome, clearedConfig);
   }
