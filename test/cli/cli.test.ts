@@ -788,7 +788,7 @@ describe("agentyear CLI E2E", () => {
     },
   );
 
-  it("runs keep --dry-run, keep --yes --hook, snapshot --quiet, recovers pruned sessions from ledger, and reverts cleanly on --uninstall", async () => {
+  it("runs keep --dry-run, keep --yes --raise-retention, snapshot --quiet, recovers pruned sessions from ledger, and reverts cleanly on --uninstall", async () => {
     const tempHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-m4-cli-"));
     tempDirs.push(tempHome);
 
@@ -833,14 +833,14 @@ describe("agentyear CLI E2E", () => {
 
     // 1. Dry-run plans edits without modifying settings.json
     const dryRun = makeIo();
-    expect(await runCli(["keep", "--dry-run", "--hook"], dryRun.io)).toBe(0);
+    expect(await runCli(["keep", "--dry-run", "--raise-retention"], dryRun.io)).toBe(0);
     expect(dryRun.getStdout()).toContain("Dry run complete");
     const afterDryRun = JSON.parse(await readFile(claudeSettingsPath, "utf8")) as Record<string, unknown>;
     expect(afterDryRun["cleanupPeriodDays"]).toBe(30);
 
-    // 2. Apply keep --yes --hook and archive fixtures into ledger
+    // 2. Apply keep --yes --raise-retention (the hook is on by default) and archive fixtures into ledger
     const apply = makeIo();
-    expect(await runCli(["keep", "--yes", "--hook"], apply.io)).toBe(0);
+    expect(await runCli(["keep", "--yes", "--raise-retention"], apply.io)).toBe(0);
     expect(apply.getStdout()).toContain("Ledger snapshot: +");
     const afterKeep = JSON.parse(await readFile(claudeSettingsPath, "utf8")) as Record<string, unknown>;
     expect(afterKeep["cleanupPeriodDays"]).toBe(365);
@@ -1082,17 +1082,19 @@ describe("agentyear CLI E2E", () => {
     expect(run.getStdout()).not.toContain("home-marker");
   });
 
-  it("exits 2 on non-interactive keep without --yes, keeps settings unchanged, and still snapshots the ledger", async () => {
+  it("exits 2 on non-interactive keep without --yes, plans only the hook by default, keeps settings unchanged, and still snapshots the ledger", async () => {
     const fixture = await createKeepFixture();
     const run = fixture.makeIo();
 
     expect(await runCli(["keep"], run.io)).toBe(2);
     expect(run.getStdout()).toContain("Planned settings changes:");
-    expect(run.getStdout()).toContain("cleanupPeriodDays");
+    expect(run.getStdout()).toContain("SessionEnd hook");
+    expect(run.getStdout()).not.toContain("cleanupPeriodDays");
+    expect(run.getStdout()).not.toContain("keeps full transcripts");
     expect(run.getStdout()).toContain("Ledger snapshot: +1 added");
     expect(run.getStderr()).toContain("Not applied");
     expect(run.getStderr()).toContain("npx agentyear keep --yes");
-    expect(run.getStderr()).not.toContain("--hook");
+    expect(run.getStderr()).not.toContain("--raise-retention");
     expect(run.getStderr()).not.toContain(fixture.tempHome);
     expect(await fixture.readClaudeSettings()).toEqual({
       cleanupPeriodDays: 30,
@@ -1117,19 +1119,19 @@ describe("agentyear CLI E2E", () => {
     });
   });
 
-  it("exits 2 on non-interactive keep --hook without --yes and names --yes --hook on stderr", async () => {
+  it("exits 2 on non-interactive keep --raise-retention without --yes and names --yes --raise-retention on stderr", async () => {
     const fixture = await createKeepFixture();
     const run = fixture.makeIo();
 
-    expect(await runCli(["keep", "--hook"], run.io)).toBe(2);
+    expect(await runCli(["keep", "--raise-retention"], run.io)).toBe(2);
     expect(run.getStderr()).toContain("Not applied");
-    expect(run.getStderr()).toContain("npx agentyear keep --yes --hook");
+    expect(run.getStderr()).toContain("npx agentyear keep --yes --raise-retention");
     const settings = await fixture.readClaudeSettings();
     expect(settings["cleanupPeriodDays"]).toBe(30);
     expect(settings["hooks"]).toBeUndefined();
   });
 
-  it("applies settings with --yes, exits 0 when nothing is planned, and still exits 2 when only --hook is planned", async () => {
+  it("applies the default hook with --yes, exits 0 when nothing is planned, and still exits 2 when only retention is planned", async () => {
     const fixture = await createKeepFixture();
 
     const declined = fixture.makeIo({ isTTY: true, confirm: async () => false });
@@ -1143,21 +1145,73 @@ describe("agentyear CLI E2E", () => {
     const applied = fixture.makeIo();
     expect(await runCli(["keep", "--yes"], applied.io)).toBe(0);
     expect(applied.getStderr()).toBe("");
-    expect(await fixture.readClaudeSettings()).toEqual({
-      cleanupPeriodDays: 365,
-      theme: "dark",
-    });
+    const afterApply = await fixture.readClaudeSettings();
+    expect(afterApply["cleanupPeriodDays"]).toBe(30);
+    expect(afterApply["theme"]).toBe("dark");
+    expect(JSON.stringify(afterApply["hooks"])).toContain("snapshot\",\"--quiet");
 
+    // --hook is the default now but still accepted for older instructions.
     const nothingPlanned = fixture.makeIo();
-    expect(await runCli(["keep"], nothingPlanned.io)).toBe(0);
+    expect(await runCli(["keep", "--hook"], nothingPlanned.io)).toBe(0);
     expect(nothingPlanned.getStdout()).toContain("No external settings changes needed.");
     expect(nothingPlanned.getStderr()).toBe("");
 
-    const hookOnly = fixture.makeIo();
-    expect(await runCli(["keep", "--hook"], hookOnly.io)).toBe(2);
-    expect(hookOnly.getStderr()).toContain("Not applied");
-    expect(hookOnly.getStderr()).toContain("npx agentyear keep --yes --hook");
-    expect((await fixture.readClaudeSettings())["hooks"]).toBeUndefined();
+    const retentionOnly = fixture.makeIo();
+    expect(await runCli(["keep", "--raise-retention"], retentionOnly.io)).toBe(2);
+    expect(retentionOnly.getStderr()).toContain("Not applied");
+    expect(retentionOnly.getStderr()).toContain("npx agentyear keep --yes --raise-retention");
+    expect((await fixture.readClaudeSettings())["cleanupPeriodDays"]).toBe(30);
+  });
+
+  it("keeps retention opt-in with a Claude Code transcript warning, warns when --no-hook leaves nothing protected, and --uninstall reverts only the hook", async () => {
+    const fixture = await createKeepFixture();
+    const claudeSettingsPath = path.join(fixture.tempHome, "claude-config", "settings.json");
+    const t3SettingsPath = path.join(fixture.tempHome, "empty-t3", "userdata", "settings.json");
+    await mkdir(path.dirname(t3SettingsPath), { recursive: true });
+    const t3SettingsText = `${JSON.stringify({ usageHistoryRetentionDays: 30 }, null, 2)}\n`;
+    await writeFile(t3SettingsPath, t3SettingsText, "utf8");
+
+    // Retention is opt-in, and raising Claude Code's warns about transcripts.
+    const retentionPlan = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run", "--raise-retention"], retentionPlan.io)).toBe(0);
+    expect(retentionPlan.getStdout()).toContain("cleanupPeriodDays");
+    expect(retentionPlan.getStdout()).toContain("usageHistoryRetentionDays");
+    expect(retentionPlan.getStdout()).toContain("keeps full transcripts");
+
+    const defaultPlan = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run"], defaultPlan.io)).toBe(0);
+    expect(defaultPlan.getStdout()).toContain("SessionEnd hook");
+    expect(defaultPlan.getStdout()).not.toContain("cleanupPeriodDays");
+    expect(defaultPlan.getStdout()).not.toContain("usageHistoryRetentionDays");
+    expect(defaultPlan.getStdout()).not.toContain("keeps full transcripts");
+    expect(defaultPlan.getStdout()).not.toContain("Without the hook");
+
+    const noHookPlan = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run", "--no-hook"], noHookPlan.io)).toBe(0);
+    expect(noHookPlan.getStdout()).toContain("No external settings changes needed.");
+    expect(noHookPlan.getStdout()).toContain("Without the hook, only the sessions on disk now are saved");
+
+    const applied = fixture.makeIo();
+    expect(await runCli(["keep", "--yes"], applied.io)).toBe(0);
+    expect(applied.getStdout()).toContain("Applied 1 settings change(s). Ledger snapshot: +1 added");
+    const afterKeep = await fixture.readClaudeSettings();
+    expect(afterKeep["cleanupPeriodDays"]).toBe(30);
+    expect(JSON.stringify(afterKeep["hooks"])).toContain("snapshot\",\"--quiet");
+    expect(await readFile(t3SettingsPath, "utf8")).toBe(t3SettingsText);
+
+    const uninstall = fixture.makeIo();
+    expect(await runCli(["keep", "--uninstall"], uninstall.io)).toBe(0);
+    expect(uninstall.getStdout()).toContain("reverted 1 change(s) (including Claude Code hook)");
+    expect(await fixture.readClaudeSettings()).toEqual({ cleanupPeriodDays: 30, theme: "dark" });
+    expect(await readFile(t3SettingsPath, "utf8")).toBe(t3SettingsText);
+
+    // T3 Code's retention covers usage numbers, not transcripts, so a T3-only plan carries no transcript warning.
+    await writeFile(claudeSettingsPath, `${JSON.stringify({ cleanupPeriodDays: 365 })}\n`, "utf8");
+    const t3OnlyPlan = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run", "--raise-retention", "--no-hook"], t3OnlyPlan.io)).toBe(0);
+    expect(t3OnlyPlan.getStdout()).toContain("usageHistoryRetentionDays");
+    expect(t3OnlyPlan.getStdout()).not.toContain("cleanupPeriodDays");
+    expect(t3OnlyPlan.getStdout()).not.toContain("keeps full transcripts");
   });
 
   it("reports scan warnings on stderr without raw filesystem paths, and stays silent for --json and snapshot --quiet", async () => {

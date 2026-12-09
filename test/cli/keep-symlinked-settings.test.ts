@@ -157,7 +157,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
       (await linkSettings(sandbox.t3Settings, t3Target, { usageHistoryRetentionDays: 92 }));
     if (!linked) return ctx.skip();
 
-    expect(runCli(sandbox, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention", "--hook"]).status).toBe(0);
     await expectLinkTo(sandbox.claudeSettings, claudeTarget);
     await expectLinkTo(sandbox.t3Settings, t3Target);
     const claudeKept = await readJson(claudeTarget);
@@ -191,7 +191,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     await writeJson(target, { cleanupPeriodDays: 30 });
     if (!(await tryLink(relative, sandbox.claudeSettings))) return ctx.skip();
 
-    expect(runCli(sandbox, ["keep", "--yes"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     expect(await readlink(sandbox.claudeSettings)).toBe(relative);
     expect((await readJson(target))["cleanupPeriodDays"]).toBe(365);
   });
@@ -203,7 +203,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     if (!(await tryLink(realDir, sandbox.claudeDir, "junction"))) return ctx.skip();
     await writeJson(sandbox.claudeSettings, { cleanupPeriodDays: 30 });
 
-    expect(runCli(sandbox, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention", "--hook"]).status).toBe(0);
     expect((await lstat(sandbox.claudeDir)).isSymbolicLink()).toBe(true);
     expect((await readJson(path.join(realDir, "settings.json")))["cleanupPeriodDays"]).toBe(365);
 
@@ -217,7 +217,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     const missingTarget = path.join(sandbox.dotfiles, "moved-away.json");
     if (!(await tryLink(missingTarget, sandbox.claudeSettings))) return ctx.skip();
 
-    const result = runCli(sandbox, ["keep", "--yes"]);
+    const result = runCli(sandbox, ["keep", "--yes", "--raise-retention"]);
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("symbolic link whose target is missing");
@@ -233,7 +233,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     await mkdir(folder);
     if (!(await tryLink(folder, sandbox.claudeSettings, "junction"))) return ctx.skip();
 
-    const result = runCli(sandbox, ["keep", "--yes"]);
+    const result = runCli(sandbox, ["keep", "--yes", "--raise-retention"]);
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("symbolic link to something other than a regular file");
@@ -246,7 +246,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     if (!(await tryLink(other, sandbox.claudeSettings))) return ctx.skip();
     await symlink(sandbox.claudeSettings, other);
 
-    const result = runCli(sandbox, ["keep", "--yes"]);
+    const result = runCli(sandbox, ["keep", "--yes", "--raise-retention"]);
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain(`Refusing to edit`);
@@ -264,7 +264,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
       await linkSettings(sandbox.claudeSettings, target, { cleanupPeriodDays: 30 });
       await chmod(readOnly, 0o555);
       try {
-        const result = runCli(sandbox, ["keep", "--yes"]);
+        const result = runCli(sandbox, ["keep", "--yes", "--raise-retention"]);
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain("apply the change to the file it manages by hand");
         expect(result.stderr).not.toContain(PRIVATE_FOLDER);
@@ -291,7 +291,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
 
       expect(message).toContain(sandbox.claudeSettings);
       expect(message).not.toContain(PRIVATE_FOLDER);
-      expect(runCli(sandbox, ["keep", "--yes"]).stderr).not.toContain(PRIVATE_FOLDER);
+      expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).stderr).not.toContain(PRIVATE_FOLDER);
     },
   );
 
@@ -301,7 +301,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     if (!(await linkSettings(sandbox.claudeSettings, original, { cleanupPeriodDays: 30 }))) {
       return ctx.skip();
     }
-    expect(runCli(sandbox, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention", "--hook"]).status).toBe(0);
     const kept = await readFile(original, "utf8");
 
     const replacement = path.join(sandbox.dotfiles, "other-settings.json");
@@ -328,7 +328,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     if (!(await linkSettings(sandbox.claudeSettings, original, { cleanupPeriodDays: 400 }))) {
       return ctx.skip();
     }
-    expect(runCli(sandbox, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention", "--hook"]).status).toBe(0);
     const kept = await readFile(original, "utf8");
     expect(await readBackupKeys(sandbox)).not.toContain("claude:cleanupPeriodDays");
 
@@ -354,7 +354,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     await rename(sandbox.claudeDir, realDir);
     if (!(await tryLink(realDir, sandbox.claudeDir, "junction"))) return ctx.skip();
     await writeJson(sandbox.claudeSettings, { cleanupPeriodDays: 30 });
-    expect(runCli(sandbox, ["keep", "--yes"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
 
     const otherDir = path.join(sandbox.dotfiles, "claude-other");
     await mkdir(otherDir);
@@ -377,7 +377,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     if (!(await linkSettings(sandbox.claudeSettings, first, { cleanupPeriodDays: 30 }))) {
       return ctx.skip();
     }
-    expect(runCli(sandbox, ["keep", "--yes"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     const configPath = path.join(sandbox.agentyearHome, "config.json");
     const backups = (await readJson(configPath))["settingsBackups"];
 
@@ -392,7 +392,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     expect(prompted.stderr).not.toContain("Not applied");
     expect(prompted.stderr).not.toContain(PRIVATE_FOLDER);
 
-    expect(runCli(sandbox, ["keep", "--yes"]).status).not.toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).not.toBe(0);
     expect(await readJson(second)).toEqual({ cleanupPeriodDays: 60 });
     expect((await readJson(configPath))["settingsBackups"]).toEqual(backups);
   });
@@ -404,7 +404,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
       return ctx.skip();
     }
     await writeJson(sandbox.t3Settings, { usageHistoryRetentionDays: 92 });
-    expect(runCli(sandbox, ["keep", "--yes"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     await rm(claudeTarget);
 
     const result = runCli(sandbox, ["keep", "--uninstall"]);
@@ -421,7 +421,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     await rename(sandbox.claudeDir, realDir);
     if (!(await tryLink(realDir, sandbox.claudeDir, "junction"))) return ctx.skip();
     await writeJson(sandbox.claudeSettings, { cleanupPeriodDays: 30 });
-    expect(runCli(sandbox, ["keep", "--yes"]).status).toBe(0);
+    expect(runCli(sandbox, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     await rm(realDir, { recursive: true });
 
     const result = runCli(sandbox, ["keep", "--uninstall"]);

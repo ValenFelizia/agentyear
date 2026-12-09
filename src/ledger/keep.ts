@@ -140,6 +140,8 @@ export interface PlanKeepOptions {
   readonly installHook?: boolean | undefined;
   /** From resolveKeepHook; resolved on this machine when omitted. */
   readonly hook?: ResolvedHook | undefined;
+  /** False leaves Claude Code and T3 Code retention untouched (ledger-only mode). */
+  readonly raiseRetention?: boolean | undefined;
 }
 
 export interface SnapshotOptions {
@@ -167,6 +169,7 @@ export interface KeepOptions {
   readonly installHook?: boolean | undefined;
   /** From resolveKeepHook; resolved on this machine when omitted. */
   readonly hook?: ResolvedHook | undefined;
+  readonly raiseRetention?: boolean | undefined;
   readonly applySettings?: boolean | undefined;
   readonly now?: Date | undefined;
   readonly adapters?: readonly ProviderAdapter[] | undefined;
@@ -438,7 +441,7 @@ export async function resolveKeepHook(
   }
 
   if (!EXACT_VERSION.test(launcher.version)) {
-    throw new Error("keep --hook could not read agentyear's own version to pin the hook.");
+    throw new Error("keep could not read agentyear's own version to pin the hook. Pass --no-hook to skip the hook.");
   }
   const pinned = `agentyear@${launcher.version} snapshot --quiet`;
   const display = `npx … ${pinned}`;
@@ -691,6 +694,7 @@ async function planKeep(options: PlanKeepOptions): Promise<{
   );
   const claudeTarget = await resolveWriteTarget(claudeSettingsPath);
   const claudeSettings = await readJsonObject(claudeSettingsPath, claudeTarget);
+  const raiseRetention = options.raiseRetention !== false;
 
   const existingCleanup = claudeSettings.data["cleanupPeriodDays"];
   const hasSufficientCleanup =
@@ -698,7 +702,7 @@ async function planKeep(options: PlanKeepOptions): Promise<{
     Number.isFinite(existingCleanup) &&
     existingCleanup >= CLAUDE_TARGET_CLEANUP_DAYS;
 
-  if (!hasSufficientCleanup) {
+  if (raiseRetention && !hasSufficientCleanup) {
     planned.push({
       target: "claude-settings",
       filePath: claudeSettingsPath,
@@ -748,7 +752,8 @@ async function planKeep(options: PlanKeepOptions): Promise<{
   const t3UserdataDir = resolveT3UserdataDir(options.env, options.homeDir);
   const t3SettingsPath = path.join(t3UserdataDir, "settings.json");
   const t3Present =
-    (await pathExists(t3UserdataDir)) || (await pathExists(t3SettingsPath));
+    raiseRetention &&
+    ((await pathExists(t3UserdataDir)) || (await pathExists(t3SettingsPath)));
 
   if (planned.length > 0) {
     assertSameTarget(existingConfig, claudeSettingsPath, claudeTarget);
@@ -870,6 +875,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
     homeDir: options.homeDir,
     installHook: options.installHook,
     hook: options.hook,
+    raiseRetention: options.raiseRetention,
   });
 
   if (options.dryRun === true) {
