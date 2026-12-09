@@ -527,18 +527,23 @@ describe("aggregateRecap", () => {
       dailyTokens: { [day(i + 1)]: i === 2 ? 6_000 : 1_000 + i },
     }));
 
-    const sparse = aggregateRecap({ year: 2026, hostTimeZone: "UTC", sessions: sessionsOver(MIN_COMPARABLE_DAYS - 1) });
+    expect(MIN_COMPARABLE_DAYS).toBe(7);
+    const sparse = aggregateRecap({ year: 2026, hostTimeZone: "UTC", sessions: sessionsOver(6) });
     expect(sparse.dailyPeak).toEqual({
       localDay: "2026-08-03", totalTokens: 6_000, typicalDayTokens: null, ratio: null,
-      comparableDays: MIN_COMPARABLE_DAYS - 1, qualifier: "record",
+      comparableDays: 6, qualifier: "record",
+    });
+
+    // Seven days: 1000, 1001, 6000, 1003..1006 -> median 1004.
+    const seven = aggregateRecap({ year: 2026, hostTimeZone: "UTC", sessions: sessionsOver(7) });
+    expect(seven.dailyPeak).toEqual({
+      localDay: "2026-08-03", totalTokens: 6_000, typicalDayTokens: 1_004, ratio: 6_000 / 1_004,
+      comparableDays: 7, qualifier: "record",
     });
 
     // Eight days: 1000, 1001, 6000, 1003..1007 -> median of 1004 and 1005.
     const full = aggregateRecap({ year: 2026, hostTimeZone: "UTC", sessions: sessionsOver(8) });
-    expect(full.dailyPeak).toEqual({
-      localDay: "2026-08-03", totalTokens: 6_000, typicalDayTokens: 1_004.5, ratio: 6_000 / 1_004.5,
-      comparableDays: 8, qualifier: "record",
-    });
+    expect(full.dailyPeak).toMatchObject({ typicalDayTokens: 1_004.5, ratio: 6_000 / 1_004.5, comparableDays: 8 });
   });
 
   it("splits a session across the days its usage happened and leaves undated usage on its start day", () => {
@@ -548,16 +553,34 @@ describe("aggregateRecap", () => {
       sessions: [makeSession({
         sessionId: "overnight",
         localDay: "2026-08-01",
-        totals: makeTokens({ uncachedInputTokens: 600_000, outputTokens: 10_000 }),
-        // 100k has no timestamp; 2025-12-31 falls outside the recap year.
-        dailyTokens: { "2026-08-01": 10_000, "2026-08-02": 500_000, "2025-12-31": 0 },
+        totals: makeTokens({ uncachedInputTokens: 1_190_000, outputTokens: 10_000 }),
+        // 90k has no timestamp; the busiest day, 2025-12-31, falls outside the recap year.
+        dailyTokens: { "2026-08-01": 10_000, "2026-08-02": 500_000, "2025-12-31": 600_000 },
       })],
     });
 
-    expect(report.dailyAttribution).toEqual({ attributedTokens: 510_000, unattributedTokens: 100_000, attributedDays: 2 });
+    expect(report.dailyAttribution).toEqual({ attributedTokens: 510_000, unattributedTokens: 690_000, attributedDays: 2 });
     expect(report.dailyPeak).toMatchObject({ localDay: "2026-08-02", totalTokens: 500_000, qualifier: "highest-observed" });
     const daily = report.providers[0]!.dailyTokens;
-    expect([daily[212], daily[213]]).toEqual([110_000, 500_000]);
+    expect([daily[212], daily[213]]).toEqual([700_000, 500_000]); // Aug 1 holds its 10k plus the 690k without a day in 2026
+  });
+
+  it("treats a session whose dated days claim more than its total as unattributed", () => {
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [makeSession({
+        sessionId: "overclaimed",
+        localDay: "2026-08-01",
+        totals: makeTokens({ uncachedInputTokens: 90_000, outputTokens: 10_000 }),
+        dailyTokens: { "2026-08-01": 80_000, "2026-08-02": 40_000 },
+      })],
+    });
+
+    expect(report.dailyAttribution).toEqual({ attributedTokens: 0, unattributedTokens: 100_000, attributedDays: 0 });
+    expect(report.dailyPeak).toBeNull();
+    const daily = report.providers[0]!.dailyTokens;
+    expect([daily[212], daily[213]]).toEqual([100_000, 0]);
   });
 
   it("computes weighted peakActivityHour, peakStartHour, longestSession with tie-breaking, and topTools", () => {
