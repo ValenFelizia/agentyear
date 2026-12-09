@@ -76,6 +76,13 @@ export interface NormalizedSessionRecord {
   /** Omitted for legacy rows and sessions with fewer than two activity timestamps. */
   readonly activeDurationMs?: number;
   readonly localDay: string;
+  /**
+   * Optional v1 ledger extension: processed tokens (`totalTokenCount`) per
+   * host-local day `YYYY-MM-DD` of the usage events that carried a timestamp.
+   * The values sum to at most the processed total; the rest is unattributed.
+   * Omitted for legacy rows and usage with no timestamps.
+   */
+  readonly dailyTokens?: Readonly<Record<string, number>>;
   readonly primaryModel: string;
   readonly models: Readonly<Record<string, NormalizedTokens>>;
   readonly totals: NormalizedTokens;
@@ -110,7 +117,11 @@ export interface ProviderSummary {
   readonly provider: ProviderId;
   readonly tokens: NormalizedTokens;
   readonly totalTokens: number;
-  /** Processed tokens per local day of the recap year. Index 0 = Jan 1. */
+  /**
+   * Processed tokens per local day of the recap year. Index 0 = Jan 1. Dated
+   * usage lands on the day it happened; unattributed usage on its session's
+   * start day, so the days sum to `totalTokens`.
+   */
   readonly dailyTokens: readonly number[];
   /** Fraction of the report's output tokens. */
   readonly share: number;
@@ -145,11 +156,33 @@ export interface PeriodTokens {
   readonly partialProviders?: readonly ProviderId[];
 }
 
-export interface PeakDaySummary {
+/**
+ * Splits the recap's processed tokens into usage with a timestamp, bucketed by
+ * the local day it happened, and usage with none (legacy ledger rows, sources
+ * without per-event times). `attributedTokens + unattributedTokens` equals
+ * `RecapReport.totalTokens`.
+ */
+export interface DailyAttribution {
+  readonly attributedTokens: number;
+  readonly unattributedTokens: number;
+  /** Days of the recap year with positive dated usage. */
+  readonly attributedDays: number;
+}
+
+export interface DailyPeakSummary {
   readonly localDay: string;
+  /** Dated processed tokens on `localDay`. */
   readonly totalTokens: number;
-  readonly outputTokens: number;
-  readonly sessionCount: number;
+  /** Median of the days with positive dated usage; null below `MIN_COMPARABLE_DAYS`. */
+  readonly typicalDayTokens: number | null;
+  /** `totalTokens / typicalDayTokens`; null when there is no typical day. */
+  readonly ratio: number | null;
+  readonly comparableDays: number;
+  /**
+   * `highest-observed` when some usage is unattributed or an agent's history is
+   * partial, so a busier day may be missing; `record` otherwise.
+   */
+  readonly qualifier: "record" | "highest-observed";
 }
 
 export interface LongestSessionSummary {
@@ -286,8 +319,12 @@ export interface RecapReport {
   readonly activeDays: number;
   readonly longestStreakDays: number;
   readonly currentStreakDays: number;
-  /** @deprecated Use byMonth. */
+  /** @deprecated Use byMonth, whose totals it repeats. */
   readonly monthlyTokens: readonly number[];
+  /**
+   * Output tokens by the month each session started in. Usage carries no
+   * per-day output split, so unlike `monthlyTokens` it does not follow dated days.
+   */
   readonly monthlyOutputTokens: readonly number[];
   readonly peakMonthIndex: number | null;
   /**
@@ -297,7 +334,9 @@ export interface RecapReport {
    */
   readonly byWeek: readonly PeriodTokens[];
   readonly byMonth: readonly PeriodTokens[];
-  readonly peakDay: PeakDaySummary | null;
+  readonly dailyAttribution: DailyAttribution;
+  /** Busiest local day by dated usage; null when no usage carries a timestamp. */
+  readonly dailyPeak: DailyPeakSummary | null;
   readonly peakActivityHour: PeakActivityHour | null;
   readonly peakStartHour: PeakStartHour | null;
   readonly longestSession: LongestSessionSummary | null;

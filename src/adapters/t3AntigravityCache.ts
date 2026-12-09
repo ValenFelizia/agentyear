@@ -52,6 +52,8 @@ function qualityAt(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
+const REQUEST_TIMESTAMP_QUALITY = 2;
+
 // Row layout: [tsMs, modelIdx, sessionIdx, uncached, cached, cacheWrite,
 // output, reasoning, copyId, modelId, modelQuality, tsQuality, keys[]].
 // modelQuality 4 marks a concrete model; tsQuality 2 marks the request's own
@@ -276,7 +278,12 @@ export async function scanT3AntigravityCache(
       startedAtMs,
       endedAtMs,
       activityTimestampsMs: timestamps,
-      usage: sessionRows.map((row) => ({ atMs: row.timestampMs, model: row.model, tokens: row.tokens })),
+      usage: sessionRows.map((row) => ({
+        atMs: row.timestampMs,
+        estimatedTime: row.timestampQuality < REQUEST_TIMESTAMP_QUALITY,
+        model: row.model,
+        tokens: row.tokens,
+      })),
       tokenDefinitionApplied: "anthropic-split",
       behavior: null,
     }));

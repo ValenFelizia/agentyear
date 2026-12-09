@@ -110,6 +110,14 @@ function isBehavioralSignals(value: unknown): value is BehavioralSignals {
   );
 }
 
+const LOCAL_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isDailyTokens(value: unknown): value is Readonly<Record<string, number>> {
+  return isRecord(value) && Object.entries(value).every(([day, tokens]) =>
+    LOCAL_DAY_PATTERN.test(day) && isFiniteNonNegativeNumber(tokens),
+  );
+}
+
 function isTokenDefinition(value: unknown): value is TokenDefinition {
   return value === "anthropic-split" || value === "openai-inclusive";
 }
@@ -146,7 +154,10 @@ function toLedgerRow(record: NormalizedSessionRecord): LedgerRow {
   return { ...record, behavior: { ...record.behavior, durationMs: elapsedMs > 0 ? elapsedMs : null } };
 }
 
-function fromLedgerRow(row: LedgerRow): NormalizedSessionRecord {
+function fromLedgerRow(rawRow: LedgerRow): NormalizedSessionRecord {
+  // Malformed daily detail only costs the row its days: the usage turns unattributed.
+  const { dailyTokens, ...rest } = rawRow;
+  const row: LedgerRow = isDailyTokens(dailyTokens) ? rawRow : rest;
   if (row.behavior === null) {
     return row;
   }
@@ -277,6 +288,7 @@ function sanitizeRecordForLedger(
       ? {}
       : { activeDurationMs: record.activeDurationMs }),
     localDay: record.localDay,
+    ...(record.dailyTokens === undefined ? {} : { dailyTokens: { ...record.dailyTokens } }),
     primaryModel: record.primaryModel,
     models,
     totals: {
@@ -899,6 +911,11 @@ export async function upsertLedgerSessions(
             ...updatedRecord,
             run: { ...updatedRecord.run, ancestorIds: updatedRecord.run?.ancestorIds ?? [], activitySpans },
           };
+        }
+        // A row written before daily detail existed picks it up; totals and costs stay.
+        if (sanitizedRecord.dailyTokens !== undefined && updatedRecord.dailyTokens === undefined &&
+            sameUsage(existing.record, sanitizedRecord)) {
+          updatedRecord = { ...updatedRecord, dailyTokens: sanitizedRecord.dailyTokens };
         }
         if (updatedRecord !== existing.record) {
           recordMap.set(key, { origin: "ledger", record: updatedRecord });

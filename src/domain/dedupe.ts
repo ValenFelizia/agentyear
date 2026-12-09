@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { formatLocalDay } from "./normalize.js";
 import { baseSessionId, hasRecordedUsage, withRunMetadata } from "./sessionRuns.js";
 import type { NormalizedSessionRecord, RecordOrigin } from "./types.js";
@@ -129,7 +130,25 @@ export function mergeDuplicateSession(
   if (existing === undefined) return candidate;
   const [preferred, fallback] = shouldReplaceSession(existing, candidate)
     ? [candidate, existing] : [existing, candidate];
-  return { ...preferred, record: withRunMetadata(preferred.record, fallback.record) };
+  return { ...preferred, record: withDailyTokens(withRunMetadata(preferred.record, fallback.record), fallback.record) };
+}
+
+/**
+ * Gives a winner without daily detail (a legacy ledger row) the days of a
+ * duplicate that saw the same usage over the same span; nothing else changes.
+ */
+function withDailyTokens(
+  record: NormalizedSessionRecord,
+  duplicate: NormalizedSessionRecord,
+): NormalizedSessionRecord {
+  if (
+    record.dailyTokens !== undefined || duplicate.dailyTokens === undefined ||
+    record.startedAtUtc !== duplicate.startedAtUtc || record.endedAtUtc !== duplicate.endedAtUtc ||
+    !isDeepStrictEqual(record.totals, duplicate.totals)
+  ) {
+    return record;
+  }
+  return { ...record, dailyTokens: duplicate.dailyTokens };
 }
 
 /**

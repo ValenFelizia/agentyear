@@ -990,6 +990,7 @@ describe("studio loopback server E2E", () => {
       elementsById.get("btn-view-numbers")!.click();
       expect(drawnCanvasStrings).toContain("NO FULL HISTORY BEFORE MAR 4");
       expect(outlinedTracks()).toHaveLength(10);
+      expect(drawnCanvasStrings).toContain("Highest observed day: 7.7M tokens on Apr 9, 1.4× your typical day.");
 
       drawnCanvasStrings.length = 0;
       drawnRoundRects.length = 0;
@@ -1030,6 +1031,7 @@ describe("studio loopback server E2E", () => {
           expect(strings).toContain(label);
         }
         expect(strings).toContain("WEEKLY PROCESSED TOKENS");
+        expect(joined).toContain("7.7M tokens on Apr 9, 1.4× your typical day.");
         expect(strings).toContain("TOKENS BY TYPE");
         expect(strings).toContain("EST. USD");
       };
@@ -1070,6 +1072,7 @@ describe("studio loopback server E2E", () => {
       expect(privacyWithUsd).toContain("OpenCode handled 12% of the tokens for 3% of the bill.");
       expect(privacyWithUsd).toMatch(/OpenCode 158M \(12%, [\d,]+ sessions\)/);
       expect(privacyWithUsd).toContain("Weekly processed tokens");
+      expect(privacyWithUsd).toContain("Daily peak7.7M tokens on Apr 9, 1.4× your typical day.");
       expect(privacyWithUsd).toContain("Read 35 tokens for every one written.");
 
       elementsById.get("btn-share-x")!.click();
@@ -1102,6 +1105,18 @@ describe("studio loopback server E2E", () => {
       partlyUnpriced.drawnCanvasStrings.length = 0;
       partlyUnpriced.elementsById.get("btn-view-numbers")!.click();
       expect(partlyUnpriced.drawnCanvasStrings.join(" ")).not.toContain("OpenCode handled");
+
+      // Sparse data shows the peak on its own; no dated usage shows no peak.
+      const sparse = await runStudioPage({
+        ...report,
+        dailyPeak: { ...report.dailyPeak!, typicalDayTokens: null, ratio: null, comparableDays: 3 },
+      });
+      sparse.elementsById.get("btn-view-numbers")!.click();
+      expect(sparse.drawnCanvasStrings).toContain("Busiest day: 7.7M tokens on Apr 9.");
+      const undated = await runStudioPage({ ...report, dailyPeak: null });
+      undated.drawnCanvasStrings.length = 0;
+      undated.elementsById.get("btn-view-numbers")!.click();
+      expect(undated.drawnCanvasStrings.join(" ")).not.toContain("tokens on");
 
       // Output above input never reads as "Read 0 tokens".
       const outputHeavy = await runStudioPage({

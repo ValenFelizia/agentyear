@@ -182,10 +182,10 @@ function applyMessageData(
 ): void {
   const timeObj = isRecord(data["time"]) ? data["time"] : null;
   const createdMs = parseTimestampMs(timeObj?.["created"], "secondsOrMillisecondsLoose") ?? rowCreatedMs;
-  const completedMs =
+  const messageCompletedMs =
     parseTimestampMs(timeObj?.["completed"], "secondsOrMillisecondsLoose") ??
-    parseTimestampMs(timeObj?.["updated"], "secondsOrMillisecondsLoose") ??
-    rowUpdatedMs;
+    parseTimestampMs(timeObj?.["updated"], "secondsOrMillisecondsLoose");
+  const completedMs = messageCompletedMs ?? rowUpdatedMs;
 
   recordTimestamp(acc, createdMs);
   recordTimestamp(acc, completedMs);
@@ -199,7 +199,9 @@ function applyMessageData(
 
   const tokens = extractNormalizedTokens(data);
   if (tokens !== null) {
-    acc.usage.push({ atMs: hitMs, model: extractModelId(data), tokens });
+    // The row's write time can be much later than the request, so it dates no day.
+    const estimatedTime = createdMs === null && messageCompletedMs === null;
+    acc.usage.push({ atMs: hitMs, estimatedTime, model: extractModelId(data), tokens });
     acc.hasTokens = true;
   }
 }

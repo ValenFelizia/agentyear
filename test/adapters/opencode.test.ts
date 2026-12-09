@@ -498,6 +498,39 @@ describe("opencodeAdapter", () => {
     expect(session?.pricingVersion).toBe("litellm-2026-12-09");
   });
 
+  it("dates usage by the message's own time, never by the row's last write", async () => {
+    const rootDir = await makeTempDir("agentyear-opencode-dates-");
+    const db = new DatabaseSync(path.join(rootDir, "opencode.db"));
+    try {
+      db.exec(`
+        CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, time_created INTEGER, time_updated INTEGER);
+        CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER, time_updated INTEGER, data TEXT NOT NULL);
+      `);
+      const day1 = Date.UTC(2026, 5, 1, 12);
+      const day9 = Date.UTC(2026, 5, 9, 12);
+      db.prepare("INSERT INTO session (id, directory, time_created, time_updated) VALUES (?, ?, ?, ?)")
+        .run("ses_dates", "/workspace/dates", day1, day9);
+      const insert = db.prepare("INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)");
+      const tokens = (output: number) => ({ input: 0, output, reasoning: 0, cache: { read: 0, write: 0 } });
+      insert.run("msg_timed", "ses_dates", day1, day1, JSON.stringify({ role: "assistant", modelID: "gpt-5", time: { created: day1 }, tokens: tokens(100) }));
+      // No message time and no row creation time: only the row's write time on Jun 9.
+      insert.run("msg_untimed", "ses_dates", null, day9, JSON.stringify({ role: "assistant", modelID: "gpt-5", tokens: tokens(5_000) }));
+    } finally {
+      db.close();
+    }
+
+    const result = await opencodeAdapter.scan({
+      roots: [rootDir],
+      sinceUtcMs: Date.UTC(2026, 0, 1),
+      untilUtcMs: Date.UTC(2026, 11, 31, 23, 59, 59),
+      hostId: "host-test-01",
+      hostTimeZone: "UTC",
+    });
+    const [session] = result.sessions;
+    expect(session?.totals.outputTokens).toBe(5_100);
+    expect(session?.dailyTokens).toEqual({ "2026-06-01": 100 });
+  });
+
   it("emits a descriptive warning and continues when opencode.db is corrupt", async () => {
     const rootDir = await makeTempDir("agentyear-opencode-corrupt-");
     await writeFile(

@@ -296,6 +296,27 @@ describe("upsertLedgerSessions and readLedgerSessions", () => {
     ]);
   });
 
+  it("keeps a row whose daily detail is malformed and reads its usage as undated", async () => {
+    const agentyearHome = await createTempDir();
+    const hostId = await getOrCreateHostId(agentyearHome);
+    const hostDir = path.join(agentyearHome, "ledger", "v1", hostId);
+    await mkdir(hostDir, { recursive: true });
+    const sessions = [
+      makeSession({ hostId, sessionId: "negative" }),
+      makeSession({ hostId, sessionId: "bad-key" }),
+      makeSession({ hostId, sessionId: "not-a-map" }),
+    ];
+    const malformed = [{ "2026-06-15": -5 }, { "June 15": 10 }, "2026-06-15"];
+    await writeFile(
+      path.join(hostDir, "2026-06.jsonl"),
+      sessions.map((session, i) => JSON.stringify({ ...session, dailyTokens: malformed[i] })).join("\n") + "\n",
+    );
+
+    const loaded = await readLedgerSessions(agentyearHome);
+    expect(loaded.map((record) => record.sessionId).sort()).toEqual(["bad-key", "negative", "not-a-map"]);
+    for (const record of loaded) expect(record).not.toHaveProperty("dailyTokens");
+  });
+
   it("refuses truncated or older overwrites and upgrades t3-cache archives when native scan arrives", async () => {
     const agentyearHome = await createTempDir();
 
