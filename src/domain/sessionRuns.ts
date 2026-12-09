@@ -1,5 +1,5 @@
 import { formatLocalDay, getLocalHour, MAX_TARGET_YEAR, MIN_TARGET_YEAR, parseUtcDayMs } from "./normalize.js";
-import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./tokens.js";
+import { EMPTY_TOKENS, sumDailyTokens, sumTokens, totalTokenCount } from "./tokens.js";
 import type { ActivitySpan, NormalizedSessionRecord, NormalizedTokens, ProviderId, SourceId } from "./types.js";
 
 const SESSION_IDLE_CUTOFF_MS = 30 * 60_000;
@@ -177,9 +177,12 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
   const connected = connectActivitySpans(activity);
   const activeDurationMs = Math.max(legacyDurationMs ?? 0, sumActivitySpans(connected));
   const longestStretchMs = Math.max(legacyDurationMs ?? 0, longestActivitySpan(connected));
-  const { run: _run, activeDurationMs: _anchorDuration, ...identity } = anchor;
+  const { run: _run, activeDurationMs: _anchorDuration, dailyTokens: _anchorDays, ...identity } = anchor;
+  // Each run dates its own usage; a run without dates stays unattributed.
+  const dailyTokens = sumDailyTokens(members.map((member) => member.dailyTokens));
   return {
     ...identity,
+    ...(dailyTokens === undefined ? {} : { dailyTokens }),
     sources,
     sessionId: rootId,
     endedAtUtc,

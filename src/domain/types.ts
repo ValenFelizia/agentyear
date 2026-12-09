@@ -76,6 +76,13 @@ export interface NormalizedSessionRecord {
   /** Omitted for legacy rows and sessions with fewer than two activity timestamps. */
   readonly activeDurationMs?: number;
   readonly localDay: string;
+  /**
+   * Optional v1 ledger extension: processed tokens (`totalTokenCount`) per
+   * host-local day `YYYY-MM-DD` of the usage events that carried a timestamp.
+   * The values sum to at most the processed total; the rest is unattributed.
+   * Omitted for legacy rows and usage with no timestamps.
+   */
+  readonly dailyTokens?: Readonly<Record<string, number>>;
   readonly primaryModel: string;
   readonly models: Readonly<Record<string, NormalizedTokens>>;
   readonly totals: NormalizedTokens;

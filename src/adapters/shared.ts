@@ -13,7 +13,7 @@ import {
   sumActivitySpans,
   yearPieceSessionId,
 } from "../domain/sessionRuns.js";
-import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "../domain/tokens.js";
+import { dailyTokensByLocalDay, EMPTY_TOKENS, sumTokens, totalTokenCount } from "../domain/tokens.js";
 import type {
   BehavioralSignals,
   NormalizedSessionRecord,
@@ -248,9 +248,13 @@ function pickPeakLocalHour(
 type RecordInput = Omit<SessionBuildInput, "usage"> & {
   readonly models: Readonly<Record<string, NormalizedTokens>>;
   readonly reportedCostUsd?: number | null;
+  readonly dailyTokens: Readonly<Record<string, number>> | undefined;
 };
 
-function summarizeUsage(usage: readonly UsageEntry[]): Pick<RecordInput, "models" | "reportedCostUsd"> {
+function summarizeUsage(
+  usage: readonly UsageEntry[],
+  hostTimeZone: string,
+): Pick<RecordInput, "models" | "reportedCostUsd" | "dailyTokens"> {
   const models: Record<string, NormalizedTokens> = {};
   let reportedCostUsd: number | null | undefined;
   for (const entry of usage) {
@@ -262,7 +266,9 @@ function summarizeUsage(usage: readonly UsageEntry[]): Pick<RecordInput, "models
       reportedCostUsd ??= null;
     }
   }
-  return reportedCostUsd === undefined ? { models } : { models, reportedCostUsd };
+  // Dated from the same entries that build `models`, so it can never count usage twice.
+  const dailyTokens = dailyTokensByLocalDay(usage, hostTimeZone);
+  return reportedCostUsd === undefined ? { models, dailyTokens } : { models, reportedCostUsd, dailyTokens };
 }
 
 function isCountedUsage(entry: UsageEntry): boolean {
@@ -296,7 +302,7 @@ export function buildSessionRecords(input: SessionBuildInput): NormalizedSession
   const firstYear = usageYears[0];
   const lastYear = usageYears.at(-1);
   if (firstYear === undefined || (usageYears.length === 1 && firstYear === startYear)) {
-    const record = buildSessionRecord({ ...input, ...summarizeUsage(input.usage) });
+    const record = buildSessionRecord({ ...input, ...summarizeUsage(input.usage, input.hostTimeZone) });
     return record === null ? [] : [record];
   }
 
@@ -324,7 +330,7 @@ export function buildSessionRecords(input: SessionBuildInput): NormalizedSession
     const pieceStartMs = year === startYear ? startMs : piece.firstOwnMs;
     const record = buildSessionRecord({
       ...input,
-      ...summarizeUsage(piece.usage),
+      ...summarizeUsage(piece.usage, input.hostTimeZone),
       sessionId: isFirst ? sessionId : yearPieceSessionId(sessionId, year),
       startedAtMs: pieceStartMs,
       endedAtMs: year === lastYear ? endMs : Math.max(pieceStartMs, piece.lastMs),
@@ -418,6 +424,7 @@ function buildSessionRecord(
     endedAtUtc,
     ...(activeDurationMs === undefined ? {} : { activeDurationMs }),
     localDay,
+    ...(input.dailyTokens === undefined ? {} : { dailyTokens: input.dailyTokens }),
     primaryModel,
     models: nonEmptyModels,
     totals,

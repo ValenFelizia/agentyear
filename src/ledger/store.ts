@@ -110,6 +110,14 @@ function isBehavioralSignals(value: unknown): value is BehavioralSignals {
   );
 }
 
+const LOCAL_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isOptionalDailyTokens(value: unknown): boolean {
+  return value === undefined || (isRecord(value) && Object.entries(value).every(([day, tokens]) =>
+    LOCAL_DAY_PATTERN.test(day) && isFiniteNonNegativeNumber(tokens),
+  ));
+}
+
 function isTokenDefinition(value: unknown): value is TokenDefinition {
   return value === "anthropic-split" || value === "openai-inclusive";
 }
@@ -201,6 +209,7 @@ function isLedgerRow(
       !isFiniteNonNegativeNumber(activeDurationMs)) ||
     typeof localDay !== "string" ||
     localDay.length === 0 ||
+    !isOptionalDailyTokens(value["dailyTokens"]) ||
     typeof primaryModel !== "string" ||
     !isRecord(models) ||
     !isNormalizedTokens(totals) ||
@@ -277,6 +286,7 @@ function sanitizeRecordForLedger(
       ? {}
       : { activeDurationMs: record.activeDurationMs }),
     localDay: record.localDay,
+    ...(record.dailyTokens === undefined ? {} : { dailyTokens: { ...record.dailyTokens } }),
     primaryModel: record.primaryModel,
     models,
     totals: {
