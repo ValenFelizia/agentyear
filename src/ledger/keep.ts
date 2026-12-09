@@ -949,7 +949,9 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
   const now = options.now ?? new Date();
   const appliedChanges: PlannedFileChange[] = [];
 
-  if (options.applySettings !== false) {
+  // With nothing planned there is nothing to confirm, but an unrecorded hook
+  // may still need its ownership record (below).
+  if (options.applySettings !== false || plannedChanges.length === 0) {
     const existingConfig = await readKeepConfig(agentyearHome);
     const backupsByKey = new Map<string, SettingBackup>();
     if (existingConfig !== null) {
@@ -1050,7 +1052,28 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
       await writeSettings(filePath, target, doc);
     }
 
-    if (appliedChanges.length > 0 || existingConfig === null) {
+    // planKeep found the exact hook already in place, so nothing was written. A
+    // build that recorded one profile only may have left it unrecorded; record
+    // it now so uninstall from any profile still reaches it.
+    let recordedOnly = false;
+    if (hook !== null && !plannedChanges.some((change) => change.target === "claude-hook")) {
+      const settingsPath = resolveClaudeSettingsPath(options.env, options.homeDir);
+      if (!hooksByFile.has(path.resolve(settingsPath))) {
+        const target = await resolveWriteTarget(settingsPath);
+        hooksByFile.set(path.resolve(settingsPath), {
+          settingsPath,
+          event: CLAUDE_HOOK_EVENT,
+          hook,
+          targetPath: target.realPath,
+        });
+        recordedOnly = true;
+      }
+    }
+
+    if (
+      recordedOnly ||
+      (options.applySettings !== false && (appliedChanges.length > 0 || existingConfig === null))
+    ) {
       await persistConfig();
     }
   }

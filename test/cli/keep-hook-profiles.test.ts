@@ -214,6 +214,28 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
     expect(kept.map((record) => record.settingsPath)).toEqual([profileA.settings]);
   });
 
+  it("records an up-to-date hook that an earlier build left unrecorded", async () => {
+    const sandbox = await createSandbox();
+    await writeJson(sandbox.profileA.settings, USER_SETTINGS);
+    await writeJson(sandbox.profileB.settings, USER_SETTINGS);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    // The old single-record bug: B's install overwrote A's record.
+    const config = await sandbox.readConfig();
+    const records = config["claudeHooks"] as { settingsPath: string }[];
+    await writeJson(sandbox.configPath, {
+      ...config,
+      claudeHooks: records.filter((record) => record.settingsPath === sandbox.profileB.settings),
+    });
+
+    // Rerun in A: the hook is already up to date, so only the record changes.
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--uninstall"]).status).toBe(0);
+    for (const profile of [sandbox.profileA, sandbox.profileB]) {
+      expect(JSON.stringify(await readJson(profile.settings))).not.toContain("snapshot");
+    }
+  });
+
   it("keeps the legacy single-record fields so an older build still reads the config", async () => {
     const sandbox = await createSandbox();
     await writeJson(sandbox.profileA.settings, USER_SETTINGS);
