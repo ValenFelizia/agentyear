@@ -2606,6 +2606,9 @@
           return agent ? num(tokens[agent]) > 0 : num(period.totalTokens) > 0;
         }).map(function (period) { return period.period; });
       }
+      function takenByOther(row, month) {
+        return state.planRows.some(function (r) { return r !== row && r.planId === row.planId && r.months.indexOf(month) !== -1; });
+      }
       // A new or re-picked plan starts from its agent's active months that no other row of the same plan already counts.
       function freeMonthsFor(plan, except) {
         const taken = state.planRows.filter(function (r) { return r !== except && r.planId === plan.id; })
@@ -2657,9 +2660,10 @@
           if (dialog.open) renderPrivacy();
         });
       }
+      // Renders the draft at once; the save only refreshes the card's totals when it answers.
       function changed(row) {
+        render();
         if (row.confirmed) savePlans();
-        else render();
       }
 
       function planSelect(value, label) {
@@ -2684,7 +2688,10 @@
           const on = row.months.indexOf(month) !== -1;
           const idle = active.indexOf(month) === -1;
           const toggle = button(MONTHS[i], "", function () {
-            row.months = on ? row.months.filter(function (m) { return m !== month; }) : row.months.concat([month]).sort();
+            // Read from the draft, not this render, so a second click before the save answers can't apply twice.
+            const isOn = row.months.indexOf(month) !== -1;
+            if (!isOn && (idle || takenByOther(row, month))) return;
+            row.months = isOn ? row.months.filter(function (m) { return m !== month; }) : row.months.concat([month]).sort();
             changed(row);
           });
           toggle.setAttribute("aria-pressed", String(on));
@@ -2694,9 +2701,11 @@
           } else if (idle) {
             toggle.classList.add("is-idle");
             toggle.title = "No " + (plan && plan.agent ? providerLabel(plan.agent) : "agent") + " usage this month, so it isn't counted";
-            // A month without usage is never paid; one saved before can still be switched off.
-            toggle.disabled = !on;
+          } else if (!on && takenByOther(row, month)) {
+            toggle.title = "Another " + planLabel(row.planId) + " row already counts this month";
           }
+          // A month without usage, or one another row of this plan already counts, can't be switched on; a saved one can still be switched off.
+          toggle.disabled = !on && (idle || takenByOther(row, month));
           strip.append(toggle);
         });
         return strip;
