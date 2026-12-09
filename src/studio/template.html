@@ -2247,27 +2247,46 @@
         const stampSize = Math.min(24, 24 * (RR - RX - 30) / measureStamp(ctx, p, 24).w);
         const stamp = measureStamp(ctx, p, stampSize);
         drawStamp(ctx, p, RX + 10 + stamp.w / 2, T + 6 + stamp.h / 2, stampSize, -0.05);
-        let sy = T + stamp.h + 24;
-        const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
-        wrapBalanced(ctx, p.line, RR - RX, noteO).forEach(function (l) { draw(ctx, l, RX, sy, noteO); sy += noteO.lineHeight; });
-        sy += 10;
-        dashedRule(ctx, RX, sy, RR - RX, 7);
-        sy += 12;
-        const statO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
-        card.activityStats.forEach(function (s) { sy += receiptRow(ctx, s[0].toUpperCase(), s[1], RX, RR, sy, statO); });
-        sy += 8;
-        dashedRule(ctx, RX, sy, RR - RX, 7);
-        sy += 12;
-
         const covO = { size: 10.5, family: "mono", color: R_INK.soft, lineHeight: 15 };
         const cov = wrap(ctx, card.coverage, RR - RX, covO, " · ");
         const barH = 32;
         const barTop = B - cov.length * covO.lineHeight - 10 - barH;
-        // The note prints as up to two footer lines above the barcode.
+        const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
+        const personaLines = wrapBalanced(ctx, p.line, RR - RX, noteO);
+
+        // The note prints as up to two footer lines above the barcode. To keep five evidence rows
+        // readable, it first tightens the rows and gaps above the evidence, then drops to one line.
         const footNoteO = { size: 12.5, family: "mono", color: ink, lineHeight: 18, maxWidth: RR - RX };
-        const footNoteLines = card.note ? wrapBalanced(ctx, card.note, RR - RX, footNoteO).slice(0, 2) : [];
-        const footNoteH = footNoteLines.length > 0 ? footNoteLines.length * footNoteO.lineHeight + 10 : 0;
-        footNoteLines.forEach(function (l, i) { draw(ctx, l, RX, barTop - footNoteH + i * footNoteO.lineHeight, footNoteO); });
+        const twoLineNote = card.note ? wrapBalanced(ctx, card.note, RR - RX, footNoteO).slice(0, 2) : [];
+        const tightness = [{ lh: 22, gap: 1 }, { lh: 20, gap: 0.75 }, { lh: 18, gap: 0.5 }];
+        function receiptRightLayout(noteLines, t) {
+          const footNoteH = noteLines.length > 0 ? noteLines.length * footNoteO.lineHeight + 10 : 0;
+          const evTop = T + stamp.h + 24 * t.gap + personaLines.length * t.lh + (10 + 12 + 8 + 12) * t.gap +
+            card.activityStats.length * t.lh + head.lineHeight + 4;
+          return { noteLines: noteLines, footNoteH: footNoteH, t: t, evRoom: barTop - footNoteH - 12 - evTop };
+        }
+        const EV_MIN_ROW = 18;
+        const layouts = card.note
+          ? tightness.map(function (t) { return receiptRightLayout(twoLineNote, t); })
+            .concat(tightness.map(function (t) { return receiptRightLayout([card.note], t); }))
+          : [receiptRightLayout([], tightness[0])];
+        const RL = layouts.find(function (l) { return l.evRoom >= 5 * EV_MIN_ROW; }) || layouts[layouts.length - 1];
+        const footNoteLineO = RL.noteLines.length === 1 ? fitLine(ctx, card.note, footNoteO, 10.5) : footNoteO;
+        const gap = RL.t.gap;
+
+        let sy = T + stamp.h + 24 * gap;
+        const personaO = Object.assign({}, noteO, { lineHeight: RL.t.lh });
+        personaLines.forEach(function (l) { draw(ctx, l, RX, sy, personaO); sy += personaO.lineHeight; });
+        sy += 10 * gap;
+        dashedRule(ctx, RX, sy, RR - RX, 7);
+        sy += 12 * gap;
+        const statO = { size: 15, family: "mono", color: ink, lineHeight: RL.t.lh };
+        card.activityStats.forEach(function (s) { sy += receiptRow(ctx, s[0].toUpperCase(), s[1], RX, RR, sy, statO); });
+        sy += 8 * gap;
+        dashedRule(ctx, RX, sy, RR - RX, 7);
+        sy += 12 * gap;
+
+        RL.noteLines.forEach(function (l, i) { draw(ctx, l, RX, barTop - RL.footNoteH + i * footNoteO.lineHeight, footNoteLineO); });
         drawBarcode(ctx, seed, RX, barTop, 230, barH);
         draw(ctx, "THANK YOU", RR, barTop, { size: 15, family: "mono", weight: 500, color: ink, align: "right", spacing: 1 });
         draw(ctx, "npx agentyear", RR, barTop + 18, { size: 13, family: "mono", color: R_INK.soft, align: "right" });
@@ -2275,7 +2294,7 @@
 
         draw(ctx, evidenceTitle(p.evidence, card.year).toUpperCase(), RX, sy, Object.assign({ maxWidth: RR - RX }, head));
         sy += head.lineHeight + 4;
-        const evRoom = barTop - footNoteH - 12 - sy;
+        const evRoom = barTop - RL.footNoteH - 12 - sy;
         drawReceiptEvidence(ctx, p.evidence, RX, sy, RR - RX, Math.max(24, Math.min(64, evRoom)),
           Object.assign({}, statO, { lineHeight: Math.min(statO.lineHeight, evRoom / 5) }));
       }
