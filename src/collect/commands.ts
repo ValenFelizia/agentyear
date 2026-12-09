@@ -3,7 +3,7 @@ import path from "node:path";
 import type { ScanAllAdaptersResult } from "../adapters/registry.js";
 import { aggregateRecap } from "../domain/aggregate.js";
 import { resolveTargetYear } from "../domain/normalize.js";
-import { hidePrivateNames } from "../domain/privateNames.js";
+import { hidePrivateNames, maskRecordNames } from "../domain/privateNames.js";
 import type { NormalizedSessionRecord, RecapReport } from "../domain/types.js";
 import {
   cardOptionsProblem,
@@ -32,6 +32,7 @@ export interface CollectCommandInput {
   readonly year: number;
   readonly now: Date;
   readonly scanned: ScanAllAdaptersResult;
+  readonly hidePrivateNames: boolean;
 }
 
 const MS_PER_DAY = 86_400_000;
@@ -60,7 +61,9 @@ export async function runCollect(input: CollectCommandInput): Promise<number> {
     year: input.year,
     generatedAtUtc: input.now.toISOString(),
     // Coverage already comes from adapters scanned over this year's window only.
-    records: input.scanned.sessions.filter((record) => touchesYear(record, input.year)),
+    records: input.scanned.sessions
+      .filter((record) => touchesYear(record, input.year))
+      .map((record) => maskRecordNames(record, input.hidePrivateNames)),
     coverage: input.scanned.coverage,
   });
   input.stdout(`${JSON.stringify(bundle)}\n`);

@@ -92,6 +92,9 @@ const USAGE_TEXT = [
   "",
   "Collect options:",
   "  -y, --year <YYYY>  Recap year to collect",
+  "      --hide-private-names",
+  "                     Replace model and tool names agentyear does not recognize with a hash",
+  "                     (path-like names are always replaced)",
   "",
   "Render options:",
   "      --from [name=]<file>",
@@ -234,6 +237,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         allowPositionals: false,
         options: {
           year: { type: "string", short: "y" },
+          "hide-private-names": { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -665,6 +669,7 @@ async function runCommand(
       year: targetYear,
       now,
       scanned,
+      hidePrivateNames: parsed.hidePrivateNames,
     });
   }
 

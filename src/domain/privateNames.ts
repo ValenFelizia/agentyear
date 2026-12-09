@@ -1,5 +1,7 @@
 import { isBundledModelId } from "../pricing/pricing.js";
-import type { PersonaResult, RecapReport } from "./types.js";
+import { hashWorkspacePath } from "./normalize.js";
+import { sumTokens } from "./tokens.js";
+import type { NormalizedSessionRecord, NormalizedTokens, PersonaResult, RecapReport } from "./types.js";
 
 /** Built-in tools of the supported agents, lowercased, plus aggregate's canonical names. */
 const PUBLIC_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -173,4 +175,36 @@ export function hidePrivateNames(report: RecapReport): RecapReport {
     persona: persona(report.persona),
     alternatePersona: persona(report.alternatePersona),
   };
+}
+
+/** A label that looks like a filesystem path or file URL, which must never leave the machine. */
+function isPathLike(label: string): boolean {
+  return label.includes("\\") || /^(?:[~/]|\.{1,2}\/|[A-Za-z]:|file:)/i.test(label.trim());
+}
+
+/**
+ * Masks one record's labels for export from this machine. Path-like model
+ * and tool names always become `Private model <hash>`; with `hideAll`, so do
+ * names agentyear does not recognize. The hash is the same on every machine,
+ * so collections from several machines still combine.
+ */
+export function maskRecordNames(record: NormalizedSessionRecord, hideAll: boolean): NormalizedSessionRecord {
+  const mask = (label: string, isPublic: (label: string) => boolean, kind: string): string =>
+    isPathLike(label) || (hideAll && !isPublic(label)) ? `Private ${kind} ${hashWorkspacePath(label) ?? "0"}` : label;
+  const model = (label: string): string => mask(label, isPublicModel, "model");
+  const models: Record<string, NormalizedTokens> = {};
+  for (const [name, tokens] of Object.entries(record.models)) {
+    const masked = model(name);
+    models[masked] = models[masked] === undefined ? tokens : sumTokens(models[masked], tokens);
+  }
+  let behavior = record.behavior;
+  if (behavior !== null) {
+    const toolCalls: Record<string, number> = {};
+    for (const [name, count] of Object.entries(behavior.toolCalls)) {
+      const masked = mask(name, isPublicTool, "tool");
+      toolCalls[masked] = (toolCalls[masked] ?? 0) + count;
+    }
+    behavior = { ...behavior, toolCalls };
+  }
+  return { ...record, primaryModel: model(record.primaryModel), models, behavior };
 }

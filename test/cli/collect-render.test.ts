@@ -57,14 +57,14 @@ function line(timestamp: string, type: string, payload: unknown): string {
 }
 
 /** One machine's isolated history: Codex rollouts, plus T3's Cursor account cache when `cursorAccount`. */
-async function machine(name: string, rollouts: readonly { id: string; at: string; output: number }[], cursorAccount: boolean) {
+async function machine(name: string, rollouts: readonly { id: string; at: string; output: number; model?: string }[], cursorAccount: boolean) {
   const homeDir = await tempDir(`agentyear-${name}-`);
   const rolloutDir = path.join(homeDir, "codex", "sessions");
   await mkdir(rolloutDir, { recursive: true });
   await mkdir(path.join(homeDir, "opencode"));
   for (const rollout of rollouts) {
     await writeFile(path.join(rolloutDir, `${rollout.id}.jsonl`), [
-      line(rollout.at, "session_meta", { id: rollout.id, cwd: `/home/${name}/secret-repo`, model: "gpt-5-codex", source: "cli" }),
+      line(rollout.at, "session_meta", { id: rollout.id, cwd: `/home/${name}/secret-repo`, model: rollout.model ?? "gpt-5-codex", source: "cli" }),
       line(rollout.at, "event_msg", {
         type: "token_count", info: { last_token_usage: { input_tokens: 1_000, output_tokens: rollout.output } },
       }),
@@ -86,8 +86,8 @@ async function machine(name: string, rollouts: readonly { id: string; at: string
   return {
     homeDir,
     env,
-    async collect(now = NOW): Promise<string> {
-      const run = await cli(["collect", "--year", "2026"], homeDir, env, now);
+    async collect(now = NOW, extra: readonly string[] = []): Promise<string> {
+      const run = await cli(["collect", "--year", "2026", ...extra], homeDir, env, now);
       expect(run.code).toBe(0);
       return run.stdout;
     },
@@ -198,6 +198,25 @@ describe("collect and render across machines", () => {
     expect(bundle.hostId).not.toBe(os.hostname());
     expect(bundle.machine).toMatch(/^[0-9a-f]{16}$/);
     expect(text).not.toContain(os.userInfo().username);
+  });
+
+  it("never ships a path-like model name, and --hide-private-names hashes the rest the same on every machine", async () => {
+    const rollouts = [
+      { id: "path-model", at: "2026-03-10T15:00:00Z", output: 1_000, model: "/home/desktop/llm/private-weights.gguf" },
+      { id: "custom-model", at: "2026-03-11T15:00:00Z", output: 2_000, model: "acme-finetune-7" },
+    ];
+    const desktop = await machine("desktop", rollouts, false);
+    const laptop = await machine("laptop", rollouts, false);
+    const plain = await desktop.collect();
+    expect(plain).not.toContain("private-weights");
+    expect(plain).toContain("acme-finetune-7");
+
+    const [hiddenDesktop, hiddenLaptop] = [await desktop.collect(NOW, ["--hide-private-names"]), await laptop.collect(NOW, ["--hide-private-names"])];
+    expect(hiddenDesktop).not.toContain("acme-finetune-7");
+    const models = (text: string) => JSON.parse(text).records.map((r: { primaryModel: string }) => r.primaryModel).sort();
+    expect(models(hiddenDesktop)).toEqual(models(hiddenLaptop));
+    const { json } = await render(await tempDir("agentyear-render-"), { desktop: hiddenDesktop, laptop: hiddenLaptop });
+    expect(json.summary!.totalTokens).toBe(2 * (2_000 + 3_000)); // each rollout also reads 1,000 input tokens
   });
 
   it("leaves other years' ledger rows out of a year's bundle", async () => {
