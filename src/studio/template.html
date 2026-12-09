@@ -1044,7 +1044,8 @@
 
         const line = { size: 18, color: C.muted };
         const lineH = normalLineHeight(ctx, line);
-        wrapBalanced(ctx, p.line, 560, line).slice(0, 2).forEach(function (l) {
+        const greedyLines = wrap(ctx, p.line, 560, line);
+        (greedyLines.length > 2 ? greedyLines : wrapBalanced(ctx, p.line, 560, line)).slice(0, 2).forEach(function (l) {
           draw(ctx, l, X, y, line);
           y += lineH;
         });
