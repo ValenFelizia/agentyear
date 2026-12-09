@@ -654,7 +654,17 @@ async function writeKeepConfig(
   config: KeepConfig,
 ): Promise<void> {
   const configPath = path.join(agentyearHome, "config.json");
-  await atomicWriteFile(configPath, `${JSON.stringify(config, null, 2)}\n`, {
+  // Builds before claudeHooks ignore a config without these fields, and would
+  // then never restore settingsBackups after a downgrade.
+  const latest = config.claudeHooks.at(-1);
+  const legacy = {
+    claudeHookInstalled: latest !== undefined,
+    claudeSettingsPath: latest?.settingsPath ?? null,
+    claudeHookEvent: latest?.event,
+    claudeHook: latest?.hook,
+    claudeHookTargetPath: latest?.targetPath,
+  };
+  await atomicWriteFile(configPath, `${JSON.stringify({ ...config, ...legacy }, null, 2)}\n`, {
     ownerOnly: true,
   });
 }
@@ -698,8 +708,16 @@ function assertSameTarget(
   }
 }
 
-function recordedHooks(config: KeepConfig | null): AgentyearHook[] {
-  return (config?.claudeHooks ?? []).flatMap((record) => (record.hook === undefined ? [] : [record.hook]));
+/** Hooks recorded for this file only, so one profile's record never matches another profile's user hook. */
+function recordedHooks(config: KeepConfig | null, filePath: string, realPath: string): AgentyearHook[] {
+  return (config?.claudeHooks ?? []).flatMap((record) =>
+    record.hook !== undefined &&
+    (record.targetPath !== undefined
+      ? record.targetPath === realPath
+      : path.resolve(record.settingsPath) === path.resolve(filePath))
+      ? [record.hook]
+      : [],
+  );
 }
 
 export async function planKeepChanges(
@@ -726,13 +744,16 @@ async function planKeep(options: PlanKeepOptions): Promise<{
         )))
       : null;
   const hook = resolved?.hook ?? null;
-  const knownHooks = [...recordedHooks(existingConfig), hook].filter((known) => known != null);
 
   const claudeSettingsPath = resolveClaudeSettingsPath(
     options.env,
     options.homeDir,
   );
   const claudeTarget = await resolveWriteTarget(claudeSettingsPath);
+  const knownHooks = [
+    ...recordedHooks(existingConfig, claudeSettingsPath, claudeTarget.realPath),
+    hook,
+  ].filter((known) => known != null);
   const claudeSettings = await readJsonObject(claudeSettingsPath, claudeTarget);
 
   const existingCleanup = claudeSettings.data["cleanupPeriodDays"];
@@ -1009,6 +1030,8 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
           }
           const hookList = removeAgentyearHook(rawList ?? [], knownHooks).remaining;
           hookList.push(makeAgentyearHookEntry(hook));
+          // Re-inserted so the most recent install is last, which the legacy fields mirror.
+          hooksByFile.delete(path.resolve(filePath));
           hooksByFile.set(path.resolve(filePath), {
             settingsPath: filePath,
             event: CLAUDE_HOOK_EVENT,
@@ -1088,31 +1111,37 @@ export async function runKeepUninstall(
       filesToInspect.set(resolved, record.settingsPath);
     }
   }
-  // Without an install record, recover only the distinctive exec form in SessionEnd
-  // of the current profile's settings.
+  // Without an install record for the current profile's settings, recover only
+  // the distinctive exec form in its SessionEnd.
   const currentSettingsPath = resolveClaudeSettingsPath(options.env, options.homeDir);
-  const unrecordedPath = hookRecords.length === 0 ? path.resolve(currentSettingsPath) : null;
+  const unrecordedPath = hooksByFile.has(path.resolve(currentSettingsPath))
+    ? null
+    : path.resolve(currentSettingsPath);
   if (unrecordedPath !== null && !filesToInspect.has(unrecordedPath)) {
     filesToInspect.set(unrecordedPath, currentSettingsPath);
   }
-  const knownHooks = recordedHooks(existingConfig);
 
   // Files left untouched because their link no longer leads to what keep
-  // edited; their backups and hook records survive for a rerun.
-  const blockedPaths: string[] = [];
+  // edited, or that could not be read or written; their backups and hook
+  // records survive for a rerun.
+  const failures: string[] = [];
   const keptBackups: SettingBackup[] = [];
   const keptHooks: ClaudeHookRecord[] = [];
 
   for (const [resolvedPath, filePath] of filesToInspect.entries()) {
     const fileBackups = backupsByFile.get(resolvedPath) ?? [];
     const fileHook = hooksByFile.get(resolvedPath);
-    const block = (): void => {
-      blockedPaths.push(filePath);
+    const keep = (message: string): void => {
+      failures.push(message);
       keptBackups.push(...fileBackups);
       if (fileHook !== undefined) {
         keptHooks.push(fileHook);
       }
     };
+    const block = (): void =>
+      keep(
+        `Left "${filePath}" untouched: its symbolic link is dangling, unsafe to edit, or no longer points to the file keep edited. Fix or remove the link, then rerun \`agentyear keep --uninstall\`.`,
+      );
 
     let target: WriteTarget;
     try {
@@ -1122,19 +1151,27 @@ export async function runKeepUninstall(
       block();
       continue;
     }
+    // Before the missing-file check: a repointed link to a folder without the
+    // file is a move, not a deletion.
+    if (targetMoved(existingConfig, filePath, target)) {
+      block();
+      continue;
+    }
     if (!(await pathExists(target.path))) {
       if (await reachesDanglingLink(filePath)) {
         block();
       }
       continue;
     }
-    if (targetMoved(existingConfig, filePath, target)) {
-      block();
+
+    let doc: Record<string, unknown>;
+    try {
+      doc = (await readJsonObject(filePath, target)).data;
+    } catch (error) {
+      keep(`${error instanceof Error ? error.message : String(error)} Left it untouched; fix it, then rerun \`agentyear keep --uninstall\`.`);
       continue;
     }
-
-    const loaded = await readJsonObject(filePath, target);
-    const doc = loaded.data;
+    const knownHooks = recordedHooks(existingConfig, filePath, target.realPath);
     let fileDirty = false;
 
     if (fileHook !== undefined || resolvedPath === unrecordedPath) {
@@ -1228,7 +1265,11 @@ export async function runKeepUninstall(
     }
 
     if (fileDirty && !dryRun) {
-      await writeSettings(filePath, target, doc);
+      try {
+        await writeSettings(filePath, target, doc);
+      } catch (error) {
+        keep(`${error instanceof Error ? error.message : String(error)} Rerun \`agentyear keep --uninstall\`.`);
+      }
     }
   }
 
@@ -1242,15 +1283,8 @@ export async function runKeepUninstall(
     await writeKeepConfig(agentyearHome, clearedConfig);
   }
 
-  if (blockedPaths.length > 0) {
-    throw new Error(
-      blockedPaths
-        .map(
-          (filePath) =>
-            `Left "${filePath}" untouched: its symbolic link is dangling, unsafe to edit, or no longer points to the file keep edited. Fix or remove the link, then rerun \`agentyear keep --uninstall\`.`,
-        )
-        .join("\n"),
-    );
+  if (failures.length > 0) {
+    throw new Error(failures.join("\n"));
   }
 
   return {
