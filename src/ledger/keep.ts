@@ -362,7 +362,9 @@ async function writeKeepConfig(
   config: KeepConfig,
 ): Promise<void> {
   const configPath = path.join(agentyearHome, "config.json");
-  await atomicWriteFile(configPath, `${JSON.stringify(config, null, 2)}\n`);
+  await atomicWriteFile(configPath, `${JSON.stringify(config, null, 2)}\n`, {
+    ownerOnly: true,
+  });
 }
 
 function backupKey(filePath: string, key: string): string {
