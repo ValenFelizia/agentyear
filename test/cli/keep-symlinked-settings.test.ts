@@ -135,6 +135,8 @@ async function keepErrorMessage(sandbox: Sandbox): Promise<string> {
     env: sandbox.env,
     homeDir: sandbox.root,
     hostTimeZone: "UTC",
+    installHook: false,
+    raiseRetention: true,
     adapters: [],
   }).then(
     () => undefined,

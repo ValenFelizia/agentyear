@@ -135,6 +135,7 @@ describe("planKeepChanges and runKeep --dry-run", () => {
       dryRun: true,
       installHook: true,
       hook: launcher.hook,
+      raiseRetention: true,
       now: new Date("2026-10-01T12:00:00.000Z"),
       adapters: [claudeAdapter, t3CacheAdapter],
     });
@@ -181,6 +182,7 @@ describe("planKeepChanges and runKeep --dry-run", () => {
       env: {},
       homeDir,
       installHook: false,
+      raiseRetention: true,
     });
     expect(noChanges).toEqual([]);
 
@@ -194,11 +196,26 @@ describe("planKeepChanges and runKeep --dry-run", () => {
       env: {},
       homeDir,
       installHook: false,
+      raiseRetention: true,
     });
     expect(fixZero).toHaveLength(1);
     expect(fixZero[0]?.target).toBe("claude-settings");
     expect(fixZero[0]?.before).toBe(0);
     expect(fixZero[0]?.after).toBe(365);
+  });
+
+  it("rejects a JavaScript caller that leaves installHook or raiseRetention out", async () => {
+    const root = await createTempDir();
+    const homeDir = path.join(root, "home");
+    const untyped = planKeepChanges as (options: object) => Promise<unknown>;
+
+    await expect(untyped({ env: {}, homeDir, installHook: true })).rejects.toThrow(
+      /raiseRetention/,
+    );
+    await expect(untyped({ env: {}, homeDir, raiseRetention: false })).rejects.toThrow(
+      /installHook/,
+    );
+    expect(await exists(path.join(homeDir, ".claude"))).toBe(false);
   });
 });
 
@@ -291,6 +308,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       hostTimeZone: "UTC",
       installHook: true,
       hook: launcher.hook,
+      raiseRetention: true,
       now: fixedNow,
       adapters: [claudeAdapter, t3CacheAdapter],
     });
@@ -353,6 +371,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       hostTimeZone: "UTC",
       installHook: true,
       hook: launcher.hook,
+      raiseRetention: true,
       now: new Date("2026-10-02T12:00:00.000Z"),
       adapters: [claudeAdapter, t3CacheAdapter],
     });
@@ -474,6 +493,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       applySettings: false,
       installHook: true,
       hook: launcher.hook,
+      raiseRetention: true,
       adapters: [],
     });
     expect(snapshotOnly.appliedChanges).toEqual([]);
@@ -489,6 +509,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       hostTimeZone: "UTC",
       installHook: true,
       hook: launcher.hook,
+      raiseRetention: true,
       adapters: [],
     });
 
@@ -525,8 +546,15 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       AGENTYEAR_HOME: agentyearHome,
     };
 
-    // keep without --hook: only cleanupPeriodDays changes
-    const kept = await runKeep({ env, homeDir, hostTimeZone: "UTC", adapters: [] });
+    // keep without the hook, raising retention: only cleanupPeriodDays changes
+    const kept = await runKeep({
+      env,
+      homeDir,
+      hostTimeZone: "UTC",
+      installHook: false,
+      raiseRetention: true,
+      adapters: [],
+    });
     expect(kept.appliedChanges.map((c) => c.target)).toEqual(["claude-settings"]);
     const config = JSON.parse(
       await readFile(path.join(agentyearHome, "config.json"), "utf8"),
@@ -572,7 +600,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       AGENTYEAR_HOME: agentyearHome,
     };
 
-    await runKeep({ env, homeDir, hostTimeZone: "UTC", installHook: true, hook: launcher.hook, adapters: [] });
+    await runKeep({ env, homeDir, hostTimeZone: "UTC", installHook: true, hook: launcher.hook, raiseRetention: true, adapters: [] });
     const installed = JSON.parse(await readFile(claudeSettingsPath, "utf8"));
     expect(installed.hooks.SessionEnd).toEqual([
       { hooks: [launcher.entry] },
@@ -659,7 +687,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
     const env: NodeJS.ProcessEnv = { CLAUDE_CONFIG_DIR: claudeDir, AGENTYEAR_HOME: agentyearHome };
 
     const launcher = await installedLauncher(root);
-    await runKeep({ env, homeDir, hostTimeZone: "UTC", installHook: true, hook: launcher.hook, adapters: [] });
+    await runKeep({ env, homeDir, hostTimeZone: "UTC", installHook: true, hook: launcher.hook, raiseRetention: true, adapters: [] });
     expect(JSON.parse(await readFile(claudeSettingsPath, "utf8")).hooks.SessionEnd).toEqual([
       execHook("othertool"),
       { hooks: [launcher.entry] },
