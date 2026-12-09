@@ -117,7 +117,11 @@ export interface ProviderSummary {
   readonly provider: ProviderId;
   readonly tokens: NormalizedTokens;
   readonly totalTokens: number;
-  /** Processed tokens per local day of the recap year. Index 0 = Jan 1. */
+  /**
+   * Processed tokens per local day of the recap year. Index 0 = Jan 1. Dated
+   * usage lands on the day it happened; unattributed usage on its session's
+   * start day, so the days sum to `totalTokens`.
+   */
   readonly dailyTokens: readonly number[];
   /** Fraction of the report's output tokens. */
   readonly share: number;
@@ -152,11 +156,33 @@ export interface PeriodTokens {
   readonly partialProviders?: readonly ProviderId[];
 }
 
-export interface PeakDaySummary {
+/**
+ * Splits the recap's processed tokens into usage with a timestamp, bucketed by
+ * the local day it happened, and usage with none (legacy ledger rows, sources
+ * without per-event times). `attributedTokens + unattributedTokens` equals
+ * `RecapReport.totalTokens`.
+ */
+export interface DailyAttribution {
+  readonly attributedTokens: number;
+  readonly unattributedTokens: number;
+  /** Days of the recap year with positive dated usage. */
+  readonly attributedDays: number;
+}
+
+export interface DailyPeakSummary {
   readonly localDay: string;
+  /** Dated processed tokens on `localDay`. */
   readonly totalTokens: number;
-  readonly outputTokens: number;
-  readonly sessionCount: number;
+  /** Median of the days with positive dated usage; null below `MIN_COMPARABLE_DAYS`. */
+  readonly typicalDayTokens: number | null;
+  /** `totalTokens / typicalDayTokens`; null when there is no typical day. */
+  readonly ratio: number | null;
+  readonly comparableDays: number;
+  /**
+   * `highest-observed` when some usage is unattributed or an agent's history is
+   * partial, so a busier day may be missing; `record` otherwise.
+   */
+  readonly qualifier: "record" | "highest-observed";
 }
 
 export interface LongestSessionSummary {
@@ -304,7 +330,9 @@ export interface RecapReport {
    */
   readonly byWeek: readonly PeriodTokens[];
   readonly byMonth: readonly PeriodTokens[];
-  readonly peakDay: PeakDaySummary | null;
+  readonly dailyAttribution: DailyAttribution;
+  /** Busiest local day by dated usage; null when no usage carries a timestamp. */
+  readonly dailyPeak: DailyPeakSummary | null;
   readonly peakActivityHour: PeakActivityHour | null;
   readonly peakStartHour: PeakStartHour | null;
   readonly longestSession: LongestSessionSummary | null;

@@ -193,7 +193,7 @@ it("counts both sides of local midnight and preserves start-day output attributi
   expect(report).toMatchObject({
     sessionCount: 1, activeDays: 2, longestStreakDays: 2,
     dateSpan: { earliestDay: "2026-04-30", latestDay: "2026-05-01" },
-    peakDay: { localDay: "2026-04-30", outputTokens: 100 },
+    dailyPeak: { localDay: "2026-04-30", totalTokens: 110 },
   });
   expect(report.monthlyOutputTokens.slice(3, 5)).toEqual([100, 0]);
 });
@@ -268,12 +268,12 @@ it("counts archived New Year's activity only inside the recap year", async () =>
   await ctx.run(["snapshot", "--quiet", "--year", "2025"]);
   await rm(path.join(ctx.rolloutDir, "new-year.jsonl"));
   expect(await ctx.recap("2025")).toMatchObject({
-    sessionCount: 1, activeDays: 1, peakDay: { localDay: "2025-12-31" },
+    sessionCount: 1, activeDays: 1, dailyPeak: { localDay: "2025-12-31" },
     dateSpan: { earliestDay: "2025-12-31", latestDay: "2025-12-31" },
   });
   const nextYear = await ctx.recap("2026");
   expect(nextYear).toMatchObject({
-    sessionCount: 0, activeDays: 1, totals: { outputTokens: 0 }, peakDay: null,
+    sessionCount: 0, activeDays: 1, totals: { outputTokens: 0 }, dailyPeak: null,
     dateSpan: { earliestDay: "2026-01-01", latestDay: "2026-01-01" },
   });
   const evidence = nextYear.persona.evidence;
