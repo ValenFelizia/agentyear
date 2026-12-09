@@ -2737,9 +2737,12 @@
         const months = row.months.length;
         const paid = months * row.monthlyUsd;
         const inferred = row.inferred.filter(function (m) { return row.months.indexOf(m) !== -1; }).length;
+        const seen = row.months.filter(function (m) { return row.inferred.indexOf(m) === -1; });
+        // "ChatGPT Plus seen in Nov · 2 months inferred"; the grey months show which.
+        const tier = inferred === 0 ? "" : " · " + (seen.length > 0 ? planLabel(row.planId) + " seen in " + fmtMonths(seen) + " · " : "") +
+          inferred + (inferred === 1 ? " month" : " months") + " inferred";
         const src = el("span", "plan-src", (row.source ? SOURCE_LABELS[row.source] + " · " : "") +
-          months + (months === 1 ? " month" : " months") + " · " + (fmtUsd(paid) || "$0.00") +
-          (inferred > 0 ? " · tier carried over for " + inferred + " (grey)" : ""));
+          months + (months === 1 ? " month" : " months") + " · " + (fmtUsd(paid) || "$0.00") + tier);
         const price = el("label", "plan-price");
         const input = el("input");
         input.inputMode = "decimal";
