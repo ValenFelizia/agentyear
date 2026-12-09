@@ -1607,9 +1607,8 @@
         const barH = 14;
         const tokensBlockH = labelH + 18 + barH + 24 + legH + rwH;
 
-        const peakO = Object.assign({ size: 26, color: C.text, lineHeight: 32 }, TYPE.prose);
-        const peakLines = card.peakLine ? wrap(ctx, card.peakLine, w, peakO).slice(0, 2) : [];
-        const peakH = peakLines.length > 0 ? 18 + peakLines.length * peakO.lineHeight : 0;
+        const peakO = Object.assign({ size: 26, color: C.text, lineHeight: 32, maxWidth: w }, TYPE.prose);
+        let peakLines = card.peakLine ? wrap(ctx, card.peakLine, w, peakO).slice(0, 2) : [];
 
         // The peak line sits in the gap below the chart, so the gap narrows to make room.
         const sectionGap = peakLines.length > 0 ? 36 : 56;
@@ -1617,8 +1616,20 @@
         drawPartialCaption(ctx, card, X + w, y, S_SIZES);
         y += labelH + 20;
 
-        const availableChartH = footRuleY - STORY_MIN_FOOT_GAP - y - axisH - peakH - sectionGap - tokensBlockH;
-        const chartH = Math.max(peakLines.length > 0 ? 80 : 120, Math.min(280, availableChartH));
+        // The chart takes what is left above the footer. A crowded card may eat into
+        // the footer gap down to 24px, and the chart then shrinks to fit, to 40px at
+        // least; past that the peak line keeps one row, ending in an ellipsis.
+        const chartRoom = function (lines, footGap) {
+          const peakH = lines.length > 0 ? 18 + lines.length * peakO.lineHeight : 0;
+          return footRuleY - footGap - y - axisH - peakH - sectionGap - tokensBlockH;
+        };
+        const preferredChartH = function (lines) {
+          return Math.max(lines.length > 0 ? 80 : 120, Math.min(280, chartRoom(lines, STORY_MIN_FOOT_GAP)));
+        };
+        if (peakLines.length > 1 && chartRoom(peakLines, 24) < 40) peakLines = [card.peakLine];
+        const chartH = peakLines.length > 0
+          ? Math.max(40, Math.min(preferredChartH(peakLines), chartRoom(peakLines, 24)))
+          : preferredChartH(peakLines);
         const chartGap = card.monthly ? 16 : 5;
         drawPeriodBars(ctx, card, X, y, w, chartH, chartGap, 4, 2);
         drawMonthAxis(ctx, card, X, y + chartH + S_SIZES.axisGap, w, chartGap, S_SIZES);
