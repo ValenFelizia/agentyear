@@ -140,7 +140,7 @@ describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
       await chmod(claudeSettings, 0o600);
       await chmod(t3Settings, 0o600);
 
-      runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+      runCliUnderUmask022(sandbox, ["keep", "--yes", "--raise-retention"]);
       expect(await fileMode(claudeSettings)).toBe("600");
       expect(await fileMode(t3Settings)).toBe("600");
 
@@ -155,7 +155,7 @@ describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
       await writeFile(claudeSettings, `${JSON.stringify({ cleanupPeriodDays: 30 }, null, 2)}\n`);
       await chmod(claudeSettings, 0o640);
 
-      runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+      runCliUnderUmask022(sandbox, ["keep", "--yes", "--raise-retention"]);
       expect(await fileMode(claudeSettings)).toBe("640");
     });
 
@@ -165,7 +165,7 @@ describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
       await writeFile(claudeSettings, `${JSON.stringify({ cleanupPeriodDays: 30 }, null, 2)}\n`);
       await chmod(claudeSettings, 0o660);
 
-      runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+      runCliUnderUmask022(sandbox, ["keep", "--yes", "--raise-retention"]);
       expect(await fileMode(claudeSettings)).toBe("660");
     });
 
@@ -179,7 +179,7 @@ describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
         await chown(claudeSettings, -1, gid);
         await chmod(claudeSettings, 0o640);
 
-        runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+        runCliUnderUmask022(sandbox, ["keep", "--yes", "--raise-retention"]);
         const after = await stat(claudeSettings);
         expect(after.gid).toBe(gid);
         expect((after.mode & 0o777).toString(8)).toBe("640");
@@ -197,7 +197,7 @@ describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
         execFileSync("sudo", ["-n", "chgrp", String(foreignGroup()), claudeSettings]);
         await chmod(claudeSettings, 0o604);
 
-        runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+        runCliUnderUmask022(sandbox, ["keep", "--yes", "--raise-retention"]);
         expect(await fileMode(claudeSettings)).toBe("600");
       },
     );
@@ -209,14 +209,14 @@ describe.skipIf(process.platform === "win32" || !existsSync(BUILT_CLI))(
       await writeFile(configPath, "{}\n");
       await chmod(configPath, 0o644);
 
-      runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+      runCliUnderUmask022(sandbox, ["keep", "--yes", "--raise-retention"]);
       expect(await fileMode(configPath)).toBe("600");
     });
 
     it("creates new Claude settings and a fresh agentyear home owner-only on keep", async () => {
       const sandbox = await createSandbox();
 
-      runCliUnderUmask022(sandbox, ["keep", "--yes"]);
+      runCliUnderUmask022(sandbox, ["keep", "--yes", "--raise-retention"]);
 
       expect(await fileMode(path.join(sandbox.claudeDir, "settings.json"))).toBe("600");
       const home = await entriesOpenToOthers(sandbox.agentyearHome);

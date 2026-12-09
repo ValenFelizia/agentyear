@@ -86,14 +86,14 @@ async function tryLink(target: string, linkPath: string): Promise<boolean> {
 
 const USER_SETTINGS = { cleanupPeriodDays: 30, hooks: { SessionEnd: [USER_HOOK] } };
 
-describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", () => {
+describe.skipIf(!existsSync(BUILT_CLI))("keep across Claude profiles", () => {
   it("uninstall removes the hook from every profile it was installed in", async () => {
     const sandbox = await createSandbox();
     await writeJson(sandbox.profileA.settings, USER_SETTINGS);
     await writeJson(sandbox.profileB.settings, USER_SETTINGS);
 
-    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
-    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes"]).status).toBe(0);
     for (const profile of [sandbox.profileA, sandbox.profileB]) {
       expect(JSON.stringify(await readJson(profile.settings))).toContain("snapshot");
     }
@@ -117,8 +117,8 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
       return ctx.skip();
     }
     await writeJson(sandbox.profileB.settings, USER_SETTINGS);
-    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
-    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes"]).status).toBe(0);
     const movedA = `${linkedA}.moved`;
     await rename(linkedA, movedA);
 
@@ -143,7 +143,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
     const sandbox = await createSandbox();
     await writeJson(sandbox.profileA.settings, USER_SETTINGS);
     await writeJson(sandbox.profileB.settings, USER_SETTINGS);
-    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes"]).status).toBe(0);
     const installedA = (await readJson(sandbox.profileA.settings)) as {
       hooks: { SessionEnd: { hooks: Record<string, unknown>[] }[] };
     };
@@ -159,7 +159,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
       claudeSettingsPath: sandbox.profileA.settings,
     });
 
-    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes"]).status).toBe(0);
     const uninstall = sandbox.run(sandbox.profileB, ["keep", "--uninstall"]);
 
     expect(uninstall.stderr).toBe("");
@@ -172,8 +172,8 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
     const sandbox = await createSandbox();
     await writeJson(sandbox.profileA.settings, USER_SETTINGS);
     await writeJson(sandbox.profileB.settings, USER_SETTINGS);
-    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
-    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
     await writeFile(sandbox.profileA.settings, "{ not json");
 
     const uninstall = sandbox.run(sandbox.profileB, ["keep", "--uninstall"]);
@@ -199,8 +199,8 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
     await symlink(realA, profileA.dir, "junction");
     await writeJson(profileA.settings, USER_SETTINGS);
     await writeJson(sandbox.profileB.settings, USER_SETTINGS);
-    expect(sandbox.run(profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
-    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(profileA, ["keep", "--yes"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes"]).status).toBe(0);
     await unlink(profileA.dir);
     await symlink(emptyA, profileA.dir, "junction");
 
@@ -218,8 +218,8 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
     const sandbox = await createSandbox();
     await writeJson(sandbox.profileA.settings, USER_SETTINGS);
     await writeJson(sandbox.profileB.settings, USER_SETTINGS);
-    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
-    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes"]).status).toBe(0);
     // The old single-record bug: B's install overwrote A's record.
     const config = await sandbox.readConfig();
     const records = config["claudeHooks"] as { settingsPath: string }[];
@@ -229,7 +229,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
     });
 
     // Rerun in A: the hook is already up to date, so only the record changes.
-    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes"]).status).toBe(0);
     expect(sandbox.run(sandbox.profileB, ["keep", "--uninstall"]).status).toBe(0);
     for (const profile of [sandbox.profileA, sandbox.profileB]) {
       expect(JSON.stringify(await readJson(profile.settings))).not.toContain("snapshot");
@@ -240,8 +240,8 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
     const sandbox = await createSandbox();
     await writeJson(sandbox.profileA.settings, USER_SETTINGS);
     await writeJson(sandbox.profileB.settings, USER_SETTINGS);
-    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
-    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--raise-retention"]).status).toBe(0);
 
     const config = await sandbox.readConfig();
 
@@ -264,7 +264,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
       claudeHooks: [{ settingsPath: sandbox.profileA.settings, event: "SessionEnd", hook: { command: custom.command } }],
     });
     await writeJson(sandbox.profileB.settings, USER_SETTINGS);
-    expect(sandbox.run(sandbox.profileB, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileB, ["keep", "--yes"]).status).toBe(0);
     const installedB = (await readJson(sandbox.profileB.settings)) as { hooks: { SessionEnd: unknown[] } };
     installedB.hooks.SessionEnd.push({ hooks: [custom] });
     await writeJson(sandbox.profileB.settings, installedB);
@@ -282,7 +282,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("keep --hook across Claude profiles", ()
   it("recovers an orphaned exec-form hook in the current profile while another profile is recorded", async () => {
     const sandbox = await createSandbox();
     await writeJson(sandbox.profileA.settings, USER_SETTINGS);
-    expect(sandbox.run(sandbox.profileA, ["keep", "--yes", "--hook"]).status).toBe(0);
+    expect(sandbox.run(sandbox.profileA, ["keep", "--yes"]).status).toBe(0);
     const orphan = {
       type: "command",
       command: "/usr/local/bin/node",

@@ -68,7 +68,8 @@ const USAGE_TEXT = [
   "Keep options:",
   "      --dry-run      Show planned changes without modifying any files",
   "      --yes          Apply planned settings changes without interactive prompt",
-  "      --hook         Also install opt-in Claude Code SessionEnd hook for snapshots",
+  "      --no-hook      Skip the Claude Code SessionEnd hook; only snapshot what is on disk now",
+  "      --raise-retention Also raise retention settings (keeps full Claude Code transcripts)",
   "      --uninstall    Revert settings and remove hook without deleting the ledger",
   "",
   "Snapshot options:",
@@ -107,7 +108,8 @@ export interface ParsedCliArgs {
   readonly hidePrivateNames: boolean;
   readonly dryRun: boolean;
   readonly yes: boolean;
-  readonly hook: boolean;
+  readonly noHook: boolean;
+  readonly raiseRetention: boolean;
   readonly uninstall: boolean;
   readonly quiet: boolean;
   readonly help: boolean;
@@ -162,6 +164,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           "dry-run": { type: "boolean", default: false },
           yes: { type: "boolean", default: false },
           hook: { type: "boolean", default: false },
+          "no-hook": { type: "boolean", default: false },
+          "raise-retention": { type: "boolean", default: false },
           uninstall: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
@@ -210,7 +214,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     hidePrivateNames: Boolean(parsed.values["hide-private-names"]),
     dryRun: Boolean(parsed.values["dry-run"]),
     yes: Boolean(parsed.values["yes"]),
-    hook: Boolean(parsed.values["hook"]),
+    noHook: Boolean(parsed.values["no-hook"]),
+    raiseRetention: Boolean(parsed.values["raise-retention"]),
     uninstall: Boolean(parsed.values["uninstall"]),
     quiet: Boolean(parsed.values["quiet"]),
     help: Boolean(parsed.values["help"]),
@@ -279,9 +284,19 @@ function writeWarnings(
   stderr(`${lines.join("\n")}\n`);
 }
 
-function formatPlannedChanges(changes: readonly PlannedFileChange[]): string {
+function formatPlannedChanges(
+  changes: readonly PlannedFileChange[],
+  options: { readonly hook: boolean; readonly raiseRetention: boolean },
+): string {
+  const unprotected = !options.hook && !options.raiseRetention
+    ? [
+        "",
+        "Without the hook, only the sessions on disk now are saved. Claude Code deletes",
+        "sessions after 30 days by default, so run keep again regularly, or drop --no-hook.",
+      ]
+    : [];
   if (changes.length === 0) {
-    return "No external settings changes needed.\n";
+    return `${["No external settings changes needed.", ...unprotected].join("\n")}\n`;
   }
   const lines = ["Planned settings changes:"];
   for (const change of changes) {
@@ -289,6 +304,16 @@ function formatPlannedChanges(changes: readonly PlannedFileChange[]): string {
       `  - [${change.target}] ${change.description} (${JSON.stringify(change.before)} -> ${JSON.stringify(change.after)})`,
     );
   }
+  if (changes.some((change) => change.target === "claude-settings")) {
+    lines.push(
+      "",
+      "Raising Claude Code's retention keeps full transcripts on disk for a year: tool results verbatim",
+      "(file contents, command output, any pasted secrets), hundreds of MB on busy projects,",
+      "and old sessions in --resume. The ledger stores numbers only, and the hook already saves",
+      "each session as it ends. Plain `npx agentyear keep` leaves retention unchanged.",
+    );
+  }
+  lines.push(...unprotected);
   return `${lines.join("\n")}\n`;
 }
 
@@ -412,7 +437,7 @@ async function runCommand(
       return 0;
     }
 
-    const hook = parsed.hook
+    const hook = !parsed.noHook
       ? await resolveKeepHook(
           env,
           homeDir,
@@ -422,10 +447,11 @@ async function runCommand(
     const planned = await planKeepChanges({
       env,
       homeDir,
-      installHook: parsed.hook,
+      installHook: !parsed.noHook,
       hook,
+      raiseRetention: parsed.raiseRetention,
     });
-    stdout(formatPlannedChanges(planned));
+    stdout(formatPlannedChanges(planned, { hook: !parsed.noHook, raiseRetention: parsed.raiseRetention }));
 
     if (parsed.dryRun) {
       stdout("Dry run complete. No files were modified.\n");
@@ -452,8 +478,9 @@ async function runCommand(
       homeDir,
       hostTimeZone,
       dryRun: false,
-      installHook: parsed.hook,
+      installHook: !parsed.noHook,
       hook,
+      raiseRetention: parsed.raiseRetention,
       applySettings,
       now,
     });
@@ -468,9 +495,11 @@ async function runCommand(
         `${snap?.upsertResult.skipped ?? 0} unchanged.\n`,
     );
     if (nonInteractiveBlocked) {
-      const applyCommand = parsed.hook
-        ? "npx agentyear keep --yes --hook"
-        : "npx agentyear keep --yes";
+      const applyCommand = [
+        "npx agentyear keep --yes",
+        ...(parsed.noHook ? ["--no-hook"] : []),
+        ...(parsed.raiseRetention ? ["--raise-retention"] : []),
+      ].join(" ");
       stderr(
         `agentyear: Not applied because confirmation requires an interactive terminal. Re-run with \`${applyCommand}\` to apply.\n`,
       );

@@ -63,9 +63,15 @@ Claude Code deletes transcripts after 30 days by default, so a December recap on
 npx agentyear keep
 ```
 
-It shows the planned diff, asks for confirmation, raises the retention settings (`cleanupPeriodDays` in Claude Code, `usageHistoryRetentionDays` in T3 Code), and snapshots your sessions into a local ledger in `~/.agentyear`. Pass `--yes` to apply without prompting. Without an interactive terminal, `keep` leaves external settings unchanged and exits with code 2 unless you pass `--yes`.
+It installs a Claude Code SessionEnd hook that snapshots each session into a local ledger in `~/.agentyear` as it ends, and snapshots your current sessions now. The ledger stores numbers only: tokens, models, times and costs, no prompts or tool output. Your agents' retention settings stay as they are.
 
-Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the diff, and then run `npx agentyear keep --yes`. Add `--hook` to snapshot automatically when a Claude Code session ends. With a global install (`npm i -g agentyear`), the hook runs that copy by absolute path, which is the fastest and works offline; this form needs a Claude Code version that supports exec-form hooks (`args`). Without one, it runs `npx` pinned to the exact agentyear version you ran `keep` with, from the npm cache. That fallback needs `npm` and `npx` on your PATH, and pnpm, Bun and Volta global installs also use it. Either way a new release never runs until you choose it: run `npm i -g agentyear@latest`, or rerun `npx agentyear@latest keep --hook` to move the pin. If you switch Node versions with nvm, fnm or Volta, rerun `agentyear keep --hook` so the hook points at a Node that still exists. `npx agentyear keep --uninstall` reverts the settings and keeps the ledger. Before downgrading agentyear, run `agentyear keep --uninstall` with this version to remove the hook from every Claude profile.
+`keep` shows the planned diff and asks for confirmation. Pass `--yes` to apply without prompting. Without an interactive terminal, `keep` leaves external settings unchanged and exits with code 2 unless you pass `--yes`.
+
+With a global install (`npm i -g agentyear`), the hook runs that copy by absolute path, which is the fastest and works offline; this form needs a Claude Code version that supports exec-form hooks (`args`). Without one, it runs `npx` pinned to the exact agentyear version you ran `keep` with, from the npm cache. That fallback needs `npm` and `npx` on your PATH, and pnpm, Bun and Volta global installs also use it. Either way a new release never runs until you choose it: run `npm i -g agentyear@latest`, or rerun `npx agentyear@latest keep` to move the pin. If you switch Node versions with nvm, fnm or Volta, rerun `agentyear keep` so the hook points at a Node that still exists.
+
+`--raise-retention` also raises the retention settings (`cleanupPeriodDays` to 365 in Claude Code, `usageHistoryRetentionDays` to unlimited in T3 Code). That catches sessions the hook missed, but the Claude Code change keeps a year of full transcripts on disk: tool results verbatim, including file contents, command output and anything pasted into a session, such as a secret. Transcripts can reach hundreds of MB on busy projects, and old sessions keep showing up in `--resume`. The planned diff repeats this before you confirm. `--no-hook` skips the hook and only snapshots what is on disk now.
+
+Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the diff, and then run `npx agentyear keep --yes`. `npx agentyear keep --uninstall` reverts only the settings `keep` changed, removes the hook, and keeps the ledger. Before downgrading agentyear, run `agentyear keep --uninstall` with this version to remove the hook from every Claude profile.
 
 ## Private by design
 
@@ -98,11 +104,12 @@ npx agentyear --json            # the full report as JSON
 npx agentyear --no-open         # terminal summary only
 npx agentyear --hide-private-names  # replace model and tool names agentyear does not recognize with aliases
 
-npx agentyear keep --dry-run    # show planned retention changes, touch nothing
-npx agentyear keep              # prompt, raise retention, and snapshot the ledger (requires a TTY)
-npx agentyear keep --yes        # apply planned retention changes without prompting
-npx agentyear keep --hook       # also install a reversible Claude Code SessionEnd hook (add --yes without a TTY)
-npx agentyear keep --uninstall  # revert settings and remove the hook, keep the ledger
+npx agentyear keep              # hook + ledger (numbers only), retention untouched; prompts (requires a TTY)
+npx agentyear keep --dry-run    # show planned changes, touch nothing
+npx agentyear keep --yes        # apply planned changes without prompting
+npx agentyear keep --raise-retention  # also raise retention (keeps a year of full Claude Code transcripts)
+npx agentyear keep --no-hook    # snapshot only, no hook
+npx agentyear keep --uninstall  # revert what keep changed and remove the hook, keep the ledger
 
 npx agentyear snapshot --quiet  # incremental ledger snapshot (what the hook runs)
 ```
