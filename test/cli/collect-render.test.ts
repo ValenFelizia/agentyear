@@ -90,6 +90,10 @@ async function machine(name: string, rollouts: readonly { id: string; at: string
       expect(run.code).toBe(0);
       return run.stdout;
     },
+    async snapshot(): Promise<void> {
+      const run = await cli(["snapshot", "--quiet"], homeDir, env);
+      expect(run.code).toBe(0);
+    },
     async recap(): Promise<RecapReport> {
       const run = await cli(["--json", "--year", "2026"], homeDir, env);
       expect(run.code).toBe(0);
@@ -153,6 +157,16 @@ describe("collect and render across machines", () => {
     expect(bundle).toMatchObject({ format: "agentyear-collect", version: 1, year: 2026, hostTimeZone: ZONE });
     expect(bundle.hostId).toBe((await readFile(path.join(desktop.env["AGENTYEAR_HOME"]!, "host-id"), "utf8")).trim());
     expect(bundle.hostId).not.toBe(os.hostname());
+  });
+
+  it("leaves other years' ledger rows out of a year's bundle", async () => {
+    const desktop = await machine("desktop", [
+      { id: "old-2025-session", at: "2025-06-10T15:00:00Z", output: 9_000 },
+      { id: "new-2026-session", at: "2026-03-10T15:00:00Z", output: 4_000 },
+    ], false);
+    await desktop.snapshot();
+    const bundle = JSON.parse(await desktop.collect());
+    expect(bundle.records.map((r: { sessionId: string }) => r.sessionId)).toEqual(["new-2026-session"]);
   });
 
   it("adds both machines before totals: a shared session id counts on each, the shared account once", async () => {

@@ -4,7 +4,7 @@ import type { ScanAllAdaptersResult } from "../adapters/registry.js";
 import { aggregateRecap } from "../domain/aggregate.js";
 import { resolveTargetYear } from "../domain/normalize.js";
 import { hidePrivateNames } from "../domain/privateNames.js";
-import type { RecapReport } from "../domain/types.js";
+import type { NormalizedSessionRecord, RecapReport } from "../domain/types.js";
 import {
   cardOptionsProblem,
   exportStudioPng,
@@ -33,6 +33,22 @@ export interface CollectCommandInput {
   readonly scanned: ScanAllAdaptersResult;
 }
 
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Whether a record has usage in `year` in any time zone: its span touches the
+ * year give or take a day, or one of its dated days falls in it. The ledger
+ * holds every year, and a bundle carries only the one it was collected for.
+ */
+function touchesYear(record: NormalizedSessionRecord, year: number): boolean {
+  const fromMs = Date.UTC(year, 0, 1) - MS_PER_DAY;
+  const untilMs = Date.UTC(year + 1, 0, 1) + MS_PER_DAY;
+  const prefix = `${String(year).padStart(4, "0")}-`;
+  return (Date.parse(record.startedAtUtc) < untilMs && Date.parse(record.endedAtUtc) >= fromMs) ||
+    record.localDay.startsWith(prefix) ||
+    Object.keys(record.dailyTokens ?? {}).some((day) => day.startsWith(prefix));
+}
+
 export async function runCollect(input: CollectCommandInput): Promise<number> {
   input.writeWarnings(input.scanned.warnings);
   const bundle = buildCollectBundle({
@@ -41,7 +57,8 @@ export async function runCollect(input: CollectCommandInput): Promise<number> {
     hostTimeZone: input.hostTimeZone,
     year: input.year,
     generatedAtUtc: input.now.toISOString(),
-    records: input.scanned.sessions,
+    // Coverage already comes from adapters scanned over this year's window only.
+    records: input.scanned.sessions.filter((record) => touchesYear(record, input.year)),
     coverage: input.scanned.coverage,
   });
   input.stdout(`${JSON.stringify(bundle)}\n`);
