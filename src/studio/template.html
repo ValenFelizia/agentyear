@@ -2258,13 +2258,44 @@
         ]);
       }
 
+      // Mirrors what the card draws: evidence models, the Top model stat, and the Top models list where shown.
+      function cardModelLabels(card) {
+        if (state.view === "numbers") return [];
+        const labels = [];
+        const ev = card.persona.evidence;
+        if (ev && ev.kind === "agent-models") (ev.models || []).slice(0, 5).forEach(function (m) { labels.push(m.model); });
+        if (state.report.topModel) labels.push(state.report.topModel.model);
+        const showsList = state.theme === "receipt" ? showsTopModels(card) : card.persona.id === "multi-agent-conductor";
+        if (showsList) card.topModels.forEach(function (m) { labels.push(m.model); });
+        return labels.filter(function (m, i) { return labels.indexOf(m) === i; });
+      }
+
+      function privacyNamesNote(card) {
+        const names = state.report.studioNames;
+        if (!names || !Array.isArray(names.privateModels)) return "";
+        const tools = " Tool names appear only in JSON and terminal output.";
+        const labels = cardModelLabels(card);
+        if (labels.length === 0) return "This card shows no model names." + tools;
+        const custom = labels.filter(function (m) { return names.privateModels.indexOf(m) !== -1; });
+        if (custom.length === 0) return "Every model name on this card is one agentyear recognizes." + tools;
+        if (names.hidden) return "Model names agentyear doesn't recognize appear as " + custom.join(", ") + "." + tools;
+        return "This card shows model names agentyear doesn't recognize: " + custom.join(", ") + ". Run npx agentyear --hide-private-names to replace them." + tools;
+      }
+
       function renderPrivacy() {
-        const rows = privacyRows(currentCard());
+        const card = currentCard();
+        const rows = privacyRows(card);
         const body = document.getElementById("privacy-body");
         body.textContent = "";
         const intro = document.createElement("p");
         intro.textContent = "No prompts, repo names or file paths. The card shows only these aggregates, drawn locally in your browser:";
         body.append(intro);
+        const namesNote = privacyNamesNote(card);
+        if (namesNote) {
+          const note = document.createElement("p");
+          note.textContent = namesNote;
+          body.append(note);
+        }
         rows.forEach(function (r) {
           const row = document.createElement("div");
           row.className = "row";

@@ -26,6 +26,7 @@ function isValidRequest(value: unknown): value is DetachedStudioRequest {
     typeof candidate["idleTimeoutMs"] === "number" &&
     Number.isFinite(candidate["idleTimeoutMs"]) &&
     candidate["idleTimeoutMs"] > 0 &&
+    (candidate["namesHidden"] === undefined || typeof candidate["namesHidden"] === "boolean") &&
     (candidate["templateHtml"] === undefined ||
       typeof candidate["templateHtml"] === "string") &&
     (candidate["launchDir"] === undefined || typeof candidate["launchDir"] === "string")
@@ -61,6 +62,7 @@ if (typeof process.send !== "function") {
         let shutdown = (): void => {};
         const handle = await startStudioServer({
           report: raw.report,
+          namesHidden: raw.namesHidden,
           idleTimeoutMs: raw.idleTimeoutMs,
           templateHtml: raw.templateHtml,
           launchDir: raw.launchDir,
