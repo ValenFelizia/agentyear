@@ -2695,6 +2695,25 @@
           row.append(k, v);
           body.append(row);
         });
+        // Every qualifying note, not just the one the card has room for.
+        const notes = (Array.isArray(state.report.notes) ? state.report.notes : []).filter(function (n) {
+          return n && typeof n.line === "string" && n.line;
+        });
+        if (notes.length > 0) {
+          const notesIntro = document.createElement("p");
+          notesIntro.textContent = "Every note your recap qualifies for. The card shows at most one:";
+          body.append(notesIntro);
+          notes.forEach(function (n) {
+            const row = document.createElement("div");
+            row.className = "row";
+            const k = document.createElement("div");
+            k.textContent = n.line === card.note ? "Note · on this card" : "Note";
+            const v = document.createElement("div");
+            v.textContent = n.line;
+            row.append(k, v);
+            body.append(row);
+          });
+        }
       }
 
       async function start() {
