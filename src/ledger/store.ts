@@ -362,14 +362,19 @@ export interface WriteTarget {
   readonly realPath: string;
 }
 
+/** Resolves the deepest existing ancestor, so a missing file still compares by its real folder. */
 async function canonicalPath(filePath: string): Promise<string> {
-  try {
-    return await realpath(filePath);
-  } catch {
+  const missing: string[] = [];
+  for (let current = path.resolve(filePath); ; ) {
     try {
-      return path.join(await realpath(path.dirname(filePath)), path.basename(filePath));
+      return path.join(await realpath(current), ...missing);
     } catch {
-      return path.resolve(filePath);
+      const parent = path.dirname(current);
+      if (parent === current) {
+        return path.resolve(filePath);
+      }
+      missing.unshift(path.basename(current));
+      current = parent;
     }
   }
 }

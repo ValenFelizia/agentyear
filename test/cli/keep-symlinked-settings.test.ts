@@ -319,7 +319,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     expect(await readFile(original, "utf8")).toBe(kept);
     expect(await readBackupKeys(sandbox)).toEqual(["claude:cleanupPeriodDays"]);
     const config = await readJson(path.join(sandbox.agentyearHome, "config.json"));
-    expect(config["claudeHookInstalled"]).toBe(true);
+    expect(config["claudeHooks"]).toHaveLength(1);
   });
 
   it("leaves a hook-only install alone when the link is repointed before uninstall", async (ctx) => {
@@ -345,7 +345,7 @@ describe.skipIf(!existsSync(BUILT_CLI))("symlinked settings", () => {
     expect(await readFile(original, "utf8")).toBe(kept);
     expect(await readFile(replacement, "utf8")).toBe(replacementText);
     const config = await readJson(path.join(sandbox.agentyearHome, "config.json"));
-    expect(config["claudeHookInstalled"]).toBe(true);
+    expect(config["claudeHooks"]).toHaveLength(1);
   });
 
   it("leaves the replacement alone when a linked settings folder is repointed before uninstall", async (ctx) => {

@@ -369,7 +369,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
     const configAfterSecond = JSON.parse(
       await readFile(path.join(agentyearHome, "config.json"), "utf8"),
     ) as KeepConfig;
-    expect(configAfterSecond.claudeHookInstalled).toBe(true);
+    expect(configAfterSecond.claudeHooks).toHaveLength(1);
     expect(configAfterSecond.settingsBackups).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -439,8 +439,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
       await readFile(path.join(agentyearHome, "config.json"), "utf8"),
     ) as KeepConfig;
     expect(configAfterUninstall.settingsBackups).toEqual([]);
-    expect(configAfterUninstall.claudeHookInstalled).toBe(false);
-    expect(configAfterUninstall.claudeSettingsPath).toBeNull();
+    expect(configAfterUninstall.claudeHooks).toEqual([]);
 
     // Ledger must remain completely intact after uninstall
     const ledgerAfterUninstall = await readLedgerSessions(agentyearHome);
@@ -532,7 +531,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
     const config = JSON.parse(
       await readFile(path.join(agentyearHome, "config.json"), "utf8"),
     ) as KeepConfig;
-    expect(config.claudeHookInstalled).toBe(false);
+    expect(config.claudeHooks).toEqual([]);
     expect(config.settingsBackups).toEqual([
       expect.objectContaining({ key: "cleanupPeriodDays", previousValue: 30, appliedValue: 365 }),
     ]);
@@ -581,7 +580,7 @@ describe("runKeep and runKeepUninstall full round-trip", () => {
     const config = JSON.parse(
       await readFile(path.join(agentyearHome, "config.json"), "utf8"),
     ) as KeepConfig;
-    expect(config.claudeHookEvent).toBe("SessionEnd");
+    expect(config.claudeHooks.map((record) => record.event)).toEqual(["SessionEnd"]);
 
     const uninstall = await runKeepUninstall({ env, homeDir });
     expect(uninstall.hookRemoved).toBe(true);

@@ -61,18 +61,22 @@ export interface SettingBackup {
   readonly targetPath?: string;
 }
 
+/** A hook keep installed, one per Claude settings file (one per `CLAUDE_CONFIG_DIR`). */
+export interface ClaudeHookRecord {
+  readonly settingsPath: string;
+  /** Event keep installed its hook under; absent in configs from older builds. */
+  readonly event?: ClaudeHookEvent | undefined;
+  /** The exact hook keep wrote, so replace and uninstall never touch another tool's hook. */
+  readonly hook?: AgentyearHook | undefined;
+  /** Real path of the file keep installed its hook in, like `targetPath`. */
+  readonly targetPath?: string | undefined;
+}
+
 export interface KeepConfig {
   readonly schemaVersion: 1;
   readonly updatedAtUtc: string;
   readonly settingsBackups: readonly SettingBackup[];
-  readonly claudeHookInstalled: boolean;
-  /** Event keep installed its hook under; absent in configs from older builds. */
-  readonly claudeHookEvent?: ClaudeHookEvent | undefined;
-  /** Real path of the file keep installed its hook in, like `targetPath`. */
-  readonly claudeHookTargetPath?: string | undefined;
-  /** The exact hook keep wrote, so replace and uninstall never touch another tool's hook. */
-  readonly claudeHook?: AgentyearHook | undefined;
-  readonly claudeSettingsPath: string | null;
+  readonly claudeHooks: readonly ClaudeHookRecord[];
 }
 
 export interface PlannedFileChange {
@@ -532,6 +536,52 @@ function isClaudeHookEvent(value: unknown): value is ClaudeHookEvent {
   return value === CLAUDE_HOOK_EVENT || value === LEGACY_CLAUDE_HOOK_EVENT;
 }
 
+function parseHookRecord(
+  settingsPath: unknown,
+  event: unknown,
+  hook: unknown,
+  targetPath: unknown,
+): ClaudeHookRecord | null {
+  if (typeof settingsPath !== "string") {
+    return null;
+  }
+  return {
+    settingsPath,
+    event: isClaudeHookEvent(event) ? event : undefined,
+    hook: isAgentyearHookShape(hook) ? hook : undefined,
+    targetPath: typeof targetPath === "string" ? targetPath : undefined,
+  };
+}
+
+/** Configs from older builds record one hook in top-level `claudeHook*` fields. */
+function parseHookRecords(parsed: Record<string, unknown>): ClaudeHookRecord[] | null {
+  const list = parsed["claudeHooks"];
+  if (Array.isArray(list)) {
+    return list.flatMap((entry) => {
+      const record = isRecord(entry)
+        ? parseHookRecord(entry["settingsPath"], entry["event"], entry["hook"], entry["targetPath"])
+        : null;
+      return record === null ? [] : [record];
+    });
+  }
+  const legacyPath = parsed["claudeSettingsPath"];
+  if (
+    typeof parsed["claudeHookInstalled"] !== "boolean" ||
+    (legacyPath !== null && typeof legacyPath !== "string")
+  ) {
+    return null;
+  }
+  const legacy = parsed["claudeHookInstalled"]
+    ? parseHookRecord(
+        legacyPath,
+        parsed["claudeHookEvent"],
+        parsed["claudeHook"],
+        parsed["claudeHookTargetPath"],
+      )
+    : null;
+  return legacy === null ? [] : [legacy];
+}
+
 async function readKeepConfig(
   agentyearHome: string,
 ): Promise<KeepConfig | null> {
@@ -562,11 +612,12 @@ async function readKeepConfig(
     !isRecord(parsed) ||
     parsed["schemaVersion"] !== 1 ||
     typeof parsed["updatedAtUtc"] !== "string" ||
-    !Array.isArray(parsed["settingsBackups"]) ||
-    typeof parsed["claudeHookInstalled"] !== "boolean" ||
-    (parsed["claudeSettingsPath"] !== null &&
-      typeof parsed["claudeSettingsPath"] !== "string")
+    !Array.isArray(parsed["settingsBackups"])
   ) {
+    return null;
+  }
+  const claudeHooks = parseHookRecords(parsed);
+  if (claudeHooks === null) {
     return null;
   }
 
@@ -581,16 +632,7 @@ async function readKeepConfig(
     schemaVersion: 1,
     updatedAtUtc: parsed["updatedAtUtc"],
     settingsBackups,
-    claudeHookInstalled: parsed["claudeHookInstalled"],
-    claudeHookEvent: isClaudeHookEvent(parsed["claudeHookEvent"])
-      ? parsed["claudeHookEvent"]
-      : undefined,
-    claudeHookTargetPath:
-      typeof parsed["claudeHookTargetPath"] === "string"
-        ? parsed["claudeHookTargetPath"]
-        : undefined,
-    claudeHook: isAgentyearHookShape(parsed["claudeHook"]) ? parsed["claudeHook"] : undefined,
-    claudeSettingsPath: parsed["claudeSettingsPath"],
+    claudeHooks,
   };
 }
 
@@ -615,7 +657,17 @@ async function writeKeepConfig(
   config: KeepConfig,
 ): Promise<void> {
   const configPath = path.join(agentyearHome, "config.json");
-  await atomicWriteFile(configPath, `${JSON.stringify(config, null, 2)}\n`, {
+  // Builds before claudeHooks ignore a config without these fields, and would
+  // then never restore settingsBackups after a downgrade.
+  const latest = config.claudeHooks.at(-1);
+  const legacy = {
+    claudeHookInstalled: latest !== undefined,
+    claudeSettingsPath: latest?.settingsPath ?? null,
+    claudeHookEvent: latest?.event,
+    claudeHook: latest?.hook,
+    claudeHookTargetPath: latest?.targetPath,
+  };
+  await atomicWriteFile(configPath, `${JSON.stringify({ ...config, ...legacy }, null, 2)}\n`, {
     ownerOnly: true,
   });
 }
@@ -634,16 +686,14 @@ function targetMoved(
     return false;
   }
   const resolved = path.resolve(filePath);
-  const recorded = config.settingsBackups
-    .filter((backup) => path.resolve(backup.filePath) === resolved)
-    .map((backup) => backup.targetPath);
-  if (
-    config.claudeHookInstalled &&
-    config.claudeSettingsPath !== null &&
-    path.resolve(config.claudeSettingsPath) === resolved
-  ) {
-    recorded.push(config.claudeHookTargetPath);
-  }
+  const recorded = [
+    ...config.settingsBackups
+      .filter((backup) => path.resolve(backup.filePath) === resolved)
+      .map((backup) => backup.targetPath),
+    ...config.claudeHooks
+      .filter((record) => path.resolve(record.settingsPath) === resolved)
+      .map((record) => record.targetPath),
+  ];
   return recorded.some(
     (targetPath) => targetPath !== undefined && targetPath !== target.realPath,
   );
@@ -659,6 +709,18 @@ function assertSameTarget(
       `Refusing to edit "${filePath}": it no longer leads to the file keep edited before. Point the link back, or remove it, then run \`agentyear keep --uninstall\` first.`,
     );
   }
+}
+
+/** Hooks recorded for this file only, so one profile's record never matches another profile's user hook. */
+function recordedHooks(config: KeepConfig | null, filePath: string, realPath: string): AgentyearHook[] {
+  return (config?.claudeHooks ?? []).flatMap((record) =>
+    record.hook !== undefined &&
+    (record.targetPath !== undefined
+      ? record.targetPath === realPath
+      : path.resolve(record.settingsPath) === path.resolve(filePath))
+      ? [record.hook]
+      : [],
+  );
 }
 
 export async function planKeepChanges(
@@ -685,14 +747,16 @@ async function planKeep(options: PlanKeepOptions): Promise<{
         )))
       : null;
   const hook = resolved?.hook ?? null;
-  const recordedHook = existingConfig?.claudeHook;
-  const knownHooks = [recordedHook, hook].filter((known) => known != null);
 
   const claudeSettingsPath = resolveClaudeSettingsPath(
     options.env,
     options.homeDir,
   );
   const claudeTarget = await resolveWriteTarget(claudeSettingsPath);
+  const knownHooks = [
+    ...recordedHooks(existingConfig, claudeSettingsPath, claudeTarget.realPath),
+    hook,
+  ].filter((known) => known != null);
   const claudeSettings = await readJsonObject(claudeSettingsPath, claudeTarget);
   const raiseRetention = options.raiseRetention !== false;
 
@@ -891,7 +955,9 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
   const now = options.now ?? new Date();
   const appliedChanges: PlannedFileChange[] = [];
 
-  if (options.applySettings !== false) {
+  // With nothing planned there is nothing to confirm, but an unrecorded hook
+  // may still need its ownership record (below).
+  if (options.applySettings !== false || plannedChanges.length === 0) {
     const existingConfig = await readKeepConfig(agentyearHome);
     const backupsByKey = new Map<string, SettingBackup>();
     if (existingConfig !== null) {
@@ -903,11 +969,10 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
       }
     }
 
-    let claudeHookInstalled = existingConfig?.claudeHookInstalled ?? false;
-    let claudeHookEvent = existingConfig?.claudeHookEvent;
-    let claudeHookTargetPath = existingConfig?.claudeHookTargetPath;
-    let claudeHook = existingConfig?.claudeHook;
-    let claudeSettingsPath = existingConfig?.claudeSettingsPath ?? null;
+    const hooksByFile = new Map<string, ClaudeHookRecord>();
+    for (const record of existingConfig?.claudeHooks ?? []) {
+      hooksByFile.set(path.resolve(record.settingsPath), record);
+    }
 
     const changesByFile = new Map<string, PlannedFileChange[]>();
     for (const change of plannedChanges) {
@@ -924,11 +989,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
         schemaVersion: 1,
         updatedAtUtc: now.toISOString(),
         settingsBackups: Array.from(backupsByKey.values()),
-        claudeHookInstalled,
-        claudeHookEvent,
-        claudeHookTargetPath,
-        claudeHook,
-        claudeSettingsPath,
+        claudeHooks: Array.from(hooksByFile.values()),
       });
     };
 
@@ -977,11 +1038,14 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
           }
           const hookList = removeAgentyearHook(rawList ?? [], knownHooks).remaining;
           hookList.push(makeAgentyearHookEntry(hook));
-          claudeHookInstalled = true;
-          claudeHookEvent = CLAUDE_HOOK_EVENT;
-          claudeHook = hook;
-          claudeHookTargetPath = target.realPath;
-          claudeSettingsPath = filePath;
+          // Re-inserted so the most recent install is last, which the legacy fields mirror.
+          hooksByFile.delete(path.resolve(filePath));
+          hooksByFile.set(path.resolve(filePath), {
+            settingsPath: filePath,
+            event: CLAUDE_HOOK_EVENT,
+            hook,
+            targetPath: target.realPath,
+          });
           hooksObj[CLAUDE_HOOK_EVENT] = hookList;
           doc["hooks"] = hooksObj;
           appliedChanges.push(change);
@@ -994,7 +1058,28 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
       await writeSettings(filePath, target, doc);
     }
 
-    if (appliedChanges.length > 0 || existingConfig === null) {
+    // planKeep found the exact hook already in place, so nothing was written. A
+    // build that recorded one profile only may have left it unrecorded; record
+    // it now so uninstall from any profile still reaches it.
+    let recordedOnly = false;
+    if (hook !== null && !plannedChanges.some((change) => change.target === "claude-hook")) {
+      const settingsPath = resolveClaudeSettingsPath(options.env, options.homeDir);
+      if (!hooksByFile.has(path.resolve(settingsPath))) {
+        const target = await resolveWriteTarget(settingsPath);
+        hooksByFile.set(path.resolve(settingsPath), {
+          settingsPath,
+          event: CLAUDE_HOOK_EVENT,
+          hook,
+          targetPath: target.realPath,
+        });
+        recordedOnly = true;
+      }
+    }
+
+    if (
+      recordedOnly ||
+      (options.applySettings !== false && (appliedChanges.length > 0 || existingConfig === null))
+    ) {
       await persistConfig();
     }
   }
@@ -1026,10 +1111,6 @@ export async function runKeepUninstall(
   const revertedChanges: PlannedFileChange[] = [];
   let hookRemoved = false;
 
-  const claudeSettingsPath =
-    existingConfig?.claudeSettingsPath ??
-    resolveClaudeSettingsPath(options.env, options.homeDir);
-
   const backupsByFile = new Map<string, SettingBackup[]>();
   if (existingConfig !== null) {
     for (const backup of existingConfig.settingsBackups) {
@@ -1050,35 +1131,46 @@ export async function runKeepUninstall(
       filesToInspect.set(resolved, first.filePath);
     }
   }
-  // Without an install record, recover only the distinctive exec form in SessionEnd.
-  const recordedInstall = existingConfig?.claudeHookInstalled === true;
-  const hookEvents: readonly ClaudeHookEvent[] =
-    !recordedInstall
-      ? [CLAUDE_HOOK_EVENT]
-      : existingConfig.claudeHookEvent !== undefined
-        ? [existingConfig.claudeHookEvent]
-        : [CLAUDE_HOOK_EVENT, LEGACY_CLAUDE_HOOK_EVENT];
-  const knownHooks = recordedInstall && existingConfig.claudeHook !== undefined ? [existingConfig.claudeHook] : [];
-  const resolvedClaudeSettingsPath = path.resolve(claudeSettingsPath);
-  if (!filesToInspect.has(resolvedClaudeSettingsPath)) {
-    filesToInspect.set(resolvedClaudeSettingsPath, claudeSettingsPath);
+  const hookRecords = existingConfig?.claudeHooks ?? [];
+  const hooksByFile = new Map<string, ClaudeHookRecord>();
+  for (const record of hookRecords) {
+    const resolved = path.resolve(record.settingsPath);
+    hooksByFile.set(resolved, record);
+    if (!filesToInspect.has(resolved)) {
+      filesToInspect.set(resolved, record.settingsPath);
+    }
+  }
+  // Without an install record for the current profile's settings, recover only
+  // the distinctive exec form in its SessionEnd.
+  const currentSettingsPath = resolveClaudeSettingsPath(options.env, options.homeDir);
+  const unrecordedPath = hooksByFile.has(path.resolve(currentSettingsPath))
+    ? null
+    : path.resolve(currentSettingsPath);
+  if (unrecordedPath !== null && !filesToInspect.has(unrecordedPath)) {
+    filesToInspect.set(unrecordedPath, currentSettingsPath);
   }
 
   // Files left untouched because their link no longer leads to what keep
-  // edited; their backups (and the hook record) survive for a rerun.
-  const blockedPaths: string[] = [];
+  // edited, or that could not be read or written; their backups and hook
+  // records survive for a rerun.
+  const failures: string[] = [];
   const keptBackups: SettingBackup[] = [];
-  let hookBlocked = false;
+  const keptHooks: ClaudeHookRecord[] = [];
 
   for (const [resolvedPath, filePath] of filesToInspect.entries()) {
     const fileBackups = backupsByFile.get(resolvedPath) ?? [];
-    const block = (): void => {
-      blockedPaths.push(filePath);
+    const fileHook = hooksByFile.get(resolvedPath);
+    const keep = (message: string): void => {
+      failures.push(message);
       keptBackups.push(...fileBackups);
-      if (recordedInstall && resolvedPath === resolvedClaudeSettingsPath) {
-        hookBlocked = true;
+      if (fileHook !== undefined) {
+        keptHooks.push(fileHook);
       }
     };
+    const block = (): void =>
+      keep(
+        `Left "${filePath}" untouched: its symbolic link is dangling, unsafe to edit, or no longer points to the file keep edited. Fix or remove the link, then rerun \`agentyear keep --uninstall\`.`,
+      );
 
     let target: WriteTarget;
     try {
@@ -1088,22 +1180,37 @@ export async function runKeepUninstall(
       block();
       continue;
     }
+    // Before the missing-file check: a repointed link to a folder without the
+    // file is a move, not a deletion.
+    if (targetMoved(existingConfig, filePath, target)) {
+      block();
+      continue;
+    }
     if (!(await pathExists(target.path))) {
       if (await reachesDanglingLink(filePath)) {
         block();
       }
       continue;
     }
-    if (targetMoved(existingConfig, filePath, target)) {
-      block();
+
+    let doc: Record<string, unknown>;
+    try {
+      doc = (await readJsonObject(filePath, target)).data;
+    } catch (error) {
+      keep(`${error instanceof Error ? error.message : String(error)} Left it untouched; fix it, then rerun \`agentyear keep --uninstall\`.`);
       continue;
     }
-
-    const loaded = await readJsonObject(filePath, target);
-    const doc = loaded.data;
+    const knownHooks = recordedHooks(existingConfig, filePath, target.realPath);
     let fileDirty = false;
 
-    if (resolvedPath === resolvedClaudeSettingsPath) {
+    if (fileHook !== undefined || resolvedPath === unrecordedPath) {
+      const recordedInstall = fileHook !== undefined;
+      const hookEvents: readonly ClaudeHookEvent[] =
+        fileHook === undefined
+          ? [CLAUDE_HOOK_EVENT]
+          : fileHook.event !== undefined
+            ? [fileHook.event]
+            : [CLAUDE_HOOK_EVENT, LEGACY_CLAUDE_HOOK_EVENT];
       for (const event of hookEvents) {
         const rawHooks = doc["hooks"];
         if (!isRecord(rawHooks) || !Array.isArray(rawHooks[event])) {
@@ -1187,7 +1294,11 @@ export async function runKeepUninstall(
     }
 
     if (fileDirty && !dryRun) {
-      await writeSettings(filePath, target, doc);
+      try {
+        await writeSettings(filePath, target, doc);
+      } catch (error) {
+        keep(`${error instanceof Error ? error.message : String(error)} Rerun \`agentyear keep --uninstall\`.`);
+      }
     }
   }
 
@@ -1196,28 +1307,13 @@ export async function runKeepUninstall(
       schemaVersion: 1,
       updatedAtUtc: now.toISOString(),
       settingsBackups: keptBackups,
-      claudeHookInstalled: hookBlocked,
-      ...(hookBlocked
-        ? {
-            claudeHookEvent: existingConfig.claudeHookEvent,
-            claudeHook: existingConfig.claudeHook,
-            claudeHookTargetPath: existingConfig.claudeHookTargetPath,
-          }
-        : {}),
-      claudeSettingsPath: hookBlocked ? existingConfig.claudeSettingsPath : null,
+      claudeHooks: keptHooks,
     };
     await writeKeepConfig(agentyearHome, clearedConfig);
   }
 
-  if (blockedPaths.length > 0) {
-    throw new Error(
-      blockedPaths
-        .map(
-          (filePath) =>
-            `Left "${filePath}" untouched: its symbolic link is dangling, unsafe to edit, or no longer points to the file keep edited. Fix or remove the link, then rerun \`agentyear keep --uninstall\`.`,
-        )
-        .join("\n"),
-    );
+  if (failures.length > 0) {
+    throw new Error(failures.join("\n"));
   }
 
   return {

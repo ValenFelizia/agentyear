@@ -71,7 +71,7 @@ With a global install (`npm i -g agentyear`), the hook runs that copy by absolut
 
 `--raise-retention` also raises the retention settings (`cleanupPeriodDays` to 365 in Claude Code, `usageHistoryRetentionDays` to unlimited in T3 Code). That catches sessions the hook missed, but the Claude Code change keeps a year of full transcripts on disk: tool results verbatim, including file contents, command output and anything pasted into a session, such as a secret. Transcripts can reach hundreds of MB on busy projects, and old sessions keep showing up in `--resume`. The planned diff repeats this before you confirm. `--no-hook` skips the hook and only snapshots what is on disk now.
 
-Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the diff, and then run `npx agentyear keep --yes`. `npx agentyear keep --uninstall` reverts only the settings `keep` changed, removes the hook, and keeps the ledger.
+Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the diff, and then run `npx agentyear keep --yes`. `npx agentyear keep --uninstall` reverts only the settings `keep` changed, removes the hook, and keeps the ledger. Before downgrading agentyear, run `agentyear keep --uninstall` with this version to remove the hook from every Claude profile.
 
 ## Private by design
 
