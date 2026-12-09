@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeSubscriptionRoi } from "../../src/domain/plans.js";
+import { computeSubscriptionRoi, detectPlanSuggestions } from "../../src/domain/plans.js";
 import type { PeriodTokens, ProviderId } from "../../src/domain/types.js";
 
 /** A 2026 `byMonth` where the given providers recorded usage in the given months. */
@@ -70,5 +70,38 @@ describe("computeSubscriptionRoi", () => {
     expect(computeSubscriptionRoi(plans, EVERY_MONTH, 120)).toBeNull();
     expect(computeSubscriptionRoi([], EVERY_MONTH, 120)).toBeNull();
     expect(computeSubscriptionRoi([{ ...plans[0]!, monthlyUsd: 20 }], EVERY_MONTH, null)).toBeNull();
+  });
+});
+
+describe("detectPlanSuggestions", () => {
+  const codexIn = (...months: string[]) => byMonth({ codex: months });
+
+  it("carries a month's tier over from the nearest month that recorded one, even when it came before", () => {
+    const suggestions = detectPlanSuggestions(codexIn("2026-02", "2026-03", "2026-06"), {
+      codexPlanTypes: { "2026-02": { plus: 3 }, "2026-06": { pro: 2 } },
+    });
+    // March is one month after February's Plus and three before June's Pro.
+    expect(suggestions).toEqual([
+      { planId: "chatgpt-plus", source: "codex-logs", months: ["2026-02", "2026-03"], inferredMonths: ["2026-03"] },
+      { planId: "chatgpt-pro", source: "codex-logs", months: ["2026-06"], inferredMonths: [] },
+    ]);
+  });
+
+  it("breaks a tie toward the later month", () => {
+    const suggestions = detectPlanSuggestions(codexIn("2026-04"), {
+      codexPlanTypes: { "2026-03": { plus: 1 }, "2026-05": { pro: 1 } },
+    });
+    expect(suggestions).toEqual([
+      { planId: "chatgpt-pro", source: "codex-logs", months: ["2026-04"], inferredMonths: ["2026-04"] },
+    ]);
+  });
+
+  it("lets the previous December inform January", () => {
+    const suggestions = detectPlanSuggestions(codexIn("2026-01"), {
+      codexPlanTypes: { "2025-12": { plus: 4 }, "2026-09": { pro: 1 } },
+    });
+    expect(suggestions).toEqual([
+      { planId: "chatgpt-plus", source: "codex-logs", months: ["2026-01"], inferredMonths: ["2026-01"] },
+    ]);
   });
 });

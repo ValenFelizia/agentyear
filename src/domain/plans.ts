@@ -94,31 +94,43 @@ function dominantPlanType(counts: Readonly<Record<string, number>>): string | nu
   return best;
 }
 
+/** Months since year 0, so distances cross year boundaries. */
+function monthIndex(month: LocalMonth): number {
+  return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+}
+
 function detectCodexPlans(
-  yearMonths: ReadonlySet<LocalMonth>,
+  year: number,
   months: readonly LocalMonth[],
   planTypes: Readonly<Record<LocalMonth, Readonly<Record<string, number>>>>,
 ): PlanSuggestion[] {
+  // The adjacent years count too, so December can inform the next January.
   const observed = new Map<LocalMonth, string>();
   for (const [month, counts] of Object.entries(planTypes)) {
-    if (!yearMonths.has(month)) continue;
+    if (!isLocalMonth(month) || Math.abs(Number(month.slice(0, 4)) - year) > 1) continue;
     const planType = dominantPlanType(counts);
     if (planType !== null) observed.set(month, planType);
   }
-  const observedMonths = [...observed.keys()].sort();
-  if (observedMonths.length === 0) return [];
+  if (observed.size === 0) return [];
+
+  /** Older Codex logs lack plan_type, so a month takes the tier of the nearest month that recorded one, the later on a tie. */
+  const nearestTier = (month: LocalMonth): string => {
+    let best: LocalMonth | null = null;
+    let bestDistance = Infinity;
+    for (const candidate of observed.keys()) {
+      const distance = Math.abs(monthIndex(candidate) - monthIndex(month));
+      if (distance < bestDistance || (distance === bestDistance && candidate > best!)) {
+        best = candidate;
+        bestDistance = distance;
+      }
+    }
+    return observed.get(best!)!;
+  };
 
   const byPlan = new Map<string, { months: LocalMonth[]; inferredMonths: LocalMonth[] }>();
   for (const month of months) {
-    let planType = observed.get(month);
-    let inferred = false;
-    if (planType === undefined) {
-      // Older Codex logs lack plan_type, so the month takes the nearest recorded
-      // tier: the earliest one after it, else the latest one before it.
-      const source = observedMonths.find((m) => m > month) ?? observedMonths.at(-1)!;
-      planType = observed.get(source)!;
-      inferred = true;
-    }
+    const inferred = !observed.has(month);
+    const planType = observed.get(month) ?? nearestTier(month);
     const planId = CODEX_PLAN_IDS[planType];
     if (planId === undefined) continue;
     const entry = byPlan.get(planId) ?? { months: [], inferredMonths: [] };
@@ -139,10 +151,8 @@ export function detectPlanSuggestions(
 ): PlanSuggestion[] {
   const suggestions: PlanSuggestion[] = [];
   if (signals.codexPlanTypes !== undefined) {
-    const yearMonths = new Set(byMonth.map((period) => period.period));
-    suggestions.push(
-      ...detectCodexPlans(yearMonths, activeMonths(byMonth, "codex"), signals.codexPlanTypes),
-    );
+    const year = byMonth[0] === undefined ? NaN : Number(byMonth[0].period.slice(0, 4));
+    suggestions.push(...detectCodexPlans(year, activeMonths(byMonth, "codex"), signals.codexPlanTypes));
   }
   const claude = signals.claudeSubscription;
   if (claude !== undefined) {
