@@ -10,17 +10,11 @@ export interface NoteInputs {
   readonly activityByDay: ActivityByDay;
 }
 
-export interface NoteCandidate {
-  readonly id: NoteId;
-  readonly line: string;
-  readonly value: number;
-  readonly strength: number;
-}
+/** `restates` names a persona whose line already states this fact, so the card skips the note under it. */
+export type NoteCandidate = Note;
 
 export interface NoteRule {
   readonly id: NoteId;
-  /** A persona whose line already states this note's fact, so the card skips the note under it. */
-  readonly restates?: PersonaId;
   /** Null when the fact is missing or too weak to be worth a line. */
   readonly evaluate: (inputs: NoteInputs) => NoteCandidate | null;
 }
@@ -80,7 +74,6 @@ function namedModelsWithOutput(report: NoteInputs["report"]) {
 export const NOTE_RULES: readonly NoteRule[] = [
   {
     id: "multi-agent-days",
-    restates: "multi-agent-conductor",
     evaluate: ({ report, activityByDay }) => {
       let multi = 0;
       for (const providers of activityByDay.values()) if (providers.size >= 2) multi += 1;
@@ -90,6 +83,7 @@ export const NOTE_RULES: readonly NoteRule[] = [
         line: `You used 2 or more agents on ${days(multi)}. Quite the ensemble.`,
         value: multi,
         strength: ramp(multi / report.activeDays, 0.1, 0.7),
+        restates: "multi-agent-conductor",
       };
     },
   },
@@ -128,17 +122,19 @@ export const NOTE_RULES: readonly NoteRule[] = [
   },
   {
     id: "model-loyalty",
-    restates: "loyalist",
     evaluate: ({ report }) => {
       const top = namedModelsWithOutput(report)[0];
       if (top === undefined || top.share < LOYALTY_MIN_SHARE) return null;
       // Floor, so 99.6% never reads as all of it.
       const percent = Math.floor(top.share * 100);
+      // Loyalist names a model's share only with a single agent; across agents it names the agent's.
+      const singleAgent = report.providers.filter((p) => p.tokens.outputTokens > 0).length === 1;
       return {
         id: "model-loyalty",
         line: `${percent}% of your output came from one model. You know what you like.`,
         value: percent,
         strength: ramp(top.share, LOYALTY_MIN_SHARE, 1),
+        ...(singleAgent ? { restates: "loyalist" as const } : {}),
       };
     },
   },
@@ -166,8 +162,7 @@ export function deriveNotes(inputs: NoteInputs): Note[] {
   const notes: Note[] = [];
   for (const rule of NOTE_RULES) {
     const candidate = rule.evaluate(inputs);
-    if (candidate === null) continue;
-    notes.push(rule.restates === undefined ? candidate : { ...candidate, restates: rule.restates });
+    if (candidate !== null) notes.push(candidate);
   }
   // Array sort is stable, so equal strengths keep table order.
   return notes.sort((a, b) => b.strength - a.strength);

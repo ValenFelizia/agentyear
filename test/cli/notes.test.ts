@@ -140,3 +140,19 @@ it("says no model passed a share only when nearly all output names its model", a
   expect(report.models.find((m) => m.model === "unknown")?.share).toBeCloseTo(0.6);
   expect(report.notes.map((note) => note.id)).not.toContain("model-hopper");
 });
+
+it("puts the model fact on a Loyalist card whose line names an agent", async () => {
+  const ctx = await fixture();
+  // Codex writes 90% of the output, all with one model; Claude writes the rest.
+  for (const day of ["01", "03", "05", "09", "11", "15", "17", "19", "23"]) {
+    await ctx.codex(`codex-${day}`, `2026-06-${day}T10:00:00Z`, 10_000);
+  }
+  await ctx.claude("claude-25", "2026-06-25T10:00:00Z", 10_000);
+
+  const report = await ctx.recap();
+  expect(report.persona).toMatchObject({ id: "loyalist", line: "Codex wrote 90% of your output." });
+  expect(report.selectedNote).toMatchObject({
+    id: "model-loyalty",
+    line: "90% of your output came from one model. You know what you like.",
+  });
+});
