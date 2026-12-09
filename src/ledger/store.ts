@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import {
+  access,
   lstat,
   mkdir,
   open,
@@ -342,10 +344,22 @@ export interface AtomicWriteOptions {
   /**
    * agentyear's own state: always owner-only, tightening a wider existing
    * file. Otherwise an existing file keeps its permission bits and a new one
-   * is owner-only. A symlink at an ownerOnly path is replaced, never followed,
-   * so agentyear's state cannot be written outside its home.
+   * is owner-only.
    */
   readonly ownerOnly?: boolean;
+}
+
+export interface WriteTarget {
+  /** The file to read and replace: the link's real target when `viaLink`. */
+  readonly path: string;
+  /** The configured path is itself a symbolic link. */
+  readonly viaLink: boolean;
+}
+
+function refuseLink(filePath: string, reason: string): Error {
+  return new Error(
+    `Refusing to edit "${filePath}": it is a symbolic link ${reason}. Fix the link, or apply the change to the file it manages by hand.`,
+  );
 }
 
 /**
@@ -354,38 +368,72 @@ export interface AtomicWriteOptions {
  * non-regular link is refused rather than replaced with a standalone copy.
  * Messages name only `filePath`, never the link's target.
  */
-export async function resolveWriteTarget(filePath: string): Promise<string> {
+export async function resolveWriteTarget(filePath: string): Promise<WriteTarget> {
   try {
     if (!(await lstat(filePath)).isSymbolicLink()) {
-      return filePath;
+      return { path: filePath, viaLink: false };
     }
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
-      return filePath;
+      return { path: filePath, viaLink: false };
     }
     throw error;
   }
-  const refuse = (reason: string): Error =>
-    new Error(
-      `Refusing to edit "${filePath}": it is a symbolic link ${reason}. Fix the link, or apply the change to the file it manages by hand.`,
-    );
   let target: string;
   try {
     target = await realpath(filePath);
   } catch (error) {
     const code = errorCode(error);
-    const reason =
+    throw refuseLink(
+      filePath,
       code === "ELOOP"
         ? "that loops"
-        : code === "ENOENT" || code === "ENOTDIR"
+        : code === "ENOENT"
           ? "whose target is missing"
-          : "whose target cannot be reached";
-    throw refuse(reason);
+          : "whose target cannot be reached",
+    );
   }
-  if (!(await stat(target)).isFile()) {
-    throw refuse("to something other than a regular file");
+  let isFile: boolean;
+  try {
+    isFile = (await stat(target)).isFile();
+  } catch {
+    throw refuseLink(filePath, "whose target cannot be reached");
   }
-  return target;
+  if (!isFile) {
+    throw refuseLink(filePath, "to something other than a regular file");
+  }
+  return { path: target, viaLink: true };
+}
+
+/**
+ * Refuses a linked target that the atomic rename cannot replace as-is: a
+ * read-only folder (a Nix store link) would fail mid-run, and on POSIX a file
+ * owned by another user would change owner.
+ */
+export async function assertReplaceableTarget(
+  filePath: string,
+  target: WriteTarget,
+): Promise<void> {
+  if (!target.viaLink) {
+    return;
+  }
+  try {
+    await access(path.dirname(target.path), fsConstants.W_OK);
+  } catch {
+    throw refuseLink(filePath, "whose target is in a folder agentyear cannot write");
+  }
+  const uid = process.platform === "win32" ? undefined : process.getuid?.();
+  if (uid !== undefined) {
+    let ownerUid: number;
+    try {
+      ownerUid = (await stat(target.path)).uid;
+    } catch {
+      throw refuseLink(filePath, "whose target cannot be reached");
+    }
+    if (ownerUid !== uid) {
+      throw refuseLink(filePath, "whose target is owned by another user");
+    }
+  }
 }
 
 interface ExistingFile {
@@ -409,14 +457,12 @@ async function existingFile(filePath: string): Promise<ExistingFile | null> {
 /** Filesystems without POSIX permissions (vfat, exFAT, some CIFS, FUSE, WSL DrvFS). */
 const CHMOD_UNSUPPORTED = new Set(["ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"]);
 
+/** A link at `filePath` itself is replaced, not followed. */
 export async function atomicWriteFile(
   filePath: string,
   content: string,
   options: AtomicWriteOptions = {},
 ): Promise<void> {
-  if (options.ownerOnly !== true) {
-    filePath = await resolveWriteTarget(filePath);
-  }
   await mkdir(path.dirname(filePath), { recursive: true, mode: PRIVATE_DIR_MODE });
   const existing = options.ownerOnly === true ? null : await existingFile(filePath);
   let mode = existing?.mode ?? PRIVATE_FILE_MODE;
@@ -462,7 +508,7 @@ export async function atomicWriteFile(
   }
 }
 
-function errorCode(error: unknown): unknown {
+export function errorCode(error: unknown): unknown {
   return typeof error === "object" && error !== null && "code" in error
     ? error.code
     : undefined;
