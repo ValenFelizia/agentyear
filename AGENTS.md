@@ -15,5 +15,8 @@
 - Never write raw filesystem paths or repo names to the ledger, terminal JSON, or browser studio payload.
 - Never silently rewrite historical ledger costs when pricing snapshots change, and never bill `reasoningTokens` separately from `outputTokens`.
 
+## Releases
+- `.github/workflows/release.yml` publishes to npm when a `v*` tag is pushed. Never approve a deployment to the `npm` environment and never run `npm publish` locally; the operator approves every release.
+
 ## On-demand references
 - Read `ARCHITECTURE.md` only when starting a new milestone or checking v0.1 scope boundaries.
