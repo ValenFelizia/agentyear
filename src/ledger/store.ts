@@ -910,6 +910,11 @@ export async function upsertLedgerSessions(
             run: { ...updatedRecord.run, ancestorIds: updatedRecord.run?.ancestorIds ?? [], activitySpans },
           };
         }
+        // A row written before daily detail existed picks it up; totals and costs stay.
+        if (sanitizedRecord.dailyTokens !== undefined && updatedRecord.dailyTokens === undefined &&
+            sameUsage(existing.record, sanitizedRecord)) {
+          updatedRecord = { ...updatedRecord, dailyTokens: sanitizedRecord.dailyTokens };
+        }
         if (updatedRecord !== existing.record) {
           recordMap.set(key, { origin: "ledger", record: updatedRecord });
           updated += 1;

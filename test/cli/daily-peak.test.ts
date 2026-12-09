@@ -144,3 +144,57 @@ it("counts legacy ledger rows without daily detail as unattributed and qualifies
   expect(daily.reduce((sum, tokens) => sum + tokens, 0)).toBe(730_000);
   expect(daily[68]).toBe(700_000); // Mar 10, the legacy session's start day
 });
+
+/** Rewrites a month of the ledger as rows written before daily detail existed. */
+async function stripDailyTokens(ledger: string) {
+  const rows = (await readFile(ledger, "utf8")).trim().split("\n").map((r) => JSON.parse(r));
+  await writeFile(ledger, rows.map(({ dailyTokens: _dropped, ...row }) => JSON.stringify(row)).join("\n") + "\n");
+}
+
+it("fills in a legacy ledger row's days on the next snapshot, so the peak stays dated after the transcript is gone", async () => {
+  const ctx = await fixture();
+  await codexRollout(ctx.rolloutDir, "upgraded", [{ at: "2026-03-10T15:00:00Z", output: 700_000 }]);
+  await ctx.run(["snapshot", "--quiet"]);
+  const ledger = await ctx.ledgerFile("2026-03");
+  await stripDailyTokens(ledger);
+  const before = (await readFile(ledger, "utf8")).trim();
+
+  await ctx.run(["snapshot", "--quiet"]);
+  const [row] = (await readFile(ledger, "utf8")).trim().split("\n").map((r) => JSON.parse(r));
+  const { dailyTokens, ...rest } = row;
+  expect(dailyTokens).toEqual({ "2026-03-10": 700_000 });
+  expect(rest).toEqual(JSON.parse(before)); // totals and costs untouched
+
+  await rm(path.join(ctx.rolloutDir, "upgraded.jsonl"));
+  expect(await ctx.recap()).toMatchObject({
+    dailyAttribution: { attributedTokens: 700_000, unattributedTokens: 0 },
+    dailyPeak: { localDay: "2026-03-10", totalTokens: 700_000, qualifier: "record" },
+  });
+});
+
+it("keeps the dated peak when T3 Code's cache dates a session the ledger archived without days", async () => {
+  const ctx = await fixture();
+  const at = "2026-03-10T15:00:00Z";
+  await codexRollout(ctx.rolloutDir, "cached", [{ at, output: 700_000 }]);
+  await ctx.run(["snapshot", "--quiet"]);
+  await stripDailyTokens(await ctx.ledgerFile("2026-03"));
+  await rm(path.join(ctx.rolloutDir, "cached.jsonl"));
+  const userdata = path.join(ctx.homeDir, ".t3", "userdata");
+  await mkdir(userdata, { recursive: true });
+  await writeFile(path.join(userdata, "usage-scan-cache-v18.json"), JSON.stringify({
+    version: 18,
+    models: ["gpt-5-codex"],
+    sessions: ["cached"],
+    coveredSince: { codex: Date.parse("2026-01-01T00:00:00Z") },
+    files: {
+      [path.join(ctx.rolloutDir, "cached.jsonl")]: { p: "codex", r: [[Date.parse(at), 0, 0, 0, 0, 0, 700_000, 0]] },
+    },
+  }));
+
+  expect(await ctx.recap()).toMatchObject({
+    sessionCount: 1,
+    totalTokens: 700_000,
+    dailyAttribution: { attributedTokens: 700_000, unattributedTokens: 0 },
+    dailyPeak: { localDay: "2026-03-10", totalTokens: 700_000 },
+  });
+});
