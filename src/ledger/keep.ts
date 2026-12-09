@@ -1,4 +1,6 @@
-import { lstat, readFile, stat } from "node:fs/promises";
+import { exec } from "node:child_process";
+import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ProviderAdapter } from "../adapters/interface.js";
@@ -23,8 +25,10 @@ import {
   type WriteTarget,
 } from "./store.js";
 import { isRecord } from "../domain/parse.js";
+import { readPackageVersion } from "../version.js";
 
-export const AGENTYEAR_HOOK_COMMAND = "npx --yes agentyear snapshot --quiet";
+/** What the preview shows instead of the absolute-path hook, which holds real paths. */
+const AGENTYEAR_HOOK_DISPLAY = "<node> <agentyear>/dist/cli.js snapshot --quiet";
 /** Fires once per Claude Code session (Stop fires on every assistant turn). */
 type ClaudeHookEvent = "SessionEnd" | "Stop";
 const CLAUDE_HOOK_EVENT: ClaudeHookEvent = "SessionEnd";
@@ -32,9 +36,13 @@ const CLAUDE_HOOK_EVENT: ClaudeHookEvent = "SessionEnd";
 const LEGACY_CLAUDE_HOOK_EVENT: ClaudeHookEvent = "Stop";
 /** Claude Code kills hooks without an explicit timeout after 1.5s on SessionEnd. */
 const CLAUDE_HOOK_TIMEOUT_SECONDS = 60;
-const AGENTYEAR_HOOK_COMMAND_PATTERN =
-  /^(?:npx\s+(?:--yes|-y)\s+)?agentyear\s+snapshot\s+--quiet$/;
-
+/** Builds before v0.1.4 installed `npx --yes agentyear snapshot --quiet`. */
+const LEGACY_NPX_HOOK_PATTERN = /^(?:npx\s+(?:--yes|-y)\s+)?agentyear\s+snapshot\s+--quiet$/;
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+/** The fallback hook: npx pinned to one published version, resolved outside the session's project. */
+const PINNED_NPX_HOOK_PATTERN =
+  /^(?:\$ErrorActionPreference = 'Stop'; Set-Location -LiteralPath '.+'; |cd '.+' && )?npx(?:\.cmd)? --prefer-offline --yes(?: --prefix (?:'.+'|\.))? agentyear@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)? snapshot --quiet$/s;
+const EXEC_HOOK_RUNTIMES = new Set(["node", "node.exe", "bun", "bun.exe"]);
 const CLAUDE_TARGET_CLEANUP_DAYS = 365;
 const T3_TARGET_RETENTION = "unlimited";
 
@@ -62,6 +70,8 @@ export interface KeepConfig {
   readonly claudeHookEvent?: ClaudeHookEvent | undefined;
   /** Real path of the file keep installed its hook in, like `targetPath`. */
   readonly claudeHookTargetPath?: string | undefined;
+  /** The exact hook keep wrote, so replace and uninstall never touch another tool's hook. */
+  readonly claudeHook?: AgentyearHook | undefined;
   readonly claudeSettingsPath: string | null;
 }
 
@@ -73,10 +83,63 @@ export interface PlannedFileChange {
   readonly after: unknown;
 }
 
+/** What keep needs to choose the SessionEnd hook's command. */
+export interface HookLauncher {
+  /** Node or Bun executable running agentyear now. */
+  readonly runtimePath: string;
+  readonly platform: NodeJS.Platform;
+  /** This package's exact version, which the npx fallback pins. */
+  readonly version: string;
+  /** npm's global package root (`npm root -g`), or null when npm is unavailable. */
+  readonly globalRoot: () => Promise<string | null>;
+  /** A global CLI inside this folder is ineligible for the exec hook. */
+  readonly cwd: string;
+  readonly tempDir: string;
+}
+
+/**
+ * The user's own global root. npm hands its config to children as npm_config_*, so
+ * under npx a project's .npmrc `prefix=` would otherwise choose the root.
+ */
+function npmGlobalRoot(env: NodeJS.ProcessEnv, homeDir: string): Promise<string | null> {
+  const userEnv = Object.fromEntries(
+    Object.entries(env).filter(([key]) => !/^(?:npm_.*|prefix|destdir)$/is.test(key)),
+  );
+  return new Promise((resolve) => {
+    exec("npm root -g", { cwd: homeDir, env: userEnv, timeout: 15_000, windowsHide: true }, (error, stdout) => {
+      const root = stdout.trim();
+      resolve(error === null && root.length > 0 ? root : null);
+    });
+  });
+}
+
+export function currentHookLauncher(
+  version: string,
+  env: NodeJS.ProcessEnv,
+  homeDir: string,
+): HookLauncher {
+  return {
+    runtimePath: process.execPath,
+    platform: process.platform,
+    version,
+    globalRoot: () => npmGlobalRoot(env, homeDir),
+    cwd: process.cwd(),
+    tempDir: os.tmpdir(),
+  };
+}
+
+/** The hook keep would write, and the path-free form the preview prints for it. */
+export interface ResolvedHook {
+  readonly hook: AgentyearHook;
+  readonly display: string;
+}
+
 export interface PlanKeepOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDir: string;
   readonly installHook?: boolean | undefined;
+  /** From resolveKeepHook; resolved on this machine when omitted. */
+  readonly hook?: ResolvedHook | undefined;
 }
 
 export interface SnapshotOptions {
@@ -102,6 +165,8 @@ export interface KeepOptions {
   readonly hostTimeZone: string;
   readonly dryRun?: boolean | undefined;
   readonly installHook?: boolean | undefined;
+  /** From resolveKeepHook; resolved on this machine when omitted. */
+  readonly hook?: ResolvedHook | undefined;
   readonly applySettings?: boolean | undefined;
   readonly now?: Date | undefined;
   readonly adapters?: readonly ProviderAdapter[] | undefined;
@@ -245,27 +310,31 @@ async function readJsonObject(
   return { exists: true, data: { ...parsed } };
 }
 
-function isAgentyearCommandHook(item: unknown): boolean {
+/** A Claude Code command hook; `args` makes Claude Code spawn `command` directly, with no shell. */
+interface AgentyearHook {
+  readonly command: string;
+  readonly args?: readonly string[];
+  /** Claude Code's per-hook shell for the shell form; unset means sh, or Git Bash on Windows. */
+  readonly shell?: "powershell";
+}
+
+function isAgentyearHookShape(value: unknown): value is AgentyearHook {
   return (
-    isRecord(item) &&
-    item["type"] === "command" &&
-    typeof item["command"] === "string" &&
-    AGENTYEAR_HOOK_COMMAND_PATTERN.test(item["command"].trim())
+    isRecord(value) &&
+    typeof value["command"] === "string" &&
+    (value["args"] === undefined ||
+      (Array.isArray(value["args"]) && value["args"].every((arg) => typeof arg === "string"))) &&
+    (value["shell"] === undefined || value["shell"] === "powershell")
   );
 }
 
-function hasAgentyearHook(entries: readonly unknown[]): boolean {
-  for (const entry of entries) {
-    if (isAgentyearCommandHook(entry)) {
-      return true;
-    }
-    if (isRecord(entry) && Array.isArray(entry["hooks"])) {
-      if (entry["hooks"].some((hook) => isAgentyearCommandHook(hook))) {
-        return true;
-      }
-    }
-  }
-  return false;
+function isSameHook(item: unknown, hook: AgentyearHook): boolean {
+  return (
+    isRecord(item) &&
+    item["command"] === hook.command &&
+    isDeepStrictEqual(item["args"], hook.args) &&
+    item["shell"] === hook.shell
+  );
 }
 
 function countHooks(entries: readonly unknown[]): number {
@@ -277,19 +346,142 @@ function countHooks(entries: readonly unknown[]): number {
   return count;
 }
 
-function makeAgentyearHookEntry(): Record<string, unknown> {
+function isAgentyearCliPath(entry: string): boolean {
+  return entry.endsWith("/agentyear/dist/cli.js") || entry.endsWith("\\agentyear\\dist\\cli.js");
+}
+
+/** The exec form keep writes for a global install, recognized even when config.json lost its record. */
+function isExecFormHook(command: string, args: unknown): boolean {
+  if (!Array.isArray(args) || args.length !== 3) return false;
+  const [entry, snapshot, quiet] = args as unknown[];
+  const runtime = command.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+  return (
+    typeof entry === "string" &&
+    (path.posix.isAbsolute(entry) || path.win32.isAbsolute(entry)) &&
+    isAgentyearCliPath(entry) &&
+    snapshot === "snapshot" &&
+    quiet === "--quiet" &&
+    EXEC_HOOK_RUNTIMES.has(runtime)
+  );
+}
+
+/** Only hooks agentyear wrote: an exact known hook, its exec form, or one of its path-free npx forms. */
+function isAgentyearCommandHook(
+  item: unknown,
+  known: readonly AgentyearHook[],
+  includeShell = true,
+): boolean {
+  if (!isRecord(item) || item["type"] !== "command" || typeof item["command"] !== "string") {
+    return false;
+  }
+  if (known.some((hook) => isSameHook(item, hook))) return true;
+  if (item["args"] !== undefined) return isExecFormHook(item["command"], item["args"]);
+  if (!includeShell) return false;
+  const command = item["command"].trim();
+  return LEGACY_NPX_HOOK_PATTERN.test(command) || PINNED_NPX_HOOK_PATTERN.test(command);
+}
+
+function agentyearCommandHooks(entries: readonly unknown[], known: readonly AgentyearHook[]): unknown[] {
+  return entries.flatMap((entry) => {
+    if (isAgentyearCommandHook(entry, known)) return [entry];
+    if (isRecord(entry) && Array.isArray(entry["hooks"])) {
+      return entry["hooks"].filter((hook) => isAgentyearCommandHook(hook, known));
+    }
+    return [];
+  });
+}
+
+function isInside(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return !(rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel));
+}
+
+function isTemporary(target: string, tempDir: string): boolean {
+  return isInside(tempDir, target) || target.split(/[\\/]/).some((segment) => segment.toLowerCase() === "_npx");
+}
+
+/**
+ * A global install runs by absolute path in exec form, so no shell quotes the paths.
+ * Otherwise npx runs one pinned, immutable version, with --prefix keeping npm from
+ * resolving a copy inside the project the session ran in.
+ */
+export async function resolveKeepHook(
+  env: NodeJS.ProcessEnv,
+  homeDir: string,
+  launcher: HookLauncher,
+): Promise<ResolvedHook> {
+  const realOrRaw = (target: string) => realpath(target).catch(() => target);
+  const [runtime, cwd, tempDir, realHome] = await Promise.all([
+    realOrRaw(launcher.runtimePath),
+    realOrRaw(launcher.cwd),
+    realOrRaw(launcher.tempDir),
+    realOrRaw(homeDir),
+  ]);
+  // A project folder can hold a planted copy. Home and its ancestors are not
+  // projects, and nvm or ~/.npm-global keep the user's own install under home.
+  const inProject = (target: string) => isInside(cwd, target) && !isInside(cwd, realHome);
+  const root = await launcher.globalRoot();
+  const globalCli =
+    root === null
+      ? null
+      : await realpath(path.join(root, "agentyear", "dist", "cli.js")).catch(() => null);
+  if (
+    globalCli !== null &&
+    // Uninstall recognizes an unrecorded exec hook by this suffix, so a linked
+    // checkout under another folder name takes the npx form instead.
+    isAgentyearCliPath(globalCli) &&
+    !inProject(globalCli) &&
+    !isTemporary(globalCli, tempDir) &&
+    !isTemporary(runtime, tempDir)
+  ) {
+    return { hook: { command: runtime, args: [globalCli, "snapshot", "--quiet"] }, display: AGENTYEAR_HOOK_DISPLAY };
+  }
+
+  if (!EXACT_VERSION.test(launcher.version)) {
+    throw new Error("keep --hook could not read agentyear's own version to pin the hook.");
+  }
+  const pinned = `agentyear@${launcher.version} snapshot --quiet`;
+  const display = `npx … ${pinned}`;
+  const agentyearHome = resolveAgentyearHome(env, homeDir);
+  if (launcher.platform === "win32") {
+    // Git Bash is optional on Windows and PowerShell always ships, so pin the shell.
+    // PowerShell reads all four of these as single quotes; doubling escapes each.
+    const home = `'${agentyearHome.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`;
+    // npx.cmd, not npx: PowerShell would pick npx.ps1, which a Restricted execution policy blocks.
+    // cmd.exe re-parses npx.cmd's arguments, so the home path reaches npm only as the working folder.
+    return {
+      hook: {
+        command: `$ErrorActionPreference = 'Stop'; Set-Location -LiteralPath ${home}; npx.cmd --prefer-offline --yes --prefix . ${pinned}`,
+        shell: "powershell",
+      },
+      display,
+    };
+  }
+  const home = `'${agentyearHome.replaceAll("'", "'\\''")}'`;
+  // npm puts the working folder's node_modules/.bin on PATH, where a project could
+  // plant the `node` that the CLI's shebang picks, so run from agentyear's home.
+  return { hook: { command: `cd ${home} && npx --prefer-offline --yes --prefix . ${pinned}` }, display };
+}
+
+function makeAgentyearHookEntry(hook: AgentyearHook): Record<string, unknown> {
   return {
     hooks: [
       {
         type: "command",
-        command: AGENTYEAR_HOOK_COMMAND,
+        command: hook.command,
+        ...(hook.args !== undefined ? { args: hook.args } : {}),
+        ...(hook.shell !== undefined ? { shell: hook.shell } : {}),
         timeout: CLAUDE_HOOK_TIMEOUT_SECONDS,
       },
     ],
   };
 }
 
-function removeAgentyearHook(entries: readonly unknown[]): {
+function removeAgentyearHook(
+  entries: readonly unknown[],
+  known: readonly AgentyearHook[],
+  includeShell = true,
+): {
   readonly removed: boolean;
   readonly remaining: unknown[];
 } {
@@ -297,7 +489,7 @@ function removeAgentyearHook(entries: readonly unknown[]): {
   const remaining: unknown[] = [];
 
   for (const entry of entries) {
-    if (isAgentyearCommandHook(entry)) {
+    if (isAgentyearCommandHook(entry, known, includeShell)) {
       removed = true;
       continue;
     }
@@ -305,7 +497,7 @@ function removeAgentyearHook(entries: readonly unknown[]): {
     if (isRecord(entry) && Array.isArray(entry["hooks"])) {
       const innerHooks = entry["hooks"];
       const filteredInner = innerHooks.filter(
-        (hook) => !isAgentyearCommandHook(hook),
+        (hook) => !isAgentyearCommandHook(hook, known, includeShell),
       );
       if (filteredInner.length !== innerHooks.length) {
         removed = true;
@@ -394,6 +586,7 @@ async function readKeepConfig(
       typeof parsed["claudeHookTargetPath"] === "string"
         ? parsed["claudeHookTargetPath"]
         : undefined,
+    claudeHook: isAgentyearHookShape(parsed["claudeHook"]) ? parsed["claudeHook"] : undefined,
     claudeSettingsPath: parsed["claudeSettingsPath"],
   };
 }
@@ -468,10 +661,29 @@ function assertSameTarget(
 export async function planKeepChanges(
   options: PlanKeepOptions,
 ): Promise<readonly PlannedFileChange[]> {
+  return (await planKeep(options)).changes;
+}
+
+async function planKeep(options: PlanKeepOptions): Promise<{
+  readonly changes: readonly PlannedFileChange[];
+  readonly hook: AgentyearHook | null;
+  readonly knownHooks: readonly AgentyearHook[];
+}> {
   const planned: PlannedFileChange[] = [];
-  const existingConfig = await readKeepConfig(
-    resolveAgentyearHome(options.env, options.homeDir),
-  );
+  const agentyearHome = resolveAgentyearHome(options.env, options.homeDir);
+  const existingConfig = await readKeepConfig(agentyearHome);
+  const resolved =
+    options.installHook === true
+      ? (options.hook ??
+        (await resolveKeepHook(
+          options.env,
+          options.homeDir,
+          currentHookLauncher(await readPackageVersion(), options.env, options.homeDir),
+        )))
+      : null;
+  const hook = resolved?.hook ?? null;
+  const recordedHook = existingConfig?.claudeHook;
+  const knownHooks = [recordedHook, hook].filter((known) => known != null);
 
   const claudeSettingsPath = resolveClaudeSettingsPath(
     options.env,
@@ -496,7 +708,7 @@ export async function planKeepChanges(
     });
   }
 
-  if (options.installHook === true) {
+  if (resolved !== null && hook !== null) {
     const existingHooks = claudeSettings.data["hooks"];
     if (existingHooks !== undefined && !isRecord(existingHooks)) {
       throw new Error(
@@ -512,15 +724,22 @@ export async function planKeepChanges(
     }
 
     const currentList = existingList ?? [];
-    if (!hasAgentyearHook(currentList)) {
+    const installed = agentyearCommandHooks(currentList, knownHooks);
+    const upToDate =
+      installed.length === 1 && isSameHook(installed[0], hook);
+    if (!upToDate) {
       planned.push({
         target: "claude-hook",
         filePath: claudeSettingsPath,
-        description: `Install Claude Code ${CLAUDE_HOOK_EVENT} hook "${AGENTYEAR_HOOK_COMMAND}"${throughLink(claudeTarget)}`,
+        description:
+          installed.length === 0
+            ? `Install Claude Code ${CLAUDE_HOOK_EVENT} hook "${resolved.display}"${throughLink(claudeTarget)}`
+            : `Replace the existing agentyear ${CLAUDE_HOOK_EVENT} hook with "${resolved.display}"${throughLink(claudeTarget)}`,
+        // Counts only: other hooks can carry secrets, and agentyear's own may carry paths.
         before: { existingHooks: countHooks(currentList) },
         after: {
-          existingHooks: countHooks(currentList),
-          added: makeAgentyearHookEntry(),
+          existingHooks: countHooks(removeAgentyearHook(currentList, knownHooks).remaining),
+          added: resolved.display,
         },
       });
     }
@@ -553,7 +772,7 @@ export async function planKeepChanges(
     }
   }
 
-  return planned;
+  return { changes: planned, hook, knownHooks };
 }
 
 export async function runSnapshot(
@@ -646,10 +865,11 @@ export async function runSnapshot(
 }
 
 export async function runKeep(options: KeepOptions): Promise<KeepResult> {
-  const plannedChanges = await planKeepChanges({
+  const { changes: plannedChanges, hook, knownHooks } = await planKeep({
     env: options.env,
     homeDir: options.homeDir,
     installHook: options.installHook,
+    hook: options.hook,
   });
 
   if (options.dryRun === true) {
@@ -680,6 +900,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
     let claudeHookInstalled = existingConfig?.claudeHookInstalled ?? false;
     let claudeHookEvent = existingConfig?.claudeHookEvent;
     let claudeHookTargetPath = existingConfig?.claudeHookTargetPath;
+    let claudeHook = existingConfig?.claudeHook;
     let claudeSettingsPath = existingConfig?.claudeSettingsPath ?? null;
 
     const changesByFile = new Map<string, PlannedFileChange[]>();
@@ -700,6 +921,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
         claudeHookInstalled,
         claudeHookEvent,
         claudeHookTargetPath,
+        claudeHook,
         claudeSettingsPath,
       });
     };
@@ -732,7 +954,7 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
         } else if (change.target === "t3-settings") {
           applySetting("usageHistoryRetentionDays", T3_TARGET_RETENTION);
           appliedChanges.push(change);
-        } else if (change.target === "claude-hook") {
+        } else if (change.target === "claude-hook" && hook !== null) {
           const rawHooks = doc["hooks"];
           if (rawHooks !== undefined && !isRecord(rawHooks)) {
             throw new Error(
@@ -747,14 +969,13 @@ export async function runKeep(options: KeepOptions): Promise<KeepResult> {
               `Expected "hooks.${CLAUDE_HOOK_EVENT}" to be an array in "${filePath}".`,
             );
           }
-          const hookList: unknown[] = rawList !== undefined ? [...rawList] : [];
-          if (!hasAgentyearHook(hookList)) {
-            hookList.push(makeAgentyearHookEntry());
-            claudeHookInstalled = true;
-            claudeHookEvent = CLAUDE_HOOK_EVENT;
-            claudeHookTargetPath = target.realPath;
-            claudeSettingsPath = filePath;
-          }
+          const hookList = removeAgentyearHook(rawList ?? [], knownHooks).remaining;
+          hookList.push(makeAgentyearHookEntry(hook));
+          claudeHookInstalled = true;
+          claudeHookEvent = CLAUDE_HOOK_EVENT;
+          claudeHook = hook;
+          claudeHookTargetPath = target.realPath;
+          claudeSettingsPath = filePath;
           hooksObj[CLAUDE_HOOK_EVENT] = hookList;
           doc["hooks"] = hooksObj;
           appliedChanges.push(change);
@@ -823,19 +1044,18 @@ export async function runKeepUninstall(
       filesToInspect.set(resolved, first.filePath);
     }
   }
-  // Only remove a hook keep itself installed; a user-added one stays.
-  const removeHook = existingConfig?.claudeHookInstalled === true;
-  // Only touch the event keep recorded, so a user's own Stop hook survives.
-  // Configs from older builds lack the record and fall back to both events.
+  // Without an install record, recover only the distinctive exec form in SessionEnd.
+  const recordedInstall = existingConfig?.claudeHookInstalled === true;
   const hookEvents: readonly ClaudeHookEvent[] =
-    existingConfig?.claudeHookEvent !== undefined
-      ? [existingConfig.claudeHookEvent]
-      : [CLAUDE_HOOK_EVENT, LEGACY_CLAUDE_HOOK_EVENT];
+    !recordedInstall
+      ? [CLAUDE_HOOK_EVENT]
+      : existingConfig.claudeHookEvent !== undefined
+        ? [existingConfig.claudeHookEvent]
+        : [CLAUDE_HOOK_EVENT, LEGACY_CLAUDE_HOOK_EVENT];
+  const knownHooks = recordedInstall && existingConfig.claudeHook !== undefined ? [existingConfig.claudeHook] : [];
   const resolvedClaudeSettingsPath = path.resolve(claudeSettingsPath);
-  if (removeHook) {
-    if (!filesToInspect.has(resolvedClaudeSettingsPath)) {
-      filesToInspect.set(resolvedClaudeSettingsPath, claudeSettingsPath);
-    }
+  if (!filesToInspect.has(resolvedClaudeSettingsPath)) {
+    filesToInspect.set(resolvedClaudeSettingsPath, claudeSettingsPath);
   }
 
   // Files left untouched because their link no longer leads to what keep
@@ -849,7 +1069,7 @@ export async function runKeepUninstall(
     const block = (): void => {
       blockedPaths.push(filePath);
       keptBackups.push(...fileBackups);
-      if (removeHook && resolvedPath === resolvedClaudeSettingsPath) {
+      if (recordedInstall && resolvedPath === resolvedClaudeSettingsPath) {
         hookBlocked = true;
       }
     };
@@ -877,14 +1097,14 @@ export async function runKeepUninstall(
     const doc = loaded.data;
     let fileDirty = false;
 
-    if (removeHook && resolvedPath === resolvedClaudeSettingsPath) {
+    if (resolvedPath === resolvedClaudeSettingsPath) {
       for (const event of hookEvents) {
         const rawHooks = doc["hooks"];
         if (!isRecord(rawHooks) || !Array.isArray(rawHooks[event])) {
           continue;
         }
         const beforeList = rawHooks[event];
-        const { removed, remaining } = removeAgentyearHook(beforeList);
+        const { removed, remaining } = removeAgentyearHook(beforeList, knownHooks, recordedInstall);
         if (!removed) {
           continue;
         }
@@ -906,11 +1126,8 @@ export async function runKeepUninstall(
         revertedChanges.push({
           target: "claude-hook",
           filePath,
-          description: `Remove Claude Code ${event} hook "${AGENTYEAR_HOOK_COMMAND}"`,
-          before: {
-            existingHooks: countHooks(remaining),
-            removed: AGENTYEAR_HOOK_COMMAND,
-          },
+          description: `Remove the agentyear Claude Code ${event} hook`,
+          before: { existingHooks: countHooks(beforeList) },
           after: { existingHooks: countHooks(remaining) },
         });
       }
@@ -977,6 +1194,7 @@ export async function runKeepUninstall(
       ...(hookBlocked
         ? {
             claudeHookEvent: existingConfig.claudeHookEvent,
+            claudeHook: existingConfig.claudeHook,
             claudeHookTargetPath: existingConfig.claudeHookTargetPath,
           }
         : {}),
