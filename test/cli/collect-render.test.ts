@@ -9,7 +9,7 @@ import { combineCollections, parseCollectBundle } from "../../src/collect/bundle
 import { aggregateRecap } from "../../src/domain/aggregate.js";
 import type { RecapReport } from "../../src/domain/types.js";
 import { machineStateDir } from "../../src/collect/machine.js";
-import { findBrowser } from "../../src/studio/browser.js";
+import { exportStudioPng, findBrowser } from "../../src/studio/browser.js";
 import { startStudioServer } from "../../src/studio/server.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -349,6 +349,25 @@ describe("collect and render across machines", () => {
 });
 
 const browserPath = await findBrowser(process.env);
+
+// Windows cannot spawn a script without a shell, so the hanging fake browser is POSIX only.
+describe.skipIf(process.platform === "win32")("render with a browser that never answers", () => {
+  it("gives up at the deadline, stops the browser and removes its profile", async () => {
+    const { desktop } = await twoMachines();
+    const report = await desktop.recap();
+    const fake = path.join(await tempDir("agentyear-fake-browser-"), "browser");
+    await writeFile(fake, "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+    const before = new Set(await readdir(os.tmpdir()));
+    const started = Date.now();
+    await expect(exportStudioPng({
+      report, namesHidden: false, browserPath: fake, out: { dir: await tempDir("agentyear-render-") },
+      view: "persona", format: "story", theme: "receipt", hideUsd: true, timeoutMs: 500,
+    })).rejects.toThrow(/Timed out/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    const left = (await readdir(os.tmpdir())).filter((name) => !before.has(name) && name.startsWith("agentyear-browser-"));
+    expect(left).toEqual([]);
+  }, 60_000);
+});
 
 describe.skipIf(browserPath === null)("render with a headless browser", () => {
   it("drives the browser over a pipe and never opens a DevTools port", async () => {

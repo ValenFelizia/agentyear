@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import type { RecapReport } from "../domain/types.js";
-import { startStudioServer } from "./server.js";
+import { startStudioServer, type StudioServerHandle } from "./server.js";
 
 export const BROWSER_ENV = "AGENTYEAR_BROWSER";
 
@@ -303,86 +303,144 @@ export interface ExportStudioPngOptions extends CardOptions {
 export async function exportStudioPng(options: ExportStudioPngOptions): Promise<string> {
   const timeoutMs = options.timeoutMs ?? 60_000;
   const profileDir = await mkdtemp(path.join(os.tmpdir(), "agentyear-browser-"));
-  const downloadDir = path.join(profileDir, "downloads");
-  await mkdir(downloadDir);
-  const studio = await startStudioServer({ report: options.report, namesHidden: options.namesHidden });
-  let child: ChildProcess | null = null;
-  let cdp: CdpConnection | null = null;
-  let bunPipes: readonly PipeEnd[] = [];
+  const state: ExportState = { closed: false, timedOut: false, studio: null, child: null, cdp: null, pipes: [] };
+  let timer: NodeJS.Timeout | undefined;
   try {
-    // Bun on Windows never delivers writes to an extra stdio pipe, so it hands the browser named-pipe ends instead.
-    bunPipes = process.versions["bun"] !== undefined && process.platform === "win32"
-      ? [await namedPipeEnd(), await namedPipeEnd()]
-      : [];
-    child = spawn(options.browserPath, [
-      "--headless=new",
-      "--remote-debugging-pipe",
-      `--user-data-dir=${profileDir}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-background-networking",
-      "--disable-component-update",
-      "--disable-default-apps",
-      "--disable-extensions",
-      "--disable-sync",
-      "--mute-audio",
-      "about:blank",
-    ], {
-      stdio: ["ignore", "ignore", "ignore", bunPipes[0]?.fd ?? "pipe", bunPipes[1]?.fd ?? "pipe"],
-      windowsHide: true,
+    // One deadline for the whole export: no browser step can hang render.
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        state.timedOut = true;
+        reject(new Error(`Timed out after ${timeoutMs} ms drawing the PNG.`));
+      }, timeoutMs);
     });
-    for (const end of bunPipes) closeSync(end.fd);
-    const connection = bunPipes.length === 2
-      ? new CdpConnection(bunPipes[0]!.socket, bunPipes[1]!.socket)
-      : new CdpConnection(child.stdio[3] as Writable, child.stdio[4] as Readable);
-    cdp = connection;
-    child.once("error", (error) => connection.fail(new Error(`Could not start the browser: ${error.message}`)));
-    child.once("exit", (code) => connection.fail(new Error(`The browser exited early (code ${String(code)}).`)));
-
-    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
-    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
-    await cdp.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: downloadDir, eventsEnabled: true });
-    await cdp.send("Page.enable", {}, sessionId);
-    const loaded = cdp.waitFor("Page.loadEventFired", () => true, timeoutMs, "Studio to load");
-    await cdp.send("Page.navigate", { url: studio.url }, sessionId);
-    await loaded;
-    await evaluate(cdp, sessionId, WAIT_FOR_STUDIO);
-    await evaluate(cdp, sessionId, applyCardScript(options));
-
-    const begun = cdp.waitFor("Browser.downloadWillBegin", () => true, timeoutMs, "Studio to start the PNG download");
-    await evaluate(cdp, sessionId, `document.getElementById("btn-download-png").click(), true`);
-    const { guid, suggestedFilename } = await begun as { guid: string; suggestedFilename: string };
-    const done = await cdp.waitFor(
-      "Browser.downloadProgress",
-      (params) => params["guid"] === guid && params["state"] !== "inProgress",
-      timeoutMs,
-      "the PNG download to finish",
-    );
-    if (done["state"] !== "completed") {
-      throw new Error("The browser canceled the PNG download.");
-    }
-    const target = typeof options.out === "string"
-      ? path.resolve(options.out)
-      : path.resolve(options.out.dir, path.basename(suggestedFilename));
-    await mkdir(path.dirname(target), { recursive: true });
-    await copyFile(path.join(downloadDir, guid), target);
-    return target;
+    return await Promise.race([drawPng(options, profileDir, timeoutMs, state), deadline]);
   } finally {
-    if (cdp) {
-      await cdp.send("Browser.close").catch(() => {});
-      cdp.close();
-    }
-    if (child) await stopBrowser(child);
-    for (const end of bunPipes) end.socket.destroy();
-    await studio.close();
+    clearTimeout(timer);
+    await shutDown(state);
     await rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
   }
 }
 
-async function stopBrowser(child: ChildProcess): Promise<void> {
+/** What an export has started, so its cleanup can stop it even when the deadline cut the export short. */
+interface ExportState {
+  closed: boolean;
+  timedOut: boolean;
+  studio: StudioServerHandle | null;
+  child: ChildProcess | null;
+  cdp: CdpConnection | null;
+  pipes: readonly PipeEnd[];
+}
+
+function stillOpen(state: ExportState): void {
+  if (state.closed) throw new Error("The export was stopped.");
+}
+
+async function drawPng(options: ExportStudioPngOptions, profileDir: string, timeoutMs: number, state: ExportState): Promise<string> {
+  const downloadDir = path.join(profileDir, "downloads");
+  await mkdir(downloadDir);
+  const studio = await startStudioServer({ report: options.report, namesHidden: options.namesHidden });
+  if (state.closed) {
+    await studio.close();
+    stillOpen(state);
+  }
+  state.studio = studio;
+  // Bun on Windows never delivers writes to an extra stdio pipe, so it hands the browser named-pipe ends instead.
+  if (process.versions["bun"] !== undefined && process.platform === "win32") {
+    const pipes = [await namedPipeEnd(), await namedPipeEnd()];
+    if (state.closed) {
+      for (const end of pipes) {
+        closeSync(end.fd);
+        end.socket.destroy();
+      }
+    }
+    state.pipes = pipes;
+  }
+  stillOpen(state);
+  const [toBrowser, fromBrowser] = state.pipes;
+  const child = spawn(options.browserPath, [
+    "--headless=new",
+    "--remote-debugging-pipe",
+    `--user-data-dir=${profileDir}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-default-apps",
+    "--disable-extensions",
+    "--disable-sync",
+    "--mute-audio",
+    "about:blank",
+  ], {
+    stdio: ["ignore", "ignore", "ignore", toBrowser?.fd ?? "pipe", fromBrowser?.fd ?? "pipe"],
+    windowsHide: true,
+  });
+  state.child = child;
+  for (const end of state.pipes) closeSync(end.fd);
+  const cdp = toBrowser && fromBrowser
+    ? new CdpConnection(toBrowser.socket, fromBrowser.socket)
+    : new CdpConnection(child.stdio[3] as Writable, child.stdio[4] as Readable);
+  state.cdp = cdp;
+  child.once("error", (error) => cdp.fail(new Error(`Could not start the browser: ${error.message}`)));
+  child.once("exit", (code) => cdp.fail(new Error(`The browser exited early (code ${String(code)}).`)));
+
+  const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
+  await cdp.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: downloadDir, eventsEnabled: true });
+  await cdp.send("Page.enable", {}, sessionId);
+  const loaded = cdp.waitFor("Page.loadEventFired", () => true, timeoutMs, "Studio to load");
+  await cdp.send("Page.navigate", { url: studio.url }, sessionId);
+  await loaded;
+  await evaluate(cdp, sessionId, WAIT_FOR_STUDIO);
+  await evaluate(cdp, sessionId, applyCardScript(options));
+
+  const begun = cdp.waitFor("Browser.downloadWillBegin", () => true, timeoutMs, "Studio to start the PNG download");
+  await evaluate(cdp, sessionId, `document.getElementById("btn-download-png").click(), true`);
+  const { guid, suggestedFilename } = await begun as { guid: string; suggestedFilename: string };
+  const done = await cdp.waitFor(
+    "Browser.downloadProgress",
+    (params) => params["guid"] === guid && params["state"] !== "inProgress",
+    timeoutMs,
+    "the PNG download to finish",
+  );
+  if (done["state"] !== "completed") {
+    throw new Error("The browser canceled the PNG download.");
+  }
+  stillOpen(state);
+  const target = typeof options.out === "string"
+    ? path.resolve(options.out)
+    : path.resolve(options.out.dir, path.basename(suggestedFilename));
+  await mkdir(path.dirname(target), { recursive: true });
+  await copyFile(path.join(downloadDir, guid), target);
+  return target;
+}
+
+/** Whether `promise` settles within `ms`. */
+function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    promise.then(() => true, () => true),
+    new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** Stops everything the export started, each step bounded so cleanup cannot hang either. */
+async function shutDown(state: ExportState): Promise<void> {
+  state.closed = true;
+  if (state.cdp) {
+    if (!state.timedOut) await settlesWithin(state.cdp.send("Browser.close"), 2_000);
+    state.cdp.close();
+  }
+  if (state.child) await stopBrowser(state.child, state.timedOut);
+  for (const end of state.pipes) end.socket.destroy();
+  if (state.studio) await settlesWithin(state.studio.close(), 2_000);
+}
+
+async function stopBrowser(child: ChildProcess, now: boolean): Promise<void> {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-  const timer = setTimeout(() => child.kill(), 5_000);
-  await exited;
-  clearTimeout(timer);
+  if (!now && await settlesWithin(exited, 3_000)) return;
+  child.kill();
+  if (await settlesWithin(exited, 2_000)) return;
+  child.kill("SIGKILL");
+  await settlesWithin(exited, 2_000);
 }
