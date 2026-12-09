@@ -2838,7 +2838,10 @@
           roi.plans.forEach(function (p) { plansEntry.append(el("span", "chip", p.label + " · " + fmtMonths(p.months))); });
           plansEntry.append(button("Edit", "linkish", toggle));
         } else {
-          const detected = plans.saved ? 0 : (state.report.planSuggestions || []).length;
+          // Suggestions are for this recap year; count those the editor would still offer.
+          const detected = (state.report.planSuggestions || []).filter(function (s) {
+            return !plans.confirmed.some(function (p) { return p.planId === s.planId; });
+          }).length;
           plansEntry.append(button("Add what you paid for plans" + (detected > 0 ? " · " + detected + " detected" : ""), "linkish", toggle));
         }
         plansEntry.querySelector("button").setAttribute("aria-expanded", String(state.plansOpen));
