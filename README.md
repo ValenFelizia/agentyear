@@ -79,6 +79,27 @@ With a global install (`npm i -g agentyear`), the hook runs that copy by absolut
 
 Using an AI agent? Ask it to run `npx agentyear keep --dry-run`, show you the diff, and then run `npx agentyear keep --yes`. `npx agentyear keep --uninstall` reverts only the settings `keep` changed, removes the hook, and keeps the ledger. Before downgrading agentyear, run `agentyear keep --uninstall` with this version to remove the hook from every Claude profile.
 
+## One recap from several machines
+
+If you code on a desktop and a laptop, a coding agent that can reach both can make one card for both, with no file copying or studio clicks. Ask it something like "Make my 2026 Wrapped for my desktop and laptop as a Receipt Story, and hide dollars". It runs:
+
+```bash
+# On each machine, over the agent's own connection. collect prints JSON to stdout and needs no browser.
+npx agentyear collect --year 2026 > desktop.json
+ssh laptop npx agentyear collect --year 2026 > laptop.json
+
+# Where a Chrome, Edge or Chromium is installed:
+npx agentyear render --from desktop=desktop.json --from laptop=laptop.json \
+  --view persona --format story --theme receipt --hide-usd --out wrapped-2026.png
+```
+
+`collect` prints this machine's usage as numbers only: tokens, models, times, costs and coverage, tagged with a random machine id. No prompts, paths, repo names or hostname. `render` adds the machines together before it counts totals, active days, streaks and the persona, draws the card in the studio in a headless browser, and saves the same PNG the studio's Download PNG button saves. It prints JSON with the PNG path, each source's status, and the summary numbers.
+
+- A machine whose file is missing, empty or unreadable is reported as `missing` or `invalid`, and `partial` is `true`. It is left out of the card, never counted as zero.
+- Collecting the same machine twice counts it once: the newest collection wins and the older one shows as `superseded`.
+- A session id that appears on two machines counts on both. Usage that belongs to an account rather than a machine (Grok Build and Grok Bot from T3 Code's Cursor account cache) counts once. When agentyear cannot tell whether two copies are the same session, it says so under `possibleOverlap` instead of guessing.
+- Without a browser, `render` exits with code 1 and still prints the JSON, with `png: null`. Set `AGENTYEAR_BROWSER` to a Chrome, Edge or Chromium executable to choose one. `--from -` reads a file from stdin.
+
 ## Private by design
 
 - No account, no telemetry, no upload. The studio runs on `127.0.0.1`, opens through a one-time secret link that only your browser receives, and stops on Ctrl+C or after 10 idle minutes. In non-interactive shells (such as coding agents), the studio runs in the background so the command exits right away.
@@ -118,6 +139,9 @@ npx agentyear keep --no-hook    # snapshot only, no hook
 npx agentyear keep --uninstall  # revert what keep changed and remove the hook, keep the ledger
 
 npx agentyear snapshot --quiet  # incremental ledger snapshot (what the hook runs)
+
+npx agentyear collect --year 2026 > laptop.json  # this machine's usage as JSON, for render
+npx agentyear render --from desktop=desktop.json --from laptop=laptop.json --hide-usd  # one card from several machines
 ```
 
 `--json` includes `byWeek` and `byMonth`: processed tokens per period, in total and per agent, for charting elsewhere. Weeks are ISO weeks (Monday to Sunday, labeled like `2026-W27`) and months are calendar months, both in your local time zone. Only days inside the recap year count, so the first and last week can be short. Edge weeks keep their ISO week-numbering year label (a 2027 report opens with `2026-W53`), so join reports across years on `startDay`, not `period`. A zero before an agent's `coverage[].earliestDay` does not by itself mean missing history: someone who started in March was simply idle before it. A period lists an agent in `partialProviders` when that agent's `coverage[].partial` is true (see `partialReason`) and its history starts after the period does.
