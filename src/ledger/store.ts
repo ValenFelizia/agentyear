@@ -112,10 +112,10 @@ function isBehavioralSignals(value: unknown): value is BehavioralSignals {
 
 const LOCAL_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-function isOptionalDailyTokens(value: unknown): boolean {
-  return value === undefined || (isRecord(value) && Object.entries(value).every(([day, tokens]) =>
+function isDailyTokens(value: unknown): value is Readonly<Record<string, number>> {
+  return isRecord(value) && Object.entries(value).every(([day, tokens]) =>
     LOCAL_DAY_PATTERN.test(day) && isFiniteNonNegativeNumber(tokens),
-  ));
+  );
 }
 
 function isTokenDefinition(value: unknown): value is TokenDefinition {
@@ -154,7 +154,10 @@ function toLedgerRow(record: NormalizedSessionRecord): LedgerRow {
   return { ...record, behavior: { ...record.behavior, durationMs: elapsedMs > 0 ? elapsedMs : null } };
 }
 
-function fromLedgerRow(row: LedgerRow): NormalizedSessionRecord {
+function fromLedgerRow(rawRow: LedgerRow): NormalizedSessionRecord {
+  // Malformed daily detail only costs the row its days: the usage turns unattributed.
+  const { dailyTokens, ...rest } = rawRow;
+  const row: LedgerRow = isDailyTokens(dailyTokens) ? rawRow : rest;
   if (row.behavior === null) {
     return row;
   }
@@ -209,7 +212,6 @@ function isLedgerRow(
       !isFiniteNonNegativeNumber(activeDurationMs)) ||
     typeof localDay !== "string" ||
     localDay.length === 0 ||
-    !isOptionalDailyTokens(value["dailyTokens"]) ||
     typeof primaryModel !== "string" ||
     !isRecord(models) ||
     !isNormalizedTokens(totals) ||
