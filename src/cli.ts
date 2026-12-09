@@ -86,7 +86,7 @@ export interface CliIo {
   readonly isStdinTTY?: boolean | undefined;
   readonly now?: Date | undefined;
   readonly hostTimeZone?: string | undefined;
-  readonly openUrl?: ((url: string) => void) | undefined;
+  readonly openLaunchFile?: ((launchFile: string) => void) | undefined;
   readonly keepAlive?: boolean | undefined;
   readonly confirm?: ((prompt: string) => Promise<boolean>) | undefined;
 }
@@ -356,7 +356,7 @@ async function runCommand(
   const hostTimeZone =
     io.hostTimeZone ??
     (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-  const openUrl = io.openUrl ?? openBrowser;
+  const openLaunchFile = io.openLaunchFile ?? openBrowser;
   const keepAlive = io.keepAlive;
 
   const parsed = parseCliArgs(argv);
@@ -543,12 +543,15 @@ async function runCommand(
       const handle = await startDetachedStudioServer({
         report,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
+        launchDir: studioLaunchDir(agentyearHome),
       });
       const idleMinutes = Math.round(DEFAULT_IDLE_TIMEOUT_MS / 60_000);
       stdout(
-        `\nStudio running at ${handle.url} (stops after ${idleMinutes} idle minutes, PID ${handle.pid})\n`,
+        `\nStudio running at ${handle.url} (stops after ${idleMinutes} idle minutes, PID ${handle.pid})\n${LINK_WORKS_ONCE}`,
       );
-      openUrl(handle.url);
+      if (handle.launchFile !== null) {
+        openLaunchFile(handle.launchFile);
+      }
     } else {
       let resolveServerClosed!: () => void;
       const serverClosed = new Promise<void>((resolve) => {
@@ -558,9 +561,12 @@ async function runCommand(
         report,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         onClose: resolveServerClosed,
+        launchDir: studioLaunchDir(agentyearHome),
       });
-      stdout(`\nStudio running at ${handle.url}\n`);
-      openUrl(handle.url);
+      stdout(`\nStudio running at ${handle.url}\n${LINK_WORKS_ONCE}`);
+      if (handle.launchFile !== null) {
+        openLaunchFile(handle.launchFile);
+      }
 
       if (keepAlive === false) {
         await handle.close();
@@ -572,6 +578,12 @@ async function runCommand(
   }
 
   return 0;
+}
+
+const LINK_WORKS_ONCE = "The link works once: the first browser to open it keeps the session.\n";
+
+function studioLaunchDir(agentyearHome: string): string {
+  return path.resolve(agentyearHome, "studio");
 }
 
 function isMainModule(): boolean {

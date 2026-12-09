@@ -10,6 +10,7 @@ import type {
   RecapReport,
 } from "../src/domain/types.js";
 import { startStudioServer, type StudioServerHandle } from "../src/studio/server.js";
+import { openStudioSession } from "./studio/session.js";
 
 const tempDirs: string[] = [];
 const handles: StudioServerHandle[] = [];
@@ -61,7 +62,8 @@ async function runStudioCard(report: RecapReport) {
   const handle = await startStudioServer({ report });
   handles.push(handle);
 
-  const htmlRes = await fetch(`${handle.url}/`);
+  const studioFetch = await openStudioSession(handle.url);
+  const htmlRes = await studioFetch("/");
   expect(htmlRes.status).toBe(200);
   const html = await htmlRes.text();
 
@@ -178,7 +180,7 @@ async function runStudioCard(report: RecapReport) {
       fonts: { add: () => {} },
     },
     fetch: (input: string, init?: RequestInit) => {
-      const p = fetch(`${handle.url}${input}`, init);
+      const p = studioFetch(input, init);
       fetchPromises.push(p);
       return p;
     },

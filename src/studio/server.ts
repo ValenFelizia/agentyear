@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { formatActiveDuration } from "../domain/duration.js";
 import type { RecapReport } from "../domain/types.js";
 
@@ -41,11 +43,15 @@ export interface StudioServerOptions {
   readonly idleTimeoutMs?: number | undefined;
   readonly templateHtml?: string | undefined;
   readonly onClose?: (() => void) | undefined;
+  /** Private directory for the launch file, so the browser opens Studio without the secret in its arguments. */
+  readonly launchDir?: string | undefined;
 }
 
 export interface StudioServerHandle {
   readonly url: string;
   readonly port: number;
+  /** Null when no launchDir was given or the file could not be written. */
+  readonly launchFile: string | null;
   close(): Promise<void>;
 }
 
@@ -54,18 +60,21 @@ export interface DetachedStudioOptions {
   readonly idleTimeoutMs: number;
   readonly templateHtml?: string | undefined;
   readonly startTimeoutMs?: number | undefined;
+  readonly launchDir?: string | undefined;
 }
 
 export interface DetachedStudioHandle {
   readonly url: string;
   readonly port: number;
   readonly pid: number;
+  readonly launchFile: string | null;
 }
 
 export interface DetachedStudioRequest {
   readonly report: RecapReport;
   readonly idleTimeoutMs: number;
   readonly templateHtml?: string | undefined;
+  readonly launchDir?: string | undefined;
 }
 
 export type DetachedStudioResponse =
@@ -74,6 +83,7 @@ export type DetachedStudioResponse =
       readonly url: string;
       readonly port: number;
       readonly pid: number;
+      readonly launchFile: string | null;
     }
   | {
       readonly ok: false;
@@ -107,7 +117,7 @@ export async function loadStudioTemplate(): Promise<string> {
 const STUDIO_CSP =
   "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
 
-const STUDIO_URL_PATTERN = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/?$/;
+const STUDIO_URL_PATTERN = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/\?token=([A-Za-z0-9_-]{43})$/;
 const DEFAULT_DETACHED_START_TIMEOUT_MS = 10_000;
 
 function parseDetachedResponse(raw: unknown): DetachedStudioResponse | null {
@@ -128,13 +138,17 @@ function parseDetachedResponse(raw: unknown): DetachedStudioResponse | null {
   }
   const match = STUDIO_URL_PATTERN.exec(candidate["url"]);
   const urlPort = match?.[1] !== undefined ? Number(match[1]) : NaN;
+  const token = match?.[2];
   const port = candidate["port"];
   const pid = candidate["pid"];
+  const launchFile = candidate["launchFile"];
   if (
+    (launchFile !== null && typeof launchFile !== "string") ||
     !Number.isInteger(port) ||
     port < 1 ||
     port > 65535 ||
     port !== urlPort ||
+    token === undefined ||
     !Number.isSafeInteger(pid) ||
     pid <= 0
   ) {
@@ -142,10 +156,52 @@ function parseDetachedResponse(raw: unknown): DetachedStudioResponse | null {
   }
   return {
     ok: true,
-    url: `http://${LOOPBACK_HOST}:${port}`,
+    url: studioLaunchUrl(port, token),
     port,
     pid,
+    launchFile,
   };
+}
+
+function studioLaunchUrl(port: number, token: string): string {
+  return `http://${LOOPBACK_HOST}:${port}/?token=${token}`;
+}
+
+function launchPage(url: string): string {
+  return `<!doctype html>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="refresh" content="0;url=${url}">
+<title>agentyear Studio</title>
+<script>location.replace(${JSON.stringify(url)});</script>
+<a href="${url}">Open agentyear Studio</a>
+`;
+}
+
+async function writeLaunchFile(launchDir: string, url: string): Promise<string | null> {
+  try {
+    await mkdir(launchDir, { recursive: true, mode: 0o700 });
+    await chmod(launchDir, 0o700);
+    const file = path.join(launchDir, `launch-${randomBytes(12).toString("hex")}.html`);
+    await writeFile(file, launchPage(url), { flag: "wx", mode: 0o600 });
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+function readCookie(header: string | undefined, name: string): string | undefined {
+  for (const pair of header?.split(";") ?? []) {
+    const separator = pair.indexOf("=");
+    if (separator !== -1 && pair.slice(0, separator).trim() === name) {
+      return pair.slice(separator + 1).trim();
+    }
+  }
+  return undefined;
 }
 
 function writeJsonError(
@@ -175,6 +231,24 @@ export async function startStudioServer(
   const idleTimeoutMs = options.idleTimeoutMs ?? 0;
   const html = options.templateHtml ?? (await loadStudioTemplate());
   const reportJson = JSON.stringify(options.report);
+  const token = randomBytes(32).toString("base64url");
+  // The launch token redeems once for a separate session value, so a leaked link stops working.
+  let launchDigest: Buffer | null = digest(token);
+  let sessionDigest: Buffer | null = null;
+  // Hashing first gives timingSafeEqual equal-length inputs whatever the caller sent.
+  const matches = (candidate: string | null | undefined, expected: Buffer | null): boolean =>
+    expected !== null &&
+    typeof candidate === "string" &&
+    timingSafeEqual(digest(candidate), expected);
+
+  let pendingLaunchFile: string | null = null;
+  const removeLaunchFile = async (): Promise<void> => {
+    const file = pendingLaunchFile;
+    pendingLaunchFile = null;
+    if (file !== null) {
+      await rm(file, { force: true }).catch(() => {});
+    }
+  };
 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let closePromise: Promise<void> | null = null;
@@ -189,8 +263,6 @@ export async function startStudioServer(
   let boundPort = 0;
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    resetIdleTimer();
-
     // DNS-rebinding guard: a page on an attacker domain resolving to 127.0.0.1
     // still sends its own Host header, so only the exact bound origin is served.
     if (req.headers.host !== `${LOOPBACK_HOST}:${boundPort}`) {
@@ -203,13 +275,40 @@ export async function startStudioServer(
       return;
     }
 
-    let pathname: string;
+    let requestUrl: URL;
     try {
-      pathname = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`).pathname;
+      requestUrl = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`);
     } catch {
       writeJsonError(res, 404, "Not Found");
       return;
     }
+    const { pathname } = requestUrl;
+    // Cookies ignore ports, so the name carries it to keep concurrent Studios apart.
+    const cookieName = `agentyear_studio_${boundPort}`;
+
+    if (pathname === "/" && matches(requestUrl.searchParams.get("token"), launchDigest)) {
+      launchDigest = null;
+      const session = randomBytes(32).toString("base64url");
+      sessionDigest = digest(session);
+      resetIdleTimer();
+      void removeLaunchFile().then(() => {
+        // Lax, not Strict: the link is often opened from another origin (a file, a chat UI),
+        // and Strict would drop the cookie on that redirect. Studio is GET-only and unframeable.
+        res.writeHead(303, {
+          Location: "/",
+          "Set-Cookie": `${cookieName}=${session}; HttpOnly; SameSite=Lax; Path=/`,
+          "Cache-Control": "no-store",
+        });
+        res.end();
+      });
+      return;
+    }
+
+    if (!matches(readCookie(req.headers.cookie, cookieName), sessionDigest)) {
+      writeJsonError(res, 404, "Not Found");
+      return;
+    }
+    resetIdleTimer();
 
     if (pathname === "/" || pathname === "/index.html") {
       res.writeHead(200, {
@@ -250,7 +349,7 @@ export async function startStudioServer(
     if (closePromise !== null) {
       return closePromise;
     }
-    closePromise = new Promise<void>((resolve, reject) => {
+    const serverClosed = new Promise<void>((resolve, reject) => {
       if (!server.listening) {
         notifyClosed();
         resolve();
@@ -267,6 +366,7 @@ export async function startStudioServer(
       server.closeIdleConnections?.();
       server.closeAllConnections?.();
     });
+    closePromise = Promise.all([serverClosed, removeLaunchFile()]).then(() => {});
     return closePromise;
   };
 
@@ -302,13 +402,17 @@ export async function startStudioServer(
 
   const { port } = address as AddressInfo;
   boundPort = port;
-  const url = `http://${LOOPBACK_HOST}:${port}`;
+  const url = studioLaunchUrl(port, token);
+  const launchFile =
+    options.launchDir === undefined ? null : await writeLaunchFile(options.launchDir, url);
+  pendingLaunchFile = launchFile;
 
   resetIdleTimer();
 
   return {
     url,
     port,
+    launchFile,
     close,
   };
 }
@@ -402,6 +506,7 @@ export async function startDetachedStudioServer(
         url: response.url,
         port: response.port,
         pid: response.pid,
+        launchFile: response.launchFile,
       });
     };
 
@@ -414,6 +519,7 @@ export async function startDetachedStudioServer(
       report: options.report,
       idleTimeoutMs: options.idleTimeoutMs,
       templateHtml: options.templateHtml,
+      launchDir: options.launchDir,
     };
     try {
       child.send(request, (error) => {
@@ -430,35 +536,35 @@ export async function startDetachedStudioServer(
   });
 }
 
-export function openBrowser(url: string): void {
-  if (!url.startsWith(`http://${LOOPBACK_HOST}:`)) {
-    throw new Error(
-      `Refusing to open non-loopback URL: expected prefix "http://${LOOPBACK_HOST}:".`,
-    );
+/**
+ * Opens the launch file written by startStudioServer. It takes a file, never the launch URL,
+ * because a browser started cold keeps its arguments visible to other local accounts.
+ */
+export function openBrowser(launchFile: string): void {
+  if (!path.isAbsolute(launchFile) || path.extname(launchFile) !== ".html") {
+    throw new Error("Invalid studio launch file.");
   }
-
-  const match = STUDIO_URL_PATTERN.exec(url);
-  const port = match?.[1] !== undefined ? Number(match[1]) : NaN;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Invalid studio URL: ${url}`);
-  }
-  // Rebuild from the validated port so nothing else from the input reaches the shell.
-  const safeUrl = `http://${LOOPBACK_HOST}:${port}`;
 
   let command: string;
   let args: string[];
   let windowsHide = false;
 
   if (process.platform === "win32") {
+    // cmd parses its arguments, so only URL-safe characters may reach it.
+    const safeUrl = pathToFileURL(launchFile).href.replace(
+      /[^A-Za-z0-9/:._~%-]/g,
+      (char) =>
+        Array.from(Buffer.from(char), (byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`).join(""),
+    );
     command = "cmd";
     args = ["/c", "start", "", safeUrl];
     windowsHide = true;
   } else if (process.platform === "darwin") {
     command = "open";
-    args = [safeUrl];
+    args = [launchFile];
   } else {
     command = "xdg-open";
-    args = [safeUrl];
+    args = [launchFile];
   }
 
   const child = spawn(command, args, {

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import os from "node:os";
@@ -34,7 +34,7 @@ async function createFixtureIo(overrides?: {
   readonly now?: Date;
   readonly hostTimeZone?: string;
   readonly isTTY?: boolean;
-  readonly openUrl?: (url: string) => void;
+  readonly openLaunchFile?: (url: string) => void;
   readonly keepAlive?: boolean;
 }) {
   const emptyHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-cli-"));
@@ -63,7 +63,7 @@ async function createFixtureIo(overrides?: {
       isTTY: overrides?.isTTY ?? false,
       now: overrides?.now ?? new Date("2026-12-06T12:00:00Z"),
       hostTimeZone: overrides?.hostTimeZone ?? "UTC",
-      openUrl: overrides?.openUrl,
+      openLaunchFile: overrides?.openLaunchFile,
       keepAlive: overrides?.keepAlive,
     },
     getStdout: () => stdoutText,
@@ -518,11 +518,11 @@ describe("agentyear CLI E2E", () => {
     expect(output).not.toContain("unpriced-omega");
   });
 
-  it("starts loopback studio server and opens URL when --no-open is not set", async () => {
-    const openedUrls: string[] = [];
+  it("opens Studio through a private launch file so the secret never reaches the launcher", async () => {
+    const opened: { readonly file: string; readonly page: string; readonly mode: number }[] = [];
     const ctx = await createFixtureIo({
-      openUrl: (url) => {
-        openedUrls.push(url);
+      openLaunchFile: (file) => {
+        opened.push({ file, page: readFileSync(file, "utf8"), mode: statSync(file).mode });
       },
       keepAlive: false,
     });
@@ -531,9 +531,35 @@ describe("agentyear CLI E2E", () => {
 
     expect(exitCode).toBe(0);
     expectOnlySanitizedWarnings(ctx.getStderr(), ctx.fixturesRoot);
-    expect(openedUrls).toHaveLength(1);
-    expect(openedUrls[0]).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(ctx.getStdout()).toContain(openedUrls[0]!);
+    const launchUrl = /Studio running at (http:\/\/127\.0\.0\.1:\d+\/\?token=([A-Za-z0-9_-]{43}))\n/.exec(
+      ctx.getStdout(),
+    );
+    expect(launchUrl).not.toBeNull();
+    expect(ctx.getStdout()).toContain("The link works once");
+    expect(opened).toHaveLength(1);
+    const { file, page, mode } = opened[0]!;
+    expect(file).not.toContain(launchUrl![2]!);
+    expect(path.dirname(file)).toBe(path.join(ctx.io.homeDir, ".agentyear", "studio"));
+    expect(page).toContain(`location.replace(${JSON.stringify(launchUrl![1]!)})`);
+    // Windows has no POSIX modes; the file inherits the user profile's ACLs instead.
+    if (process.platform !== "win32") {
+      expect(mode & 0o777).toBe(0o600);
+    }
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("writes the launch file at an absolute path when AGENTYEAR_HOME is relative", async () => {
+    const opened: string[] = [];
+    const ctx = await createFixtureIo({ openLaunchFile: (file) => opened.push(file), keepAlive: false });
+    const relativeHome = path.relative(process.cwd(), path.join(ctx.io.homeDir, "relative-home"));
+
+    const exitCode = await runCli(["--year", "2026"], {
+      ...ctx.io,
+      env: { ...ctx.io.env, AGENTYEAR_HOME: relativeHome },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(opened).toEqual([path.join(ctx.io.homeDir, "relative-home", "studio", path.basename(opened[0]!))]);
   });
 
   it.skipIf(!existsSync(distCliPath))(
@@ -615,14 +641,22 @@ describe("agentyear CLI E2E", () => {
         expect(stdout).toContain("Output tokens");
         expectOnlySanitizedWarnings(stderr, fixturesRoot);
 
-        const urlMatch = /Studio running at (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout);
+        const urlMatch =
+          /Studio running at (http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]{43}) /.exec(stdout);
         expect(urlMatch).not.toBeNull();
         expect(studioPid).not.toBeNull();
         const studioUrl = urlMatch![1]!;
 
+        const unauthenticated = await fetch(`${new URL(studioUrl).origin}/api/recap.json`);
+        expect(unauthenticated.status).toBe(404);
+        await unauthenticated.text();
+
+        const launch = await fetch(studioUrl, { redirect: "manual" });
+        expect(launch.status).toBe(303);
+        const cookie = (launch.headers.get("set-cookie") ?? "").split(";")[0]!;
         const [htmlRes, apiRes] = await Promise.all([
-          fetch(`${studioUrl}/`),
-          fetch(`${studioUrl}/api/recap.json`),
+          fetch(`${new URL(studioUrl).origin}/`, { headers: { Cookie: cookie } }),
+          fetch(`${new URL(studioUrl).origin}/api/recap.json`, { headers: { Cookie: cookie } }),
         ]);
         expect(htmlRes.status).toBe(200);
         expect(htmlRes.headers.get("content-security-policy")).toContain(
@@ -1168,7 +1202,7 @@ describe("agentyear CLI E2E", () => {
         now: new Date("2026-12-06T12:00:00Z"),
         hostTimeZone: "UTC",
         keepAlive: false,
-        openUrl: (url) => {
+        openLaunchFile: (url) => {
           openedUrls.push(url);
         },
       });
@@ -1286,7 +1320,7 @@ describe("agentyear CLI E2E", () => {
   it("hints at available years when history exists only in other years", async () => {
     const openedUrls: string[] = [];
     const ctx = await createFixtureIo({
-      openUrl: (url) => {
+      openLaunchFile: (url) => {
         openedUrls.push(url);
       },
     });
@@ -1337,7 +1371,7 @@ describe("agentyear CLI E2E", () => {
       isTTY: false,
       now: new Date("2026-12-06T12:00:00Z"),
       hostTimeZone: "UTC",
-      openUrl: (url) => {
+      openLaunchFile: (url) => {
         ledgerOpened.push(url);
       },
     });
