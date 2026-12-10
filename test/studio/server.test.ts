@@ -535,6 +535,12 @@ describe("studio loopback server E2E", () => {
     const drawnTexts: { text: string; font: string }[] = [];
     const drawnRoundRects: { x: number; y: number; w: number; h: number; fillStyle: string }[] = [];
     const drawnFillRects: { x: number; w: number; h: number; fillStyle: string }[] = [];
+    // Filled paths with the horizontal extent of their points, and strokes drawn with a dash.
+    const drawnPaths: { minX: number; maxX: number; points: number; fillStyle: string }[] = [];
+    const drawnStrokes: { strokeStyle: string; dashed: boolean }[] = [];
+    let pathXs: number[] = [];
+    let lineDash: number[] = [];
+    const savedDashes: number[][] = [];
     const openedUrls: string[] = [];
     const canvasCtx: Record<string, unknown> = {
       fillStyle: "",
@@ -555,18 +561,40 @@ describe("studio loopback server E2E", () => {
       fillRect: (x: number, _y: number, w: number, h: number) => {
         drawnFillRects.push({ x, w, h, fillStyle: String(canvasCtx.fillStyle) });
       },
-      beginPath: () => {},
+      beginPath: () => {
+        pathXs = [];
+      },
       roundRect: (x: number, y: number, w: number, h: number) => {
         drawnRoundRects.push({ x, y, w, h, fillStyle: String(canvasCtx.fillStyle) });
       },
       arc: () => {},
-      fill: () => {},
-      stroke: () => {},
-      moveTo: () => {},
-      lineTo: () => {},
+      fill: () => {
+        if (pathXs.length > 0) {
+          drawnPaths.push({
+            minX: Math.min(...pathXs),
+            maxX: Math.max(...pathXs),
+            points: new Set(pathXs).size,
+            fillStyle: String(canvasCtx.fillStyle),
+          });
+        }
+      },
+      stroke: () => {
+        drawnStrokes.push({ strokeStyle: String(canvasCtx.strokeStyle), dashed: lineDash.length > 0 });
+      },
+      setLineDash: (dash: number[]) => {
+        lineDash = dash;
+      },
+      clip: () => {},
+      moveTo: (x: number) => pathXs.push(x),
+      lineTo: (x: number) => pathXs.push(x),
+      bezierCurveTo: (_c1x: number, _c1y: number, _c2x: number, _c2y: number, x: number) => pathXs.push(x),
       closePath: () => {},
-      save: () => {},
-      restore: () => {},
+      save: () => {
+        savedDashes.push(lineDash);
+      },
+      restore: () => {
+        lineDash = savedDashes.pop() ?? [];
+      },
       translate: () => {},
       rotate: () => {},
       measureText: (str: string) => ({
@@ -713,7 +741,7 @@ describe("studio loopback server E2E", () => {
       for (const fn of picker.listeners.get("change") ?? []) fn();
     };
 
-    return { html, elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, openedUrls, picker, themeOptions, pickTheme };
+    return { html, elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, drawnPaths, drawnStrokes, openedUrls, picker, themeOptions, pickTheme };
   };
 
   it("draws the longest stretch duration on the card", async () => {
@@ -1034,28 +1062,30 @@ describe("studio loopback server E2E", () => {
   });
 
   it.skipIf(!existsSync(builtAggregate))(
-    "outlines Numbers chart periods with missing agent history and captions the cutoff",
+    "draws a dotted baseline, not outlines, under Numbers chart periods with missing agent history",
     async () => {
       const { createDemoReport } = (await import(demoHistoryModule.href)) as {
         createDemoReport: (options?: { claudeHistoryFrom?: string }) => RecapReport;
       };
-      const { elementsById, drawnCanvasStrings, drawnRoundRects } = await runStudioPage(
+      const { elementsById, drawnCanvasStrings, drawnStrokes } = await runStudioPage(
         createDemoReport({ claudeHistoryFrom: "2026-03-04" }),
       );
-      const outlinedTracks = () => drawnRoundRects.filter((r) => r.h > 60 && r.w < 80);
-
-      drawnCanvasStrings.length = 0;
-      drawnRoundRects.length = 0;
-      elementsById.get("btn-view-numbers")!.click();
-      expect(drawnCanvasStrings).toContain("NO FULL HISTORY BEFORE MAR 4");
-      expect(outlinedTracks()).toHaveLength(10);
-      expect(drawnCanvasStrings).toContain("Highest observed day: 7.7M tokens on Apr 9, 1.4× your typical day.");
-
-      drawnCanvasStrings.length = 0;
-      drawnRoundRects.length = 0;
-      elementsById.get("btn-period-month")!.click();
-      expect(drawnCanvasStrings).toContain("NO FULL HISTORY BEFORE MAR 4");
-      expect(outlinedTracks()).toHaveLength(3);
+      for (const [button, label] of [
+        ["btn-view-numbers", "Horizontal weekly"],
+        ["btn-period-month", "Horizontal monthly"],
+        ["btn-story", "Story monthly"],
+        ["btn-period-week", "Story weekly"],
+      ] as const) {
+        drawnCanvasStrings.length = 0;
+        drawnStrokes.length = 0;
+        elementsById.get(button)!.click();
+        expect(drawnCanvasStrings, label).toContain("NO FULL HISTORY BEFORE MAR 4");
+        // No outline stands in for a period: the one stroke is the dotted baseline.
+        expect(drawnStrokes, label).toEqual([{ strokeStyle: "#77746e", dashed: true }]);
+        if (label === "Horizontal weekly") {
+          expect(drawnCanvasStrings).toContain("Highest observed day: 7.7M tokens on Apr 9, 1.4× your typical day.");
+        }
+      }
     },
   );
 
@@ -1067,7 +1097,7 @@ describe("studio loopback server E2E", () => {
       };
       const report = createDemoReport();
 
-      const { html, elementsById, drawnCanvasStrings, drawnFillRects, openedUrls } = await runStudioPage(report);
+      const { html, elementsById, drawnCanvasStrings, drawnPaths, openedUrls } = await runStudioPage(report);
       for (const period of ["week", "month"]) {
         expect(html).toMatch(new RegExp(`<button id="btn-period-${period}"[^>]*\\bdisabled\\b`));
         expect(elementsById.get(`btn-period-${period}`)!.disabled).toBe(true);
@@ -1099,34 +1129,30 @@ describe("studio loopback server E2E", () => {
           else expect(joined).not.toContain(text);
         }
       };
-      const weeklyBarXs = (color: string) =>
-        drawnFillRects.filter((r) => r.fillStyle === color && r.h > 0 && r.w < 40).map((r) => r.x);
+      // Horizontal stacks one smooth band per agent across the whole chart, one point per period.
+      const assertAgentBands = (periods: number) => {
+        for (const color of Object.values(agentColors)) {
+          const bands = drawnPaths.filter((p) => p.fillStyle === color);
+          expect(bands, color).toHaveLength(1);
+          expect(bands[0]!.minX).toBeLessThan(70);
+          expect(bands[0]!.maxX).toBeGreaterThan(720);
+          expect(bands[0]!.points).toBe(periods);
+        }
+      };
 
       drawnCanvasStrings.length = 0;
-      drawnFillRects.length = 0;
+      drawnPaths.length = 0;
       numbersBtn.click();
       expect(elementsById.get("token-breakdown")!.hidden).toBe(true);
       expect(elementsById.get("alt")!.textContent).toBe("");
       assertNumbersCardDrawn(drawnCanvasStrings, "horizontal");
-      // The demo is active through Dec 31, so every agent stacks into the first and the final weekly bar.
-      for (const color of Object.values(agentColors)) {
-        const xs = weeklyBarXs(color);
-        expect(Math.min(...xs)).toBeLessThan(70);
-        expect(Math.max(...xs)).toBeGreaterThan(720);
-        expect(new Set(xs).size).toBeGreaterThanOrEqual(45);
-        expect(new Set(xs).size).toBeLessThanOrEqual(53);
-      }
+      assertAgentBands(report.byWeek.length);
 
       drawnCanvasStrings.length = 0;
-      drawnFillRects.length = 0;
+      drawnPaths.length = 0;
       elementsById.get("btn-period-month")!.click();
       expect(drawnCanvasStrings).toContain("MONTHLY PROCESSED TOKENS");
-      for (const color of Object.values(agentColors)) {
-        const monthlyBarXs = drawnFillRects
-          .filter((r) => r.fillStyle === color && r.h > 0 && r.w > 40)
-          .map((r) => r.x);
-        expect(new Set(monthlyBarXs).size).toBe(12);
-      }
+      assertAgentBands(12);
       elementsById.get("btn-period-week")!.click();
 
       privacyBtn.click();
@@ -1423,7 +1449,7 @@ describe("studio loopback server E2E", () => {
     expect(page.drawnCanvasStrings).toContain("6");
   });
 
-  it("renders Grok Build as outlined black and Grok Bot as outlined black and white in Numbers", async () => {
+  it("renders Grok Build as a black band and Grok Bot as a white band, both rimmed, in Numbers", async () => {
     const grokReport = aggregateRecap({
       year: 2026,
       hostTimeZone: "UTC",
@@ -1504,13 +1530,15 @@ describe("studio loopback server E2E", () => {
 
     const page = await runStudioPage(grokReport);
     page.drawnCanvasStrings.length = 0;
-    page.drawnFillRects.length = 0;
+    page.drawnPaths.length = 0;
+    page.drawnStrokes.length = 0;
     page.elementsById.get("btn-view-numbers")!.click();
 
     expect(page.drawnCanvasStrings).toContain("Grok Build");
     expect(page.drawnCanvasStrings).toContain("Grok Bot");
-    expect(page.drawnFillRects.some((r) => r.fillStyle === "#8c8c8c #000000")).toBe(true);
-    expect(page.drawnFillRects.some((r) => r.fillStyle === "#8c8c8c #ffffff #000000")).toBe(true);
+    const bands = page.drawnPaths.filter((p) => p.maxX - p.minX > 600).map((p) => p.fillStyle);
+    expect(bands).toEqual(["#000000", "#ffffff"]);
+    expect(page.drawnStrokes.filter((s) => s.strokeStyle === "#8c8c8c" && !s.dashed)).toHaveLength(2);
   });
 
   it("draws the API Cost card in both formats, lists it on What's on this card, and shares the estimate", async () => {
