@@ -3175,7 +3175,10 @@
           body.append(row);
         });
         // Every qualifying note, not just the one the card has room for.
-        const notes = visibleNotes(state.report, state.hideUsd);
+        // The API Cost card already shows the ROI comparison, so its dialog doesn't repeat it as a note.
+        const notes = visibleNotes(state.report, state.hideUsd).filter(function (n) {
+          return !(state.view === "api-cost" && n.id === "subscription-roi");
+        });
         if (notes.length > 0) {
           const notesIntro = document.createElement("p");
           notesIntro.textContent = "Every note your recap qualifies for. The card shows at most one:";
