@@ -179,7 +179,13 @@ describe.skipIf(!browser)("Story persona card in Chrome", () => {
       const footer = d.slice(coverageAt, footerEnd + 1);
       const body = d.slice(footerEnd + 1).filter((x) => x.text !== undefined);
       expect(body.map((x) => x.text)).toContain(sideLabel);
-      if (sideLabel === "AGENT MIX") expect(body.map((x) => x.text).join(" ")).toContain(report.notes[0]!.line);
+      if (sideLabel === "AGENT MIX") {
+        expect(body.map((x) => x.text).join(" ")).toContain(report.notes[0]!.line);
+        // A folded Agent mix still accounts for every agent: shown rows plus "+N more".
+        const legend = body.slice(body.findIndex((x) => x.text === "AGENT MIX") + 1).map((x) => x.text!);
+        const folded = legend.map((t) => /^\+(\d+) more$/.exec(t)).find(Boolean);
+        if (folded) expect(legend.filter((t) => t.endsWith("%")).length + Number(folded[1]), `${theme} agents in the mix`).toBe(report.providers.length);
+      }
       expect(footer.filter((x) => !(x.top! > ruleY!)).map((x) => x.text), `${theme} footer text above the rule`).toEqual([]);
       expect(body.filter((x) => !(x.bottom! < ruleY!)).map((x) => x.text), `${theme} text below the footer rule`).toEqual([]);
     }

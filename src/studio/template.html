@@ -1519,7 +1519,8 @@
           const donut = fits ? 186 : Math.max(80, Math.min(186, footRuleY - 24 - y));
           const rows = fitRows(donut);
           const shown = rows < card.mix.length ? Math.max(1, rows - 1) : card.mix.length;
-          const more = rows >= 2 ? card.mix.length - shown : 0;
+          // Counts agents, not rows, so the "N others" row adds every agent it stands for.
+          const more = rows >= 2 ? card.mix.slice(shown).reduce(function (n, m) { return n + (m.agents || 1); }, 0) : 0;
           const lines = shown + (more > 0 ? 1 : 0);
           const lh = lines * mixLh + Math.max(0, lines - 1) * 8;
           const legendX = X + donut + 44;
@@ -2511,7 +2512,7 @@
         const rest = providers.slice(MIX_ROWS - 1);
         const others = rest.reduce(function (sum, p) { return sum + num(p.share); }, 0);
         return providers.slice(0, MIX_ROWS - 1).map(row).concat([
-          { id: "others", label: rest.length + " others", mark: { color: C.label }, share: others },
+          { id: "others", label: rest.length + " others", mark: { color: C.label }, share: others, agents: rest.length },
         ]);
       }
 
