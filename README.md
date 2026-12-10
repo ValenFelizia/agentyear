@@ -41,13 +41,13 @@ No Node installed? `bunx agentyear` works if you have Bun; otherwise install [No
 
 agentyear reads the session history your agents already keep on disk, prints a summary in the terminal, and opens a local page where you can export your recap card as a PNG, in landscape or story format. Hide the dollar amounts with one click before you share it.
 
-The **API Cost** card shows your estimated API cost next to what the same usage would cost if cache reads were billed as regular input, so you can see how much the cheaper cache rate saved.
+The **API Cost** card shows your estimated API cost next to what the same usage would cost if cache reads were billed as regular input, so you can see how much the cheaper cache rate saved. If you pay for plans such as Claude Pro or ChatGPT Plus, add what you paid in the studio and the card compares it with the same usage at API prices. agentyear suggests plans it detects; nothing counts until you confirm it.
 
 <p align="center">
   <img alt="An agentyear API Cost card comparing the estimated API cost with the cost if cache reads were billed as regular input, generated from sample data" src="docs/assets/card-api-cost.png" width="800">
 </p>
 
-You also get a persona for your year, picked from how you actually worked: Multi-Agent Conductor, Night Owl, Early Bird, Relentless Shipper, Weekend Warrior, Marathoner, Sprinter, Loyalist or Daily Builder. Each one comes with the number that earned it.
+You also get a persona for your year, picked from how you actually worked: Multi-Agent Conductor, Night Owl, Early Bird, Relentless Shipper, Weekend Warrior, Marathoner, Sprinter, Loyalist or Daily Builder. Each one comes with the number that earned it. A note adds one more fact from your year, such as your busiest day against a typical one; the terminal lists every note that qualifies.
 
 ## Themes
 
@@ -105,6 +105,7 @@ npx agentyear render --from desktop=desktop.json --from laptop=laptop.json \
 - No account, no telemetry, no upload. The studio runs on `127.0.0.1`, opens through a one-time secret link that only your browser receives, and stops on Ctrl+C or after 10 idle minutes. In non-interactive shells (such as coding agents), the studio runs in the background so the command exits right away.
 - Workspace paths are hashed before they reach the ledger, the JSON output or the card.
 - `agentyear collect` prints, per session: its id, token counts by model, start and end times and activity spans, local day, cost, a hashed workspace, the message count and tool-call counts by tool name, plus per-agent coverage. It adds a random machine id kept outside `~/.agentyear`, a hash of the hostname and OS user, and the time zone. It never includes prompts, paths, repo names, the hostname or the user name. Model or tool names that look like paths are replaced with a hash; `--hide-private-names` also hashes names agentyear does not recognize.
+- Plans are optional. agentyear reads only `oauthAccount.billingType` and `subscriptionCreatedAt` from `~/.claude.json`, never credentials or the keychain. Plans you confirm stay in `~/.agentyear/plans.json`, never in the ledger.
 - Numbers are honest about coverage. The card leads with output tokens instead of cache-inflated totals, and lists the real date range found for each agent.
 
 ## Supported agents
@@ -145,7 +146,7 @@ npx agentyear collect --year 2026 > laptop.json  # this machine's usage as JSON,
 npx agentyear render --from desktop=desktop.json --from laptop=laptop.json --hide-usd  # one card from several machines
 ```
 
-`--json` includes `byWeek` and `byMonth`: processed tokens per period, in total and per agent, for charting elsewhere. Weeks are ISO weeks (Monday to Sunday, labeled like `2026-W27`) and months are calendar months, both in your local time zone. Only days inside the recap year count, so the first and last week can be short. Edge weeks keep their ISO week-numbering year label (a 2027 report opens with `2026-W53`), so join reports across years on `startDay`, not `period`. A zero before an agent's `coverage[].earliestDay` does not by itself mean missing history: someone who started in March was simply idle before it. A period lists an agent in `partialProviders` when that agent's `coverage[].partial` is true (see `partialReason`) and its history starts after the period does.
+`--json` includes `byWeek` and `byMonth`: processed tokens per period, in total and per agent, for charting elsewhere. Weeks are ISO weeks (Monday to Sunday, labeled like `2026-W27`) and months are calendar months, both in your local time zone. Only days inside the recap year count, so the first and last week can be short. Edge weeks keep their ISO week-numbering year label (a 2027 report opens with `2026-W53`), so join reports across years on `startDay`, not `period`. `dailyPeak` is your busiest dated day, and `dailyAttribution` says how many tokens could be dated to a day. A zero before an agent's `coverage[].earliestDay` does not by itself mean missing history: someone who started in March was simply idle before it. A period lists an agent in `partialProviders` when that agent's `coverage[].partial` is true (see `partialReason`) and its history starts after the period does.
 
 Requires Node 22.13 or newer. No native compilation on Windows, macOS or Linux.
 
