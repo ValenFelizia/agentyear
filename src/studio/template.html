@@ -663,6 +663,8 @@
           bars: bars,
           maxBarTokens: maxBarTokens,
           peakBarIndex: peakBarIndex,
+          // Story drops the peak sentence, so the accented bar carries its own label.
+          peakLabel: peakBarIndex >= 0 ? fmtDay(peakDay) + " · " + fmtTokens(report.dailyPeak.totalTokens) : null,
           monthBarIndexes: monthBarIndexes,
           partialCaption: partialCaption,
           buckets: buckets,
@@ -1600,6 +1602,10 @@
         const max = card.maxBarTokens;
         const bw = (w - gap * (count - 1)) / count;
         drawMissingHistory(ctx, card, x, top, w, h, gap);
+        const labelO = { size: S_SIZES.axis, family: "mono", color: card.accent };
+        // The label gets its own row above every bar, so no neighbour can reach it.
+        const labelH = card.peakLabel ? S_SIZES.axis + S_SIZES.axisGap : 0;
+        const barH = h - labelH;
         for (let i = 0; i < count; i += 1) {
           const wk = bars[i];
           const bx = x + i * (bw + gap);
@@ -1607,8 +1613,15 @@
             if (!wk.partial) roundRect(ctx, bx, top + h - stubH, bw, stubH, radius, C.cellIdle);
             continue;
           }
-          const bh = Math.max(stubH, h * (wk.total / max));
-          roundRect(ctx, bx, top + h - bh, bw, bh, radius, i === card.peakBarIndex ? card.accent : C.muted);
+          const bh = Math.max(stubH, barH * (wk.total / max));
+          const peak = i === card.peakBarIndex;
+          roundRect(ctx, bx, top + h - bh, bw, bh, radius, peak ? card.accent : C.muted);
+          if (peak && card.peakLabel) {
+            setFont(ctx, labelO);
+            const half = ctx.measureText(card.peakLabel).width / 2;
+            const cx = Math.min(Math.max(bx + bw / 2, x + half), x + w - half);
+            draw(ctx, card.peakLabel, cx, top, Object.assign({ align: "center" }, labelO));
+          }
         }
       }
 
