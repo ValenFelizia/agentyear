@@ -447,11 +447,16 @@
         };
       }
 
-      // The strongest note that adds a fact beyond the persona on the card. For the report's
-      // own persona this is report.selectedNote; the alternate persona gets the same rule.
-      function noteFor(report, persona) {
+      // Notes that may show at all: Hide USD drops every note resting on USD amounts.
+      function visibleNotes(report, hideUsd) {
         const notes = Array.isArray(report.notes) ? report.notes : [];
-        const note = notes.find(function (n) { return n && typeof n.line === "string" && n.line && n.restates !== persona.id; });
+        return notes.filter(function (n) { return n && typeof n.line === "string" && n.line && !(hideUsd && n.citesUsd); });
+      }
+      // The strongest visible note that adds a fact beyond the persona on the card. For the
+      // report's own persona with USD shown this is report.selectedNote; otherwise the same rule
+      // falls through to the next qualifying note, so a hidden note never leaves the slot empty.
+      function noteFor(report, persona, hideUsd) {
+        const note = visibleNotes(report, hideUsd).find(function (n) { return n.restates !== persona.id; });
         return note ? note.line : null;
       }
 
@@ -484,7 +489,7 @@
           topModels: (Array.isArray(report.models) ? report.models : []).slice(0, 3).map(function (m) {
             return { model: m.model, share: num(m.share) };
           }),
-          note: noteFor(report, persona),
+          note: noteFor(report, persona, hideUsd),
           coverage: buildCoverage(report),
         };
       }
@@ -2818,6 +2823,8 @@
             if (!res.ok) throw new Error("HTTP " + res.status);
             const saved = await res.json();
             state.report.subscriptionRoi = saved.subscriptionRoi;
+            state.report.notes = saved.notes;
+            state.report.selectedNote = saved.selectedNote;
             state.report.studioPlans = saved.studioPlans;
           } catch (_err) {
             toast("Could not save your plans");
@@ -3168,9 +3175,7 @@
           body.append(row);
         });
         // Every qualifying note, not just the one the card has room for.
-        const notes = (Array.isArray(state.report.notes) ? state.report.notes : []).filter(function (n) {
-          return n && typeof n.line === "string" && n.line;
-        });
+        const notes = visibleNotes(state.report, state.hideUsd);
         if (notes.length > 0) {
           const notesIntro = document.createElement("p");
           notesIntro.textContent = "Every note your recap qualifies for. The card shows at most one:";

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -519,11 +519,11 @@ describe("studio loopback server E2E", () => {
     return node.children.map(collectText).join("");
   };
 
-  const runStudioPage = async (report: RecapReport) => {
+  const runStudioPage = async (report: RecapReport, plansFile?: string) => {
     const templateHtml = existsSync(builtTemplate)
       ? await readFile(builtTemplate, "utf8")
       : undefined;
-    const handle = await startStudioServer({ report, templateHtml });
+    const handle = await startStudioServer({ report, templateHtml, plansFile });
     handles.push(handle);
 
     const studioFetch = await openStudioSession(handle.url);
@@ -747,6 +747,35 @@ describe("studio loopback server E2E", () => {
     );
     expect(rows).toContainEqual(["Note", restated]);
     expect(rows).toContainEqual(["Note · on this card", shown]);
+  });
+
+  it("drops a note that cites USD under Hide USD and shows the next qualifying note instead", async () => {
+    const base = createSampleReport();
+    // June's usage is worth $0.42 at API prices against a five-cent plan: 8.4× over.
+    const home = await mkdtemp(path.join(os.tmpdir(), "agentyear-roi-note-"));
+    const plansFile = path.join(home, "plans.json");
+    await writeFile(plansFile, JSON.stringify({ version: 1, plans: [{ planId: "claude-pro", months: ["2026-06"], monthlyUsd: 0.05 }] }));
+    const roi = "Your plan paid for itself 8.4× over at API prices.";
+    const peak = "Your busiest day ran 4× a typical one. What happened there?";
+    const page = await runStudioPage({
+      ...base,
+      notes: [{ id: "peak-vs-typical", line: peak, value: 4, strength: 0.3 }],
+    }, plansFile).finally(() => rm(home, { recursive: true, force: true }));
+    const privacyRows = () =>
+      page.elementsById.get("privacy-body")!.children.flatMap((row) =>
+        typeof row !== "string" && row.className === "row" ? [row.children.map(collectText)] : [],
+      );
+    expect(page.drawnCanvasStrings).toContain(roi);
+    page.elementsById.get("btn-whats-on-card")!.click();
+    expect(privacyRows()).toContainEqual(["Note · on this card", roi]);
+
+    page.drawnCanvasStrings.length = 0;
+    page.elementsById.get("btn-hide-usd")!.click();
+    expect(page.drawnCanvasStrings).toContain(peak);
+    expect(page.drawnCanvasStrings).not.toContain(roi);
+    page.elementsById.get("btn-whats-on-card")!.click();
+    expect(privacyRows()).toContainEqual(["Note · on this card", peak]);
+    expect(privacyRows().flat()).not.toContain(roi);
   });
 
   it("renders token breakdown below the card preview, respects Hide USD, and never double-counts reasoning", async () => {
