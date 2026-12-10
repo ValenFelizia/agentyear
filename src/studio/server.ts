@@ -12,6 +12,7 @@ import { listPrivateModels } from "../domain/privateNames.js";
 import type { PlanEntry, ProviderId, RecapReport } from "../domain/types.js";
 import { readConfirmedPlans, saveConfirmedPlans } from "../ledger/plans.js";
 import providerPalette from "./provider-palette.json" with { type: "json" };
+import { embedStudioFonts } from "./fonts.js";
 
 const PROVIDER_PALETTE = providerPalette satisfies Record<ProviderId, {
   label: string;
@@ -122,7 +123,7 @@ function isEnoentError(error: unknown): boolean {
 export async function loadStudioTemplate(): Promise<string> {
   const templateUrl = new URL("./template.html", import.meta.url);
   try {
-    const template = await readFile(templateUrl, "utf8");
+    const template = await embedStudioFonts(await readFile(templateUrl, "utf8"));
     return template.replace("/*@duration*/", () => formatActiveDuration.toString())
       .replace("/*@providers*/", () => JSON.stringify(PROVIDER_PALETTE));
   } catch (error) {
