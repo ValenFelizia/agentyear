@@ -1079,20 +1079,25 @@ describe("studio loopback server E2E", () => {
       const privacyBody = elementsById.get("privacy-body")!;
       const agentColors = { "Claude Code": "#d97757", Codex: "#7875f0", Antigravity: "#00b95c", OpenCode: "#a8a8a8" };
 
-      const assertNumbersCardDrawn = (strings: readonly string[]) => {
+      const assertNumbersCardDrawn = (strings: readonly string[], format: "horizontal" | "story") => {
         const joined = strings.join(" ");
         expect(strings).toContain("YOUR 2026 IN NUMBERS");
         expect(strings).toContain("1.35B");
         expect(joined).toContain("96% of what your agents read came from cache.");
         expect(joined).toContain("OpenCode handled 12% of the tokens for 3% of the bill.");
-        expect(joined).toContain("Read 35 tokens for every one written.");
         for (const label of Object.keys(agentColors)) {
           expect(strings).toContain(label);
         }
         expect(strings).toContain("WEEKLY PROCESSED TOKENS");
-        expect(joined).toContain("7.7M tokens on Apr 9, 1.4× your typical day.");
-        expect(strings).toContain("TOKENS BY TYPE");
         expect(strings).toContain("EST. USD");
+        expect(strings).toContain("npx agentyear");
+        expect(joined).not.toContain("Coverage:");
+        // Story keeps a primary and a secondary sentence; the rest stays in Horizontal.
+        const horizontalOnly = ["Read 35 tokens for every one written.", "7.7M tokens on Apr 9, 1.4× your typical day.", "TOKENS BY TYPE"];
+        for (const text of horizontalOnly) {
+          if (format === "horizontal") expect(joined).toContain(text);
+          else expect(joined).not.toContain(text);
+        }
       };
       const weeklyBarXs = (color: string) =>
         drawnFillRects.filter((r) => r.fillStyle === color && r.h > 0 && r.w < 40).map((r) => r.x);
@@ -1102,7 +1107,7 @@ describe("studio loopback server E2E", () => {
       numbersBtn.click();
       expect(elementsById.get("token-breakdown")!.hidden).toBe(true);
       expect(elementsById.get("alt")!.textContent).toBe("");
-      assertNumbersCardDrawn(drawnCanvasStrings);
+      assertNumbersCardDrawn(drawnCanvasStrings, "horizontal");
       // The demo is active through Dec 31, so every agent stacks into the first and the final weekly bar.
       for (const color of Object.values(agentColors)) {
         const xs = weeklyBarXs(color);
@@ -1141,7 +1146,12 @@ describe("studio loopback server E2E", () => {
 
       drawnCanvasStrings.length = 0;
       storyBtn.click();
-      assertNumbersCardDrawn(drawnCanvasStrings);
+      assertNumbersCardDrawn(drawnCanvasStrings, "story");
+      const privacyStory = collectText(privacyBody);
+      expect(privacyStory).toContain("OpenCode handled 12% of the tokens for 3% of the bill.");
+      expect(privacyStory).not.toContain("Read 35 tokens for every one written.");
+      expect(privacyStory).not.toContain("Tokens by type");
+      expect(privacyStory).not.toContain("Daily peak");
 
       drawnCanvasStrings.length = 0;
       hideUsdBtn.click();
@@ -1150,7 +1160,9 @@ describe("studio loopback server E2E", () => {
       expect(drawnCanvasStrings).not.toContain("EST. USD");
       expect(hiddenUsdJoined).not.toContain("of the bill.");
       expect(hiddenUsdJoined).toContain("96% of what your agents read came from cache.");
-      expect(hiddenUsdJoined).toContain("Read 35 tokens for every one written.");
+      // Without the cost sentence, the daily peak becomes the secondary one.
+      expect(hiddenUsdJoined).toContain("7.7M tokens on Apr 9, 1.4× your typical day.");
+      expect(hiddenUsdJoined).not.toContain("Read 35 tokens for every one written.");
       expect(collectText(privacyBody)).not.toContain("$");
       expect(collectText(privacyBody)).not.toContain("of the bill.");
 
@@ -1524,12 +1536,19 @@ describe("studio loopback server E2E", () => {
           "If cache reads were billed as regular input",
           "$4,567",
           "Cheaper cache reads cut the estimate by $3,333.",
-          "Both amounts are estimates at public API list prices.",
-          "Leaves out 2 sessions on models without known pricing.",
-          "Logs are incomplete for Claude Code.",
+          "* Estimates at API list prices · partial history",
+          "npx agentyear",
         ]),
       );
-      expect(page.drawnCanvasStrings.join(" ")).toContain("Jun 15");
+      // The estimate's caveats and the coverage live below the card, not on it.
+      const drawn = page.drawnCanvasStrings.join(" ");
+      expect(drawn).not.toContain("Coverage:");
+      expect(drawn).not.toContain("Leaves out");
+      const context = collectText(page.elementsById.get("card-context")!);
+      expect(context).toContain("Both amounts are estimates at public API list prices.");
+      expect(context).toContain("Leaves out 2 sessions on models without known pricing.");
+      expect(context).toContain("Logs are incomplete for Claude Code.");
+      expect(context).toContain("Jun 15");
     }
 
     page.elementsById.get("btn-whats-on-card")!.click();
@@ -1537,7 +1556,8 @@ describe("studio loopback server E2E", () => {
     expect(privacy).toContain("Estimated API cost$1,234");
     expect(privacy).toContain("If cache reads were billed as regular input$4,567");
     expect(privacy).toContain("Difference$3,333");
-    expect(privacy).toContain("Leaves out 2 sessions on models without known pricing.");
+    expect(privacy).toContain("Footer* Estimates at API list prices · partial history · npx agentyear");
+    expect(privacy).not.toContain("Leaves out");
     expect(privacy).toContain("This card shows no model names.");
 
     page.elementsById.get("btn-share-x")!.click();
