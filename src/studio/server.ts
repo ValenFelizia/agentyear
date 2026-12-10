@@ -9,8 +9,16 @@ import { compareApiCost } from "../domain/apiCost.js";
 import { formatActiveDuration } from "../domain/duration.js";
 import { chargeablePlans, computeSubscriptionRoi, parsePlanEntries, planYear, PLAN_CATALOG } from "../domain/plans.js";
 import { listPrivateModels } from "../domain/privateNames.js";
-import type { PlanEntry, RecapReport } from "../domain/types.js";
+import type { PlanEntry, ProviderId, RecapReport } from "../domain/types.js";
 import { readConfirmedPlans, saveConfirmedPlans } from "../ledger/plans.js";
+import providerPalette from "./provider-palette.json" with { type: "json" };
+
+const PROVIDER_PALETTE = providerPalette satisfies Record<ProviderId, {
+  label: string;
+  color: string;
+  edge?: string;
+  split?: string;
+}>;
 
 const LOOPBACK_HOST = "127.0.0.1" as const;
 
@@ -115,7 +123,8 @@ export async function loadStudioTemplate(): Promise<string> {
   const templateUrl = new URL("./template.html", import.meta.url);
   try {
     const template = await readFile(templateUrl, "utf8");
-    return template.replace("/*@duration*/", () => formatActiveDuration.toString());
+    return template.replace("/*@duration*/", () => formatActiveDuration.toString())
+      .replace("/*@providers*/", () => JSON.stringify(PROVIDER_PALETTE));
   } catch (error) {
     if (isEnoentError(error)) {
       return FALLBACK_STUDIO_HTML;
