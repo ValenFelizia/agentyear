@@ -59,6 +59,9 @@
       text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px;
     }
     .status { color: var(--muted); font-size: 14px; }
+    .card-context { width: min(100%, 1200px); margin: 0; font-size: 12px; line-height: 1.5; color: var(--faint); text-align: center; display: flex; flex-direction: column; gap: 2px; }
+    .card-context[hidden] { display: none; }
+    .card-context p { margin: 0; }
     .foot { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: var(--faint); }
     .foot code { color: var(--muted); }
     dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(640px, calc(100vw - 32px)); }
@@ -169,6 +172,7 @@
       <p id="status" class="status">Loading local recap…</p>
       <canvas id="card" data-format="horizontal" role="img" aria-label="Recap card" hidden></canvas>
       <p id="alt" class="alt"></p>
+      <section id="card-context" class="card-context" aria-label="About this card" hidden></section>
       <p id="plans-entry" class="plans-entry" hidden></p>
       <section id="plans-panel" class="plans" aria-label="What you paid for plans" hidden></section>
       <section id="token-breakdown" class="breakdown" hidden>
@@ -397,6 +401,15 @@
         });
         return coverage.length > 0 ? "Coverage: " + coverage.join(" · ") : "Coverage: no agent history found";
       }
+      function hasPartialHistory(report) {
+        return (Array.isArray(report.coverage) ? report.coverage : []).some(function (c) { return c.partial; });
+      }
+      // The one small line of context a card may carry; the full coverage and notes sit below the card in the studio.
+      function cardFootnote(report, view) {
+        const partial = hasPartialHistory(report);
+        if (view === "api-cost") return "* Estimates at API list prices" + (partial ? " · partial history" : "");
+        return partial ? "* Partial history" : null;
+      }
 
       function fmtCents(cents) {
         return (cents < 0 ? "-$" : "$") + (Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -491,6 +504,7 @@
           }),
           note: noteFor(report, persona, hideUsd),
           coverage: buildCoverage(report),
+          footnote: cardFootnote(report, "persona"),
         };
       }
 
@@ -510,7 +524,7 @@
         return comparison ? amount + comparison + "." : "Busiest day: " + amount + ".";
       }
 
-      function buildNumbersCard(report, persona, hideUsd, period) {
+      function buildNumbersCard(report, persona, hideUsd, period, format) {
         const t = report.totals || {};
         const uncached = num(t.uncachedInputTokens);
         const cacheRead = num(t.cachedInputTokens);
@@ -615,6 +629,16 @@
           readWriteInsight = "Read " + fmtCount(n) + (n === 1 ? " token" : " tokens") + " for every one written.";
         }
 
+        // Story has room for a primary and a secondary sentence; Horizontal shows every insight in its own slot.
+        const peakLine = dailyPeakLine(report);
+        const insights = [
+          { label: "Cache insight", text: cacheInsight },
+          { label: "Cost insight", text: costInsight },
+          { label: "Daily peak", text: peakLine },
+          { label: "Read/write insight", text: readWriteInsight },
+        ].filter(function (i) { return i.text; });
+        const storyInsights = insights.filter(function (i) { return i.label !== "Read/write insight"; }).slice(0, 2);
+
         const sessionCount = num(report.sessionCount);
         return {
           year: report.year,
@@ -629,7 +653,8 @@
           costInsight: costInsight,
           monthly: monthly,
           chartLabel: monthly ? "Monthly processed tokens" : "Weekly processed tokens",
-          peakLine: dailyPeakLine(report),
+          peakLine: peakLine,
+          insights: format === "story" ? storyInsights : insights,
           bars: bars,
           maxBarTokens: maxBarTokens,
           monthBarIndexes: monthBarIndexes,
@@ -637,6 +662,7 @@
           buckets: buckets,
           readWriteInsight: readWriteInsight,
           coverage: buildCoverage(report),
+          footnote: cardFootnote(report, "numbers"),
         };
       }
 
@@ -739,6 +765,7 @@
             shareText: "My " + report.year + " with AI coding agents: " + paidUsd(paid) + " in plans, " + usd(shownEstimate) +
               " of usage at API prices" + (multiple >= 1 ? ", " + times + " my money back" : "") + ". Get yours: npx agentyear",
             coverage: buildCoverage(report),
+            footnote: cardFootnote(report, "api-cost"),
           };
         }
         const shareText = shownEstimate === null
@@ -764,6 +791,7 @@
           notes: notes,
           shareText: shareText,
           coverage: buildCoverage(report),
+          footnote: cardFootnote(report, "api-cost"),
         };
       }
 
@@ -1250,7 +1278,7 @@
           y += lineH;
         });
         const footO = { size: 11, family: "mono", color: C.foot };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
+        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO);
 
         const bottom = footRuleY - 18;
         const labelH = normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" });
@@ -1350,16 +1378,18 @@
       const STORY_MIN_FOOT_GAP = 64;
       const STORY_MIN_CHART = 110;
 
-      function drawFooter(ctx, card, x, r, bottom, padding, gap, coverage, command, separator) {
+      // One line under a rule: the footnote, if any, and the command. Its height never depends on
+      // the report, so every layout above it gets the same room.
+      function drawFooter(ctx, card, x, r, bottom, padding, gap, note, command) {
         const commandWidth = width(ctx, "npx agentyear", command);
-        const lines = wrap(ctx, card.coverage, r - x - commandWidth - gap, coverage, separator);
-        const lineHeight = coverage.lineHeight || normalLineHeight(ctx, coverage);
-        const commandHeight = normalLineHeight(ctx, command);
-        let y = bottom - lines.length * lineHeight;
-        const ruleY = Math.min(y, bottom - commandHeight) - padding - 1;
+        const lineHeight = normalLineHeight(ctx, command);
+        const top = bottom - lineHeight;
+        const ruleY = top - padding - 1;
         rule(ctx, x, ruleY, r - x, C.footRule);
-        lines.forEach(function (line) { draw(ctx, line, x, y, coverage); y += lineHeight; });
-        draw(ctx, "npx agentyear", r, bottom - commandHeight, Object.assign({ align: "right" }, command));
+        if (card.footnote) {
+          draw(ctx, card.footnote, x, top, Object.assign({ lineHeight: lineHeight, maxWidth: r - x - commandWidth - gap }, note));
+        }
+        draw(ctx, "npx agentyear", r, top, Object.assign({ align: "right", lineHeight: lineHeight }, command));
         return ruleY;
       }
 
@@ -1370,7 +1400,7 @@
         const ev = p.evidence;
         const isGrid = isGridEvidence(ev);
 
-        const footO = { size: 18, family: "mono", color: C.foot, lineHeight: 27 };
+        const footO = { size: 18, family: "mono", color: C.foot };
         const cmdO = { size: 26, family: "mono", color: C.text };
         const footRuleY = drawFooter(ctx, card, X, R, B, 26, 40, footO, cmdO);
 
@@ -1669,7 +1699,7 @@
         const axisH = normalLineHeight(ctx, { size: H_SIZES.axis, family: "mono" });
 
         const footO = { size: 11, family: "mono", color: C.foot };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
+        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO);
 
         let y = T + drawTop(ctx, card, X, T, W, 12.5) + 28;
         const mainTop = y;
@@ -1797,7 +1827,7 @@
         const labelH = normalLineHeight(ctx, labelO);
         const axisH = S_SIZES.axisGap + normalLineHeight(ctx, { size: S_SIZES.axis, family: "mono" });
 
-        const footO = { size: 18, family: "mono", color: C.foot, lineHeight: 27 };
+        const footO = { size: 18, family: "mono", color: C.foot };
         const cmdO = { size: 26, family: "mono", color: C.text };
         const footRuleY = drawFooter(ctx, card, X, R, B, 26, 40, footO, cmdO);
 
@@ -1815,16 +1845,27 @@
         draw(ctx, card.heroSubline, X, y, heroL);
         y += normalLineHeight(ctx, heroL) + 32;
 
-        if (card.cacheInsight) {
-          const ins1 = Object.assign({ size: 44, color: C.text, lineHeight: 52 }, TYPE.prose);
-          wrap(ctx, card.cacheInsight, w, ins1).slice(0, 2).forEach(function (l) {
-            draw(ctx, l, X, y, ins1);
-            y += ins1.lineHeight;
-          });
-          y += 52;
-        } else {
-          y += 32;
-        }
+        // Everything is measured before drawing, so the chart takes exactly the room left above the footer.
+        const ins1 = Object.assign({ size: 44, color: C.text, lineHeight: 52 }, TYPE.prose);
+        const ins2 = Object.assign({ size: 34, color: C.text, lineHeight: 42 }, TYPE.prose);
+        const primary = card.insights[0] ? wrap(ctx, card.insights[0].text, w, ins1).slice(0, 2) : [];
+        const secondary = card.insights[1] ? wrap(ctx, card.insights[1].text, w, ins2).slice(0, 2) : [];
+        const nameO = { size: 26, color: C.text };
+        const nameLh = normalLineHeight(ctx, nameO);
+        const sessO = { size: 20, color: C.label };
+        const sessLh = normalLineHeight(ctx, sessO);
+        const tableH = labelH + 16 + 1 + card.agents.length * (18 + nameLh + 6 + sessLh + 18 + 1);
+        const chartHead = labelH + 20;
+        const CHART_MIN = 72, CHART_MAX = 360;
+        const secondaryH = secondary.length > 0 ? 36 + secondary.length * ins2.lineHeight : 0;
+        const chartRoom = footRuleY - STORY_MIN_FOOT_GAP - y - (primary.length * ins1.lineHeight + 52) - tableH - secondaryH - 56 - chartHead - axisH;
+        const chartH = Math.max(CHART_MIN, Math.min(CHART_MAX, chartRoom));
+
+        primary.forEach(function (l) {
+          draw(ctx, l, X, y, ins1);
+          y += ins1.lineHeight;
+        });
+        y += 52;
 
         // By agent table.
         const tokensX = card.hideUsd ? R - 110 : R - 265;
@@ -1840,10 +1881,6 @@
         rule(ctx, X, y, w, C.rule);
         y += 1;
 
-        const nameO = { size: 26, color: C.text };
-        const nameLh = normalLineHeight(ctx, nameO);
-        const sessO = { size: 20, color: C.label };
-        const sessLh = normalLineHeight(ctx, sessO);
         const tokO = { size: 26, weight: 500, color: C.text, align: "right" };
         const pctO = { size: 26, color: C.muted, align: "right" };
         const usdO = { size: 26, weight: 500, color: C.text, align: "right" };
@@ -1870,78 +1907,22 @@
           y += 1;
         });
 
-        if (card.costInsight) {
-          y += 28;
-          const ins2 = Object.assign({ size: 38, color: C.text, lineHeight: 44 }, TYPE.prose);
-          wrap(ctx, card.costInsight, w, ins2).slice(0, 2).forEach(function (l) {
+        if (secondary.length > 0) {
+          y += 36;
+          secondary.forEach(function (l) {
             draw(ctx, l, X, y, ins2);
             y += ins2.lineHeight;
           });
         }
-        y += 56;
 
-        // Pre-measure Tokens by type so the weekly chart adapts cleanly above footer.
-        const legLabelO = { size: 24, color: C.muted };
-        const legValO = { size: 24, weight: 500, color: C.text };
-        const legRowGap = 16;
-        const legItemGap = 44;
-        const legLayout = layoutTokenLegend(ctx, card.buckets, w, legLabelO, legValO, legItemGap, true);
-        const legH = legLayout.rows.length * legLayout.lineHeight + Math.max(0, legLayout.rows.length - 1) * legRowGap;
-        const rwO = Object.assign({ size: 36, color: C.text, lineHeight: 42 }, TYPE.prose);
-        const rwLines = card.readWriteInsight ? wrap(ctx, card.readWriteInsight, w, rwO).slice(0, 2) : [];
-        const rwH = rwLines.length > 0 ? 22 + rwLines.length * rwO.lineHeight : 0;
-        const barH = 14;
-        const tokensBlockH = labelH + 18 + barH + 24 + legH + rwH;
-
-        const peakO = Object.assign({ size: 26, color: C.text, lineHeight: 32, maxWidth: w }, TYPE.prose);
-        let peakLines = card.peakLine ? wrap(ctx, card.peakLine, w, peakO).slice(0, 2) : [];
-
-        // The peak line sits in the gap below the chart, so the gap narrows to make room.
-        const sectionGap = peakLines.length > 0 ? 36 : 56;
+        // The chart sits on the footer gap; any spare room opens up above it.
+        y = Math.max(y + 56, footRuleY - STORY_MIN_FOOT_GAP - axisH - chartH - chartHead);
         drawLabel(ctx, card.chartLabel, X, y, S_SIZES);
         drawPartialCaption(ctx, card, X + w, y, S_SIZES);
-        y += labelH + 20;
-
-        // The chart takes what is left above the footer. A crowded card may eat into
-        // the footer gap down to 24px, and the chart then shrinks to fit, to 40px at
-        // least; past that the peak line keeps one row, ending in an ellipsis.
-        const chartRoom = function (lines, footGap) {
-          const peakH = lines.length > 0 ? 18 + lines.length * peakO.lineHeight : 0;
-          return footRuleY - footGap - y - axisH - peakH - sectionGap - tokensBlockH;
-        };
-        const preferredChartH = function (lines) {
-          return Math.max(lines.length > 0 ? 80 : 120, Math.min(280, chartRoom(lines, STORY_MIN_FOOT_GAP)));
-        };
-        if (peakLines.length > 1 && chartRoom(peakLines, 24) < 40) peakLines = [card.peakLine];
-        const chartH = peakLines.length > 0
-          ? Math.max(40, Math.min(preferredChartH(peakLines), chartRoom(peakLines, 24)))
-          : preferredChartH(peakLines);
+        y += chartHead;
         const chartGap = card.monthly ? 16 : 5;
         drawPeriodBars(ctx, card, X, y, w, chartH, chartGap, 4, 2);
         drawMonthAxis(ctx, card, X, y + chartH + S_SIZES.axisGap, w, chartGap, S_SIZES);
-        y += chartH + axisH;
-        if (peakLines.length > 0) {
-          y += 18;
-          peakLines.forEach(function (l) {
-            draw(ctx, l, X, y, peakO);
-            y += peakO.lineHeight;
-          });
-        }
-        y += sectionGap;
-
-        drawLabel(ctx, "Tokens by type", X, y, S_SIZES);
-        y += labelH + 18;
-        drawTokenBar(ctx, card.buckets, X, y, w, barH, 4, 4, 6);
-        y += barH + 24;
-        const drawnLeg = drawTokenLegendRows(ctx, legLayout, X, y, legLabelO, legValO, legItemGap, legRowGap);
-        y += drawnLeg.height;
-        if (rwLines.length > 0) {
-          y += 22;
-          rwLines.forEach(function (l) {
-            draw(ctx, l, X, y, rwO);
-            y += rwO.lineHeight;
-          });
-        }
       }
 
       // ---------- api cost card ----------
@@ -1963,19 +1944,11 @@
         return y - top - o.rowGap;
       }
 
-      function drawCostNotes(ctx, card, x, bottom, w, o) {
-        const lines = [];
-        card.notes.forEach(function (n) { wrap(ctx, n, w, o).forEach(function (l) { lines.push(l); }); });
-        const lh = o.lineHeight;
-        lines.forEach(function (l, i) { draw(ctx, l, x, bottom - (lines.length - i) * lh, o); });
-        return lines.length * lh;
-      }
-
       function drawApiCostHorizontal(ctx, card) {
         const X = 56, R = 1144, T = 46, B = 635;
         const W = R - X;
         const footO = { size: 11, family: "mono", color: C.foot };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
+        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO);
 
         let y = T + drawTop(ctx, card, X, T, W, 12.5) + 28;
         const eyebrow = { size: 12, family: "mono", spacing: 12 * 0.14, color: card.accent };
@@ -1991,9 +1964,7 @@
         draw(ctx, card.heroSubline, X, y, sub);
         y += normalLineHeight(ctx, sub) + 28;
 
-        const noteO = { size: 13, color: C.label, lineHeight: 18 };
-        const notesH = drawCostNotes(ctx, card, X, footRuleY - 16, W, noteO);
-        const notesTop = footRuleY - 16 - notesH;
+        const contentBottom = footRuleY - 16;
 
         drawLabel(ctx, card.rowsLabel, X, y, H_SIZES);
         y += normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" }) + 14;
@@ -2001,7 +1972,7 @@
 
         const callO = Object.assign({ size: 26, color: C.text, lineHeight: 30 }, TYPE.prose);
         wrap(ctx, card.callout, W, callO).slice(0, 2).forEach(function (l) {
-          if (y + callO.lineHeight <= notesTop - 8) {
+          if (y + callO.lineHeight <= contentBottom - 8) {
             draw(ctx, l, X, y, callO);
             y += callO.lineHeight;
           }
@@ -2011,33 +1982,33 @@
       function drawApiCostStory(ctx, card) {
         const X = 84, R = 996, T = 72, B = 1856;
         const w = R - X;
-        const footO = { size: 18, family: "mono", color: C.foot, lineHeight: 27 };
+        const footO = { size: 18, family: "mono", color: C.foot };
         const cmdO = { size: 26, family: "mono", color: C.text };
         const footRuleY = drawFooter(ctx, card, X, R, B, 26, 40, footO, cmdO);
 
-        let y = T + drawTop(ctx, card, X, T, w, 24) + 120;
+        const topY = T + drawTop(ctx, card, X, T, w, 24);
         const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: card.accent };
-        draw(ctx, card.eyebrow.toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 14 + TYPE.eyebrowGap;
-
         const hero = TYPE.heroTechS;
-        y += hero.size * 0.1;
-        draw(ctx, card.hero, X, y, Object.assign({ maxWidth: w }, hero));
-        y += hero.lineHeight + hero.size * 0.16;
         const sub = { size: 28, color: C.muted };
-        draw(ctx, card.heroSubline, X, y, sub);
-        y += normalLineHeight(ctx, sub);
-
-        const noteO = { size: 24, color: C.label, lineHeight: 34 };
-        const notesTop = footRuleY - STORY_MIN_FOOT_GAP - drawCostNotes(ctx, card, X, footRuleY - STORY_MIN_FOOT_GAP, w, noteO);
-
+        const headH = normalLineHeight(ctx, eyebrow) + 14 + TYPE.eyebrowGap + hero.size * 0.1 + hero.lineHeight + hero.size * 0.16 + normalLineHeight(ctx, sub);
         const labelH = normalLineHeight(ctx, { size: S_SIZES.label, family: "mono" }) + 28;
         const rowsO = { label: 26, amount: 40, bar: 20, barGap: 16, rowGap: 44 };
         const rowsH = card.rows.length * (normalLineHeight(ctx, { size: rowsO.amount, weight: 600 }) + rowsO.barGap + rowsO.bar) + (card.rows.length - 1) * rowsO.rowGap;
         const callO = Object.assign({ size: 48, color: C.text, lineHeight: 58 }, TYPE.prose);
         const callLines = wrap(ctx, card.callout, w, callO).slice(0, 3);
         const blockH = labelH + rowsH + 80 + callLines.length * callO.lineHeight;
-        y = Math.max(y + 110, y + (notesTop - y - blockH) / 2);
+
+        // The hero and the comparison sit as one group, centered between the top line and the footer.
+        const gap = 140;
+        const room = footRuleY - STORY_MIN_FOOT_GAP - topY;
+        let y = topY + Math.max(64, (room - headH - gap - blockH) / 2);
+        draw(ctx, card.eyebrow.toUpperCase(), X, y, eyebrow);
+        y += normalLineHeight(ctx, eyebrow) + 14 + TYPE.eyebrowGap;
+        y += hero.size * 0.1;
+        draw(ctx, card.hero, X, y, Object.assign({ maxWidth: w }, hero));
+        y += hero.lineHeight + hero.size * 0.16;
+        draw(ctx, card.heroSubline, X, y, sub);
+        y += normalLineHeight(ctx, sub) + gap;
 
         drawLabel(ctx, card.rowsLabel, X, y, S_SIZES);
         y += labelH;
@@ -2323,7 +2294,7 @@
         function rule(y) { dashedRule(ctx, X, y, w, 10); return RULE; }
 
         const covO = { size: 17, family: "mono", color: R_INK.soft, lineHeight: 24 };
-        const cov = wrap(ctx, card.coverage, w, covO, " · ");
+        const cov = card.footnote ? [card.footnote] : [];
         // The note prints as a footer line between the barcode and THANK YOU.
         const footNoteO = { size: 21, family: "mono", color: ink, lineHeight: 30, align: "center", maxWidth: w };
         const footNoteLines = card.note ? wrapBalanced(ctx, card.note, w - 40, footNoteO).slice(0, 2) : [];
@@ -2455,7 +2426,7 @@
         const stamp = measureStamp(ctx, p, stampSize);
         drawStamp(ctx, p, RX + 10 + stamp.w / 2, T + 6 + stamp.h / 2, stampSize, -0.05);
         const covO = { size: 10.5, family: "mono", color: R_INK.soft, lineHeight: 15 };
-        const cov = wrap(ctx, card.coverage, RR - RX, covO, " · ");
+        const cov = card.footnote ? [card.footnote] : [];
         const barH = 32;
         const barTop = B - cov.length * covO.lineHeight - 10 - barH;
         const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
@@ -2594,6 +2565,7 @@
 
       const canvas = document.getElementById("card");
       const altLine = document.getElementById("alt");
+      const cardContext = document.getElementById("card-context");
       const breakdownEl = document.getElementById("token-breakdown");
       const breakdownBar = document.getElementById("breakdown-bar");
       const breakdownStats = document.getElementById("breakdown-stats");
@@ -2606,7 +2578,7 @@
 
       function currentCard() {
         if (state.view === "numbers") {
-          return buildNumbersCard(state.report, currentPersona(), state.hideUsd, state.period);
+          return buildNumbersCard(state.report, currentPersona(), state.hideUsd, state.period, state.format);
         }
         if (state.view === "api-cost") {
           return buildApiCostCard(state.report, currentPersona());
@@ -2658,6 +2630,7 @@
             : card.eyebrow + ": " + card.hero + " " + (state.view === "api-cost" ? card.callout : card.heroSubline),
         );
         renderAlternate();
+        renderCardContext(card);
         renderBreakdown();
         renderPlans();
       }
@@ -2692,6 +2665,18 @@
           altLine.append(", and " + article(next.title) + " " + next.title + ", " + next.closenessPercent + "%");
         }
         altLine.append(".");
+      }
+
+      // What the card leaves out to stay shareable: full coverage, and on API Cost the estimate's caveats.
+      function renderCardContext(card) {
+        cardContext.textContent = "";
+        const lines = [card.coverage].concat(state.view === "api-cost" ? card.notes : []);
+        lines.forEach(function (line) {
+          const p = document.createElement("p");
+          p.textContent = line;
+          cardContext.append(p);
+        });
+        cardContext.hidden = false;
       }
 
       function renderBreakdown() {
@@ -3091,6 +3076,10 @@
         return canvas.width + "×" + canvas.height;
       }
 
+      function cardFooterText(card, command) {
+        return (card.footnote ? card.footnote + " · " : "") + (command || "") + "npx agentyear";
+      }
+
       function privacyRows(card) {
         if (state.view === "api-cost") {
           return card.rows.map(function (r) { return [r.label, r.amount]; }).concat(card.plans ? [
@@ -3099,9 +3088,8 @@
             ["Difference", card.difference ?? "Unavailable"],
           ], [
             ["Callout", card.callout],
-            ["Notes", card.notes.join(" ")],
             ["Date span", card.span],
-            ["Footer", card.coverage],
+            ["Footer", cardFooterText(card)],
           ]);
         }
         if (state.view === "numbers") {
@@ -3109,22 +3097,23 @@
             ["Processed tokens", card.hero],
             ["Summary", card.heroSubline],
           ];
-          if (card.cacheInsight) rows.push(["Cache insight", card.cacheInsight]);
+          const cache = card.insights.find(function (i) { return i.label === "Cache insight"; });
+          if (cache) rows.push([cache.label, cache.text]);
           rows.push([
             "By agent",
             card.agents.map(function (a) {
               return a.label + " " + a.tokensText + " (" + a.shareText + ", " + a.sessionsText + ")" + (a.costText ? " · " + a.costText : "");
             }).join(", ") || "None",
           ]);
-          if (card.costInsight) rows.push(["Cost insight", card.costInsight]);
+          card.insights.forEach(function (i) { if (i.label !== "Cache insight") rows.push([i.label, i.text]); });
           rows.push(["Chart", card.chartLabel]);
-          if (card.peakLine) rows.push(["Daily peak", card.peakLine]);
-          rows.push([
-            "Tokens by type",
-            card.buckets.map(function (b) { return b.label + " " + b.tokensText; }).join(", ") || "None",
-          ]);
-          if (card.readWriteInsight) rows.push(["Read/write insight", card.readWriteInsight]);
-          rows.push(["Date span", card.span], ["Footer", card.coverage]);
+          if (state.format === "horizontal") {
+            rows.push([
+              "Tokens by type",
+              card.buckets.map(function (b) { return b.label + " " + b.tokensText; }).join(", ") || "None",
+            ]);
+          }
+          rows.push(["Date span", card.span], ["Footer", cardFooterText(card)]);
           return rows;
         }
         if (activeTheme() === "receipt") {
@@ -3148,7 +3137,7 @@
             ["Evidence", receiptEvidenceText(card)],
           ].concat(showsTopModels(card) ? [["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]] : [], [
             ["Date span", card.span],
-            ["Footer", card.coverage],
+            ["Footer", cardFooterText(card, "THANK YOU · ")],
           ]));
         }
         return [
@@ -3162,7 +3151,7 @@
             ? ["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]
             : ["Agent mix", card.mix.map(function (m) { return m.label + " " + fmtPct(m.share); }).join(", ")],
           ["Date span", card.span],
-          ["Footer", card.coverage],
+          ["Footer", cardFooterText(card)],
         ]);
       }
 
