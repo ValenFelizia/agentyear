@@ -106,7 +106,7 @@ npx agentyear render --from desktop=desktop.json --from laptop=laptop.json \
 - Workspace paths are hashed before they reach the ledger, the JSON output or the card.
 - `agentyear collect` prints, per session: its id, token counts by model, start and end times and activity spans, local day, cost, a hashed workspace, the message count and tool-call counts by tool name, plus per-agent coverage. It adds a random machine id kept outside `~/.agentyear`, a hash of the hostname and OS user, and the time zone. It never includes prompts, paths, repo names, the hostname or the user name. Model or tool names that look like paths are replaced with a hash; `--hide-private-names` also hashes names agentyear does not recognize.
 - Plans are optional. agentyear reads only `oauthAccount.billingType` and `subscriptionCreatedAt` from `~/.claude.json`, never credentials or the keychain. Plans you confirm stay in `~/.agentyear/plans.json`, never in the ledger.
-- Numbers are honest about coverage. The card leads with output tokens instead of cache-inflated totals, and lists the real date range found for each agent.
+- Numbers are honest about coverage. The card leads with output tokens instead of cache-inflated totals and marks partial history; the studio lists the real date range found for each agent below the card.
 
 ## Supported agents
 
