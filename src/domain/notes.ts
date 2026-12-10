@@ -46,6 +46,15 @@ function days(value: number): string {
   return `${count(value)} ${value === 1 ? "day" : "days"}`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `YYYY-MM-DD` as the Studio's `fmtDay` shows it: "Nov 18". */
+function dayText(isoDay: string): string | null {
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(isoDay);
+  const month = m ? MONTHS[Number(m[1]) - 1] : undefined;
+  return month === undefined ? null : `${month} ${Number(m![2])}`;
+}
+
 function ratioText(ratio: number): string {
   return ratio >= 10 ? String(Math.round(ratio)) : String(Math.round(ratio * 10) / 10);
 }
@@ -75,7 +84,10 @@ function namedModelsWithOutput(report: NoteInputs["report"]) {
 export function subscriptionRoiNote(roi: SubscriptionRoi | null): Note | null {
   if (roi === null || !(roi.multiple >= SUBSCRIPTION_ROI_MIN_MULTIPLE)) return null;
   const single = new Set(roi.plans.map((plan) => plan.planId)).size === 1;
-  const subject = single ? "Your plan paid for itself" : "Your plans paid for themselves";
+  const plan = roi.plans[0]!;
+  // "Other plan" names nothing, so it stays "Your plan".
+  const name = plan.planId === "other" ? "Your plan" : plan.label;
+  const subject = single ? `${name} paid for itself` : "Your plans paid for themselves";
   return {
     id: "subscription-roi",
     line: `${subject} ${ratioText(roi.multiple)}× over at API prices.`,
@@ -108,11 +120,13 @@ export const NOTE_RULES: readonly NoteRule[] = [
     evaluate: ({ report }) => {
       const peak = report.dailyPeak;
       if (peak === null || peak.ratio === null || peak.ratio < PEAK_MIN_RATIO) return null;
+      const day = dayText(peak.localDay);
+      if (day === null) return null;
       // A busier day may be missing from partial history, so that peak is only the busiest seen.
       const which = peak.qualifier === "record" ? "busiest day" : "busiest observed day";
       return {
         id: "peak-vs-typical",
-        line: `Your ${which} ran ${ratioText(peak.ratio)}× a typical one. What happened there?`,
+        line: `${day}, your ${which}, ran ${ratioText(peak.ratio)}× a typical one. What happened there?`,
         value: peak.ratio,
         strength: ramp(peak.ratio, PEAK_MIN_RATIO, 10),
       };
@@ -149,7 +163,7 @@ export const NOTE_RULES: readonly NoteRule[] = [
       const singleAgent = report.providers.filter((p) => p.tokens.outputTokens > 0).length === 1;
       return {
         id: "model-loyalty",
-        line: `${percent}% of your output came from one model. You know what you like.`,
+        line: `${percent}% of your output came from ${top.model}. You know what you like.`,
         value: percent,
         strength: ramp(top.share, LOYALTY_MIN_SHARE, 1),
         ...(singleAgent ? { restates: "loyalist" as const } : {}),
