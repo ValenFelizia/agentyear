@@ -1,5 +1,5 @@
 import { CURSOR_ACCOUNT_PROVIDER_IDS } from "../adapters/t3CursorAccount.js";
-import { MAX_TARGET_YEAR, MIN_TARGET_YEAR } from "../domain/normalize.js";
+import { MAX_TARGET_YEAR, MIN_TARGET_YEAR, parseUtcDayMs } from "../domain/normalize.js";
 import { compareStrings, isRecord } from "../domain/parse.js";
 import { baseSessionId } from "../domain/sessionRuns.js";
 import { sumTokens, totalTokenCount } from "../domain/tokens.js";
@@ -68,12 +68,30 @@ const BUNDLE_KEYS = new Set([
 ]);
 const PROVIDER_ID_SET: ReadonlySet<string> = new Set(PROVIDER_IDS);
 const SOURCE_ID_SET: ReadonlySet<string> = new Set<SourceId>([...PROVIDER_IDS, "t3-cache"]);
-const LOCAL_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real `YYYY-MM-DD` date: no Feb 30. */
+function isCalendarDay(day: unknown): day is string {
+  return typeof day === "string" && parseUtcDayMs(day) !== null;
+}
+
+/**
+ * Why a parsed record's days are not trustworthy, or null. The ledger reader
+ * forgives a malformed `dailyTokens`; a bundle from another machine must not.
+ */
+function dayProblem(raw: unknown, record: NormalizedSessionRecord): string | null {
+  if (!isCalendarDay(record.localDay)) return "localDay is not a calendar date";
+  if (!isRecord(raw) || raw["dailyTokens"] === undefined) return null;
+  if (record.dailyTokens === undefined) return "malformed dailyTokens";
+  const days = Object.entries(record.dailyTokens);
+  if (!days.every(([day]) => isCalendarDay(day))) return "dailyTokens has a day that is not a calendar date";
+  const dated = days.reduce((sum, [, tokens]) => sum + tokens, 0);
+  return dated > totalTokenCount(record.totals) ? "dailyTokens adds up to more than the record's tokens" : null;
+}
 
 function isCoverage(value: unknown): value is ProviderCoverage {
   if (!isRecord(value)) return false;
   const { provider, sources, sessionCount, earliestDay, latestDay, partial, partialReason } = value;
-  const isDay = (day: unknown): boolean => day === null || (typeof day === "string" && LOCAL_DAY_PATTERN.test(day));
+  const isDay = (day: unknown): boolean => day === null || isCalendarDay(day);
   return typeof provider === "string" && PROVIDER_ID_SET.has(provider) &&
     Array.isArray(sources) && sources.every((source) => typeof source === "string" && SOURCE_ID_SET.has(source)) &&
     typeof sessionCount === "number" && Number.isSafeInteger(sessionCount) && sessionCount >= 0 &&
@@ -148,6 +166,8 @@ export function parseCollectBundle(text: string): ParseBundleResult {
   for (const [index, value] of records.entries()) {
     const record = parseSessionRecord(value);
     if (record === null) return { ok: false, reason: `invalid record at index ${index}` };
+    const problem = dayProblem(value, record);
+    if (problem !== null) return { ok: false, reason: `invalid record at index ${index}: ${problem}` };
     parsedRecords.push(record);
   }
   return {

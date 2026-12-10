@@ -367,6 +367,23 @@ describe("collect and render across machines", () => {
     expect(json.partial).toBe(true);
   });
 
+  it("marks a bundle with an impossible date or malformed daily attribution invalid", async () => {
+    const { desktop } = await twoMachines();
+    const bundle = JSON.parse(await desktop.collect());
+    const withRecord = (change: Record<string, unknown>) =>
+      JSON.stringify({ ...bundle, records: [{ ...bundle.records[0], ...change }, ...bundle.records.slice(1)] });
+    const { json } = await render(await tempDir("agentyear-render-"), {
+      desktop: JSON.stringify(bundle),
+      feb30: withRecord({ localDay: "2026-02-30" }),
+      badDays: withRecord({ dailyTokens: { "2026-03-10": "many" } }),
+      dayFeb30: withRecord({ dailyTokens: { "2026-02-30": 1 } }),
+      tooMany: withRecord({ dailyTokens: { "2026-03-10": 1e12 } }),
+    });
+    expect(json.sources.map((s) => [s.name, s.status])).toEqual([
+      ["desktop", "ok"], ["feb30", "invalid"], ["badDays", "invalid"], ["dayFeb30", "invalid"], ["tooMany", "invalid"],
+    ]);
+  });
+
   it("renders no card when no source can be read", async () => {
     const dir = await tempDir("agentyear-render-");
     const { code, json } = await render(dir, { laptop: "{\"format\":\"agentyear-collect\",\"version\":1}" });
