@@ -369,6 +369,9 @@ async function drawPng(options: ExportStudioPngOptions, profileDir: string, time
     "--disable-extensions",
     "--disable-sync",
     "--mute-audio",
+    // Without these, macOS paints the canvas through the display's color profile and asks the keychain for a fresh profile's key.
+    "--force-color-profile=srgb",
+    "--use-mock-keychain",
     "about:blank",
   ], {
     stdio: ["ignore", "ignore", "ignore", toBrowser?.fd ?? "pipe", fromBrowser?.fd ?? "pipe"],
