@@ -1,5 +1,5 @@
 import type { ActivityByDay } from "./sessionRuns.js";
-import type { Note, NoteId, PersonaId, RecapReport } from "./types.js";
+import type { Note, NoteId, PersonaId, RecapReport, SubscriptionRoi } from "./types.js";
 
 /** What a rule reads: the finished report plus the per-day series it does not expose. */
 export interface NoteInputs {
@@ -30,6 +30,8 @@ const HOPPER_MIN_MODELS = 5;
 const HOPPER_MAX_TOP_SHARE = 0.4;
 /** "None above N% of your output" speaks for all output, so nearly all of it must name a model. */
 const HOPPER_MIN_NAMED_SHARE = 0.95;
+/** Below this, plans barely beat API prices and the line would be a shrug. */
+export const SUBSCRIPTION_ROI_MIN_MULTIPLE = 1.5;
 
 /** 0 at `zero`, 1 at `full`, clamped; how far past its threshold a note is. */
 function ramp(value: number, zero: number, full: number): number {
@@ -67,6 +69,20 @@ export function fewestDaysForHalf(dailyTokens: readonly number[]): { readonly da
 /** Models with output, ignoring usage no transcript named. */
 function namedModelsWithOutput(report: NoteInputs["report"]) {
   return report.models.filter((m) => m.tokens.outputTokens > 0 && m.model !== "unknown");
+}
+
+/** Confirmed plans only: `subscriptionRoi` stays null until the user confirms a paid plan. */
+export function subscriptionRoiNote(roi: SubscriptionRoi | null): Note | null {
+  if (roi === null || !(roi.multiple >= SUBSCRIPTION_ROI_MIN_MULTIPLE)) return null;
+  const single = new Set(roi.plans.map((plan) => plan.planId)).size === 1;
+  const subject = single ? "Your plan paid for itself" : "Your plans paid for themselves";
+  return {
+    id: "subscription-roi",
+    line: `${subject} ${ratioText(roi.multiple)}× over at API prices.`,
+    value: roi.multiple,
+    strength: ramp(roi.multiple, SUBSCRIPTION_ROI_MIN_MULTIPLE, 10),
+    citesUsd: true,
+  };
 }
 
 // Season refreshes edit this table: rules and their copy live here only.
@@ -158,7 +174,16 @@ export const NOTE_RULES: readonly NoteRule[] = [
       };
     },
   },
+  {
+    id: "subscription-roi",
+    evaluate: ({ report }) => subscriptionRoiNote(report.subscriptionRoi),
+  },
 ];
+
+function byStrength(notes: Note[]): Note[] {
+  // Array sort is stable, so equal strengths keep table order.
+  return notes.sort((a, b) => b.strength - a.strength);
+}
 
 export function deriveNotes(inputs: NoteInputs): Note[] {
   const notes: Note[] = [];
@@ -166,8 +191,17 @@ export function deriveNotes(inputs: NoteInputs): Note[] {
     const candidate = rule.evaluate(inputs);
     if (candidate !== null) notes.push(candidate);
   }
-  // Array sort is stable, so equal strengths keep table order.
-  return notes.sort((a, b) => b.strength - a.strength);
+  return byStrength(notes);
+}
+
+/** `notes` with the ROI note re-derived, for when the Studio saves new plans. */
+export function withSubscriptionRoiNote(notes: readonly Note[], roi: SubscriptionRoi | null): Note[] {
+  const others = notes.filter((note) => note.id !== "subscription-roi");
+  const roiNote = subscriptionRoiNote(roi);
+  if (roiNote === null) return others;
+  // Re-inserting by table order first keeps ties in table order after the stable sort.
+  const order = (note: Note) => NOTE_RULES.findIndex((rule) => rule.id === note.id);
+  return byStrength([...others, roiNote].sort((a, b) => order(a) - order(b)));
 }
 
 /** The strongest note that adds a fact beyond `persona`'s own line. */
