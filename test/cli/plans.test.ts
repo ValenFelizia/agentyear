@@ -106,7 +106,47 @@ describe("subscription plans", () => {
       { planId: "claude-pro", source: "claude-account", months: ["2026-09", "2026-10"], inferredMonths: [] },
     ]);
     expect(report.subscriptionRoi).toBeNull();
+    // Detected plans are only suggestions until confirmed, so they never make a note.
+    expect(report.notes.map((note) => note.id)).not.toContain("subscription-roi");
     expectNoAccountSecrets(stdout);
+  });
+
+  it("turns confirmed plans that beat API prices into a note, in --json and in the Studio after a save", async () => {
+    const home = await tempHome();
+    const plansFile = path.join(home, "agentyear", "plans.json");
+    // The fixture's usage is worth cents at API prices, so a five-cent plan pays for itself.
+    const cheap: PlanEntry[] = [{ planId: "chatgpt-plus", months: ["2026-11"], monthlyUsd: 0.05 }];
+    await mkdir(path.dirname(plansFile), { recursive: true });
+    await writeFile(plansFile, JSON.stringify({ version: 1, plans: cheap }));
+
+    const { report } = await runRecapJson(home);
+    const multiple = report.costUsd! / 0.05;
+    expect(multiple).toBeGreaterThanOrEqual(1.5);
+    const roiNote = report.notes.find((note) => note.id === "subscription-roi");
+    expect(roiNote).toMatchObject({
+      line: `Your plan paid for itself ${Math.round(multiple * 10) / 10}× over at API prices.`,
+      value: multiple,
+      citesUsd: true,
+    });
+    expect(report.selectedNote).toEqual(roiNote);
+
+    // A save in the Studio re-derives the note: plans that cost more than the usage drop it.
+    const handle = await startStudioServer({ report, plansFile });
+    handles.push(handle);
+    const studio = await openStudioSession(handle.url);
+    const origin = new URL(handle.url).origin;
+    const initial = (await (await studio("/api/recap.json")).json()) as RecapReport;
+    expect(initial.notes).toEqual(report.notes);
+
+    const pricey = await postPlans(studio, origin, JSON.stringify({ plans: [{ ...cheap[0], monthlyUsd: 20 }] }));
+    const priceyBody = (await pricey.json()) as RecapReport;
+    expect(priceyBody.subscriptionRoi?.multiple).toBeLessThan(1.5);
+    expect(priceyBody.notes.map((note) => note.id)).not.toContain("subscription-roi");
+    expect(priceyBody.selectedNote).toBeNull();
+
+    const restored = (await (await postPlans(studio, origin, JSON.stringify({ plans: cheap }))).json()) as RecapReport;
+    expect(restored.notes).toEqual(report.notes);
+    expect(restored.selectedNote).toEqual(roiNote);
   });
 
   it("saves confirmed plans through the Studio and the next run compares them with API prices", async () => {
@@ -186,6 +226,8 @@ describe("subscription plans", () => {
     }
 
     const next = await runRecapJson(home);
+    // Plans that cost more than the usage was worth make no note.
+    expect(next.report.notes.map((note) => note.id)).not.toContain("subscription-roi");
     expect(next.report.subscriptionRoi).toEqual({
       paidUsd: 95,
       apiValueUsd: next.report.costUsd,
