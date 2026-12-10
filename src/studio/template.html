@@ -1393,11 +1393,12 @@
         const noteGap = 20;
         const wrappedNote = card.note ? wrapBalanced(ctx, card.note, w, noteO) : [];
 
-        // A two-line title, or a note that needs room, tightens the gaps and then the hero.
-        // The note takes up to two lines when everything below still fits with the chart at
-        // its smallest and the footer gap down to 24px, else one line set smaller to fit.
+        // A two-line title, a note, or a tall footer or evidence block tightens the gaps, then the
+        // hero, then the day grid. The note takes up to two lines when everything below still fits
+        // with the chart at its smallest and the footer gap down to 24px, else one line set smaller.
         const topY = T + drawTop(ctx, card, X, T, w, 24);
-        function storyLayout(compact, heroScale) {
+        function storyLayout(compact, heroScale, tightGrid) {
+          const sizes = tightGrid ? Object.assign({}, S_SIZES, { cellH: 13 }) : S_SIZES;
           const statPad = compact ? 10 : 12;
           const statRowH = 2 * statPad + statKeyH + 6 + normalLineHeight(ctx, statV) + 1;
           const sectionGap = compact ? 34 : 46;
@@ -1409,22 +1410,22 @@
           const height = (compact ? 48 : 64) + normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2) + TYPE.eyebrowGap +
             titleLines.length * title.lineHeight + 26 + lineLines.length * line.lineHeight + (compact ? 38 : 52) +
             heroO.lineHeight + 18 + normalLineHeight(ctx, heroL) + (compact ? 34 : 48) + 1 + statRows * statRowH + sectionGap +
-            labelH + (isMultiAgent ? 14 : 18) + mixLineH + (isGrid ? gridHeight(S_SIZES) : STORY_MIN_CHART) + axisH +
+            labelH + (isMultiAgent ? 14 : 18) + mixLineH + (isGrid ? gridHeight(sizes) : STORY_MIN_CHART) + axisH +
             sectionGap + labelH + 22 + sideBody;
-          return { compact: compact, statPad: statPad, statRowH: statRowH, sectionGap: sectionGap, hero: heroO, room: footRuleY - 24 - topY - height };
+          return { compact: compact, statPad: statPad, statRowH: statRowH, sectionGap: sectionGap, hero: heroO, sizes: sizes, room: footRuleY - 24 - topY - height };
         }
         const noteH = function (lines) { return lines.length > 0 ? noteGap + lines.length * noteO.lineHeight : 0; };
         const twoLineTitle = titleLines.length > 1;
-        const layouts = wrappedNote.length === 0
-          ? [storyLayout(twoLineTitle, 1)]
-          : [storyLayout(twoLineTitle, 1), storyLayout(true, 1), storyLayout(true, 0.85), storyLayout(true, 0.7)];
+        const layouts = [storyLayout(twoLineTitle, 1), storyLayout(true, 1), storyLayout(true, 0.85), storyLayout(true, 0.7)];
+        if (isGrid) layouts.push(storyLayout(true, 0.7, true));
         let noteLines = wrappedNote;
         let L = layouts.find(function (l) { return noteH(wrappedNote) <= l.room; });
-        if (!L) {
-          noteLines = wrappedNote.length > 0 ? [card.note] : [];
+        if (!L && wrappedNote.length > 0) {
+          noteLines = [card.note];
           noteO = fitLine(ctx, card.note, noteO, 22);
-          L = layouts.find(function (l) { return noteH(noteLines) <= l.room; }) || layouts[layouts.length - 1];
+          L = layouts.find(function (l) { return noteH(noteLines) <= l.room; });
         }
+        L = L || layouts[layouts.length - 1];
         const compact = L.compact;
         const statPad = L.statPad;
         const statRowH = L.statRowH;
@@ -1469,14 +1470,16 @@
         }
         const lowerBlocksH = axisH + sectionGap + labelH + 22 + sideBody;
         const room = footRuleY - STORY_MIN_FOOT_GAP - y - lowerBlocksH;
-        const chartH = isGrid ? gridHeight(S_SIZES) : Math.max(STORY_MIN_CHART, Math.min(S_SIZES.chart, room));
-        drawEvidence(ctx, ev, X, y, w, chartH, S_SIZES, p.accent);
+        const chartH = isGrid ? gridHeight(L.sizes) : Math.max(STORY_MIN_CHART, Math.min(S_SIZES.chart, room));
+        drawEvidence(ctx, ev, X, y, w, chartH, L.sizes, p.accent);
         y += chartH + axisH + sectionGap;
 
         if (isConductor) {
           drawLabel(ctx, "Top models", X, y, S_SIZES);
           y += labelH + 22;
-          card.topModels.forEach(function (m, i) {
+          // Past the last layout step, only the rows that clear the footer gap are drawn.
+          const fitRows = Math.max(1, Math.floor((footRuleY - 24 - y + 8) / (mixLh + 8)));
+          card.topModels.slice(0, fitRows).forEach(function (m, i) {
             const iw = draw(ctx, String(i + 1) + "\u00a0 ", X, y, Object.assign({}, mixO, { color: C.axis }));
             draw(ctx, m.model, X + iw, y, { size: 26, family: "mono", color: C.text, maxWidth: w - iw - 120 });
             draw(ctx, fmtPct(m.share), R, y, { size: 26, weight: 500, color: C.text, align: "right" });
