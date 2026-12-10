@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compareApiCost } from "../domain/apiCost.js";
 import { formatActiveDuration } from "../domain/duration.js";
+import { selectNote, withSubscriptionRoiNote } from "../domain/notes.js";
 import { chargeablePlans, computeSubscriptionRoi, parsePlanEntries, planYear, PLAN_CATALOG } from "../domain/plans.js";
 import { listPrivateModels } from "../domain/privateNames.js";
 import type { PlanEntry, ProviderId, RecapReport } from "../domain/types.js";
@@ -320,15 +321,22 @@ export async function startStudioServer(
   const savedPlans = plansFile === undefined ? null : await readConfirmedPlans(plansFile).catch(() => null);
   let plansSaved = savedPlans !== null;
   let yearPlans = (savedPlans ?? []).filter((plan) => planYear(plan) === report.year);
-  const studioPlans = () => ({
-    subscriptionRoi: computeSubscriptionRoi(yearPlans, report.byMonth, report.costUsd),
-    studioPlans: {
-      editable: plansFile !== undefined,
-      saved: plansSaved,
-      confirmed: yearPlans,
-      catalog: PLAN_CATALOG,
-    },
-  });
+  const studioPlans = () => {
+    const subscriptionRoi = computeSubscriptionRoi(yearPlans, report.byMonth, report.costUsd);
+    // The ROI note follows the plans just saved, not the ones the recap was built with.
+    const notes = withSubscriptionRoiNote(report.notes, subscriptionRoi);
+    return {
+      subscriptionRoi,
+      notes,
+      selectedNote: selectNote(notes, report.persona.id),
+      studioPlans: {
+        editable: plansFile !== undefined,
+        saved: plansSaved,
+        confirmed: yearPlans,
+        catalog: PLAN_CATALOG,
+      },
+    };
+  };
   const staticJson = {
     ...report,
     studioNames: {

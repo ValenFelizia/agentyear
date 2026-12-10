@@ -447,11 +447,16 @@
         };
       }
 
-      // The strongest note that adds a fact beyond the persona on the card. For the report's
-      // own persona this is report.selectedNote; the alternate persona gets the same rule.
-      function noteFor(report, persona) {
+      // Notes that may show at all: Hide USD drops every note resting on USD amounts.
+      function visibleNotes(report, hideUsd) {
         const notes = Array.isArray(report.notes) ? report.notes : [];
-        const note = notes.find(function (n) { return n && typeof n.line === "string" && n.line && n.restates !== persona.id; });
+        return notes.filter(function (n) { return n && typeof n.line === "string" && n.line && !(hideUsd && n.citesUsd); });
+      }
+      // The strongest visible note that adds a fact beyond the persona on the card. For the
+      // report's own persona with USD shown this is report.selectedNote; otherwise the same rule
+      // falls through to the next qualifying note, so a hidden note never leaves the slot empty.
+      function noteFor(report, persona, hideUsd) {
+        const note = visibleNotes(report, hideUsd).find(function (n) { return n.restates !== persona.id; });
         return note ? note.line : null;
       }
 
@@ -484,7 +489,7 @@
           topModels: (Array.isArray(report.models) ? report.models : []).slice(0, 3).map(function (m) {
             return { model: m.model, share: num(m.share) };
           }),
-          note: noteFor(report, persona),
+          note: noteFor(report, persona, hideUsd),
           coverage: buildCoverage(report),
         };
       }
@@ -1393,11 +1398,14 @@
         const noteGap = 20;
         const wrappedNote = card.note ? wrapBalanced(ctx, card.note, w, noteO) : [];
 
-        // A two-line title, or a note that needs room, tightens the gaps and then the hero.
-        // The note takes up to two lines when everything below still fits with the chart at
-        // its smallest and the footer gap down to 24px, else one line set smaller to fit.
+        // A two-line title or a note that needs room tightens the gaps and then the hero. The note
+        // takes up to two lines when everything below still fits with the chart at its smallest and
+        // the footer gap down to 24px, else one line set smaller to fit. Only when that layout would
+        // still put text across the footer rule does every card take the further steps: the same
+        // ones without a note, then a shorter day grid, then fewer rows below the evidence.
         const topY = T + drawTop(ctx, card, X, T, w, 24);
-        function storyLayout(compact, heroScale) {
+        function storyLayout(compact, heroScale, tightGrid) {
+          const sizes = tightGrid ? Object.assign({}, S_SIZES, { cellH: 13 }) : S_SIZES;
           const statPad = compact ? 10 : 12;
           const statRowH = 2 * statPad + statKeyH + 6 + normalLineHeight(ctx, statV) + 1;
           const sectionGap = compact ? 34 : 46;
@@ -1406,25 +1414,52 @@
             lineHeight: TYPE.heroS.lineHeight * heroScale,
             spacing: (TYPE.heroS.spacing || 0) * heroScale,
           });
-          const height = (compact ? 48 : 64) + normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2) + TYPE.eyebrowGap +
+          // headH runs from topY to the evidence top without the note; lowerH from the axis down.
+          const headH = (compact ? 48 : 64) + normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2) + TYPE.eyebrowGap +
             titleLines.length * title.lineHeight + 26 + lineLines.length * line.lineHeight + (compact ? 38 : 52) +
             heroO.lineHeight + 18 + normalLineHeight(ctx, heroL) + (compact ? 34 : 48) + 1 + statRows * statRowH + sectionGap +
-            labelH + (isMultiAgent ? 14 : 18) + mixLineH + (isGrid ? gridHeight(S_SIZES) : STORY_MIN_CHART) + axisH +
-            sectionGap + labelH + 22 + sideBody;
-          return { compact: compact, statPad: statPad, statRowH: statRowH, sectionGap: sectionGap, hero: heroO, room: footRuleY - 24 - topY - height };
+            labelH + (isMultiAgent ? 14 : 18) + mixLineH;
+          const lowerH = axisH + sectionGap + labelH + 22 + sideBody;
+          const height = headH + (isGrid ? gridHeight(sizes) : STORY_MIN_CHART) + lowerH;
+          return {
+            compact: compact, statPad: statPad, statRowH: statRowH, sectionGap: sectionGap, hero: heroO, sizes: sizes,
+            headH: headH, lowerH: lowerH, room: footRuleY - 24 - topY - height,
+          };
         }
         const noteH = function (lines) { return lines.length > 0 ? noteGap + lines.length * noteO.lineHeight : 0; };
-        const twoLineTitle = titleLines.length > 1;
-        const layouts = wrappedNote.length === 0
-          ? [storyLayout(twoLineTitle, 1)]
-          : [storyLayout(twoLineTitle, 1), storyLayout(true, 1), storyLayout(true, 0.85), storyLayout(true, 0.7)];
-        let noteLines = wrappedNote;
-        let L = layouts.find(function (l) { return noteH(wrappedNote) <= l.room; });
-        if (!L) {
-          noteLines = wrappedNote.length > 0 ? [card.note] : [];
-          noteO = fitLine(ctx, card.note, noteO, 22);
-          L = layouts.find(function (l) { return noteH(noteLines) <= l.room; }) || layouts[layouts.length - 1];
+        function chartFor(l, evidenceTop) {
+          return isGrid ? gridHeight(l.sizes)
+            : Math.max(STORY_MIN_CHART, Math.min(S_SIZES.chart, footRuleY - STORY_MIN_FOOT_GAP - evidenceTop - l.lowerH));
         }
+        // Where the last line of text below the evidence ends, with every row drawn.
+        function textBottom(l, lines) {
+          const evidenceTop = topY + l.headH + noteH(lines);
+          const sideTop = evidenceTop + chartFor(l, evidenceTop) + l.lowerH - sideBody;
+          const legendH = card.mix.length * mixLh + Math.max(0, card.mix.length - 1) * 8;
+          return sideTop + (isConductor ? sideBody : (186 + legendH) / 2);
+        }
+        const twoLineTitle = titleLines.length > 1;
+        function pickLayout(layouts) {
+          const noteO0 = noteO;
+          let lines = wrappedNote;
+          let l = layouts.find(function (c) { return noteH(wrappedNote) <= c.room; });
+          if (!l && wrappedNote.length > 0) {
+            lines = [card.note];
+            noteO = fitLine(ctx, card.note, noteO0, 22);
+            l = layouts.find(function (c) { return noteH(lines) <= c.room; });
+          }
+          return { l: l || layouts[layouts.length - 1], lines: lines, noteO: noteO0 };
+        }
+        const layouts = [storyLayout(twoLineTitle, 1), storyLayout(true, 1), storyLayout(true, 0.85), storyLayout(true, 0.7)];
+        let pick = pickLayout(wrappedNote.length === 0 ? layouts.slice(0, 1) : layouts);
+        const fits = textBottom(pick.l, pick.lines) <= footRuleY;
+        if (!fits) {
+          noteO = pick.noteO;
+          if (isGrid) layouts.push(storyLayout(true, 0.7, true));
+          pick = pickLayout(layouts);
+        }
+        const L = pick.l;
+        const noteLines = pick.lines;
         const compact = L.compact;
         const statPad = L.statPad;
         const statRowH = L.statRowH;
@@ -1467,16 +1502,16 @@
         if (mixLineH > 0) {
           y += drawAgentMixLine(ctx, card, X, y, w, mixLineO, true, 8) + 16;
         }
-        const lowerBlocksH = axisH + sectionGap + labelH + 22 + sideBody;
-        const room = footRuleY - STORY_MIN_FOOT_GAP - y - lowerBlocksH;
-        const chartH = isGrid ? gridHeight(S_SIZES) : Math.max(STORY_MIN_CHART, Math.min(S_SIZES.chart, room));
-        drawEvidence(ctx, ev, X, y, w, chartH, S_SIZES, p.accent);
+        const chartH = chartFor(L, y);
+        drawEvidence(ctx, ev, X, y, w, chartH, L.sizes, p.accent);
         y += chartH + axisH + sectionGap;
 
+        // Past the last layout step, only the rows that clear the footer gap are drawn, at least one.
+        const fitRows = function (h) { return fits ? Infinity : Math.max(1, Math.floor((h + 8) / (mixLh + 8))); };
         if (isConductor) {
           drawLabel(ctx, "Top models", X, y, S_SIZES);
           y += labelH + 22;
-          card.topModels.forEach(function (m, i) {
+          card.topModels.slice(0, fitRows(footRuleY - 24 - y)).forEach(function (m, i) {
             const iw = draw(ctx, String(i + 1) + "\u00a0 ", X, y, Object.assign({}, mixO, { color: C.axis }));
             draw(ctx, m.model, X + iw, y, { size: 26, family: "mono", color: C.text, maxWidth: w - iw - 120 });
             draw(ctx, fmtPct(m.share), R, y, { size: 26, weight: 500, color: C.text, align: "right" });
@@ -1485,9 +1520,19 @@
         } else {
           drawLabel(ctx, "Agent mix", X, y, S_SIZES);
           y += labelH + 22;
-          drawDonut(ctx, card, X, y, 186);
-          const lh = card.mix.length * mixLh + Math.max(0, card.mix.length - 1) * 8;
-          drawMixLegend(ctx, card, X + 186 + 44, y + (186 - lh) / 2, w - 186 - 44, mixO, 8);
+          // The donut shrinks to the room left; rows that don't fit beside it fold into "+N more".
+          const donut = fits ? 186 : Math.max(80, Math.min(186, footRuleY - 24 - y));
+          const rows = fitRows(donut);
+          const shown = rows < card.mix.length ? Math.max(1, rows - 1) : card.mix.length;
+          // Counts agents, not rows, so the "N others" row adds every agent it stands for.
+          const more = rows >= 2 ? card.mix.slice(shown).reduce(function (n, m) { return n + (m.agents || 1); }, 0) : 0;
+          const lines = shown + (more > 0 ? 1 : 0);
+          const lh = lines * mixLh + Math.max(0, lines - 1) * 8;
+          const legendX = X + donut + 44;
+          const legendTop = y + (donut - lh) / 2;
+          drawDonut(ctx, card, X, y, donut);
+          drawMixLegend(ctx, Object.assign({}, card, { mix: card.mix.slice(0, shown) }), legendX, legendTop, w - donut - 44, mixO, 8);
+          if (more > 0) draw(ctx, "+" + more + " more", legendX, legendTop + shown * (mixLh + 8), Object.assign({}, mixO, { color: C.label }));
         }
       }
 
@@ -2472,7 +2517,7 @@
         const rest = providers.slice(MIX_ROWS - 1);
         const others = rest.reduce(function (sum, p) { return sum + num(p.share); }, 0);
         return providers.slice(0, MIX_ROWS - 1).map(row).concat([
-          { id: "others", label: rest.length + " others", mark: { color: C.label }, share: others },
+          { id: "others", label: rest.length + " others", mark: { color: C.label }, share: others, agents: rest.length },
         ]);
       }
 
@@ -2818,6 +2863,8 @@
             if (!res.ok) throw new Error("HTTP " + res.status);
             const saved = await res.json();
             state.report.subscriptionRoi = saved.subscriptionRoi;
+            state.report.notes = saved.notes;
+            state.report.selectedNote = saved.selectedNote;
             state.report.studioPlans = saved.studioPlans;
           } catch (_err) {
             toast("Could not save your plans");
@@ -3168,8 +3215,9 @@
           body.append(row);
         });
         // Every qualifying note, not just the one the card has room for.
-        const notes = (Array.isArray(state.report.notes) ? state.report.notes : []).filter(function (n) {
-          return n && typeof n.line === "string" && n.line;
+        // The API Cost card already shows the ROI comparison, so its dialog doesn't repeat it as a note.
+        const notes = visibleNotes(state.report, state.hideUsd).filter(function (n) {
+          return !(state.view === "api-cost" && n.id === "subscription-roi");
         });
         if (notes.length > 0) {
           const notesIntro = document.createElement("p");

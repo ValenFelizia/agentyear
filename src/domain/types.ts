@@ -305,6 +305,7 @@ export const NOTE_IDS = [
   "concentration",
   "model-loyalty",
   "model-hopper",
+  "subscription-roi",
 ] as const;
 
 export type NoteId = (typeof NOTE_IDS)[number];
@@ -319,6 +320,8 @@ export interface Note {
   readonly strength: number;
   /** The persona whose own line already states this fact. */
   readonly restates?: PersonaId;
+  /** The line rests on USD amounts, so Hide USD drops it. */
+  readonly citesUsd?: true;
 }
 
 export interface DateSpan {
