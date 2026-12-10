@@ -221,6 +221,10 @@ const TOKEN_FIELDS: readonly (keyof NormalizedTokens)[] = [
   "uncachedInputTokens", "cachedInputTokens", "cacheCreationTokens", "outputTokens", "reasoningTokens",
 ];
 
+function spansOverlap(a: NormalizedSessionRecord, b: NormalizedSessionRecord): boolean {
+  return Date.parse(a.startedAtUtc) <= Date.parse(b.endedAtUtc) && Date.parse(b.startedAtUtc) <= Date.parse(a.endedAtUtc);
+}
+
 function compareGenerated(a: CollectBundle, b: CollectBundle): number {
   return Date.parse(a.generatedAtUtc) - Date.parse(b.generatedAtUtc);
 }
@@ -351,21 +355,21 @@ export function combineCollections(inputs: readonly SourceInput[]): CombinedColl
     sessions.push(...winner.pieces.map((tagged) => tagged.record));
   }
 
-  // Native sessions copied between machines (a synced history folder) keep their ids and timestamps.
-  const nativeCopies = new Map<string, TaggedRecord[]>();
+  // Native sessions copied between machines (a synced history folder) keep their ids and timestamps,
+  // even when one copy has more turns. Both copies count, since the data cannot prove them the same.
+  const sameSession = new Map<string, TaggedRecord[]>();
   for (const tagged of hostRecords) {
-    const { record } = tagged;
-    const key = sessionKey(record.provider, record.sessionId, record.startedAtUtc, JSON.stringify(record.totals));
-    const group = nativeCopies.get(key) ?? [];
-    group.push(tagged);
-    nativeCopies.set(key, group);
+    const key = sessionKey(tagged.record.provider, baseSessionId(tagged.record.sessionId));
+    sameSession.set(key, [...(sameSession.get(key) ?? []), tagged]);
   }
-  for (const group of nativeCopies.values()) {
-    if (new Set(group.map((tagged) => tagged.record.hostId)).size > 1) {
+  for (const group of sameSession.values()) {
+    const overlapping = group.filter((tagged) => group.some((other) =>
+      other.record.hostId !== tagged.record.hostId && spansOverlap(tagged.record, other.record)));
+    if (overlapping.length > 0) {
       noteOverlap(
-        group[0]!.record.provider,
-        group,
-        "Identical session on several machines, possibly a synced history folder; counted on each machine",
+        overlapping[0]!.record.provider,
+        overlapping,
+        "The same session id at overlapping times on several machines, possibly a synced history folder; counted on each machine",
       );
     }
   }

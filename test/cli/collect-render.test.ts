@@ -57,7 +57,7 @@ function line(timestamp: string, type: string, payload: unknown): string {
 }
 
 /** One machine's isolated history: Codex rollouts, plus T3's Cursor account cache when `cursorAccount`. */
-async function machine(name: string, rollouts: readonly { id: string; at: string; output: number; model?: string }[], cursorAccount: boolean) {
+async function machine(name: string, rollouts: readonly { id: string; at: string; output: number; model?: string; laterTurnAt?: string }[], cursorAccount: boolean) {
   const homeDir = await tempDir(`agentyear-${name}-`);
   const rolloutDir = path.join(homeDir, "codex", "sessions");
   await mkdir(rolloutDir, { recursive: true });
@@ -68,6 +68,9 @@ async function machine(name: string, rollouts: readonly { id: string; at: string
       line(rollout.at, "event_msg", {
         type: "token_count", info: { last_token_usage: { input_tokens: 1_000, output_tokens: rollout.output } },
       }),
+      ...(rollout.laterTurnAt === undefined ? [] : [line(rollout.laterTurnAt, "event_msg", {
+        type: "token_count", info: { last_token_usage: { input_tokens: 1_000, output_tokens: rollout.output } },
+      })]),
     ].join("\n"));
   }
   const t3Home = path.join(homeDir, "t3");
@@ -303,6 +306,14 @@ describe("collect and render across machines", () => {
     expect(json.sources.map((s) => s.status)).toEqual(["ok", "ok"]);
     expect(json.summary!.totalTokens).toBe(300);
     expect(json.possibleOverlap).toEqual([]);
+  });
+
+  it("flags a session copied to another machine with fewer turns, and counts both copies", async () => {
+    const desktop = await machine("desktop", [{ id: "synced", at: "2026-03-10T15:00:00Z", output: 5_000, laterTurnAt: "2026-03-10T16:00:00Z" }], false);
+    const laptop = await machine("laptop", [{ id: "synced", at: "2026-03-10T15:00:00Z", output: 5_000 }], false);
+    const { json } = await render(await tempDir("agentyear-render-"), { desktop: await desktop.collect(), laptop: await laptop.collect() });
+    expect(json.possibleOverlap).toEqual([expect.objectContaining({ provider: "codex", sources: ["desktop", "laptop"], sessionCount: 1 })]);
+    expect(json.summary!.totalTokens).toBe(3 * 6_000);
   });
 
   it("counts a machine collected twice once, keeping its newest collection", async () => {
