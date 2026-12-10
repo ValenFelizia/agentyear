@@ -251,6 +251,8 @@ describe("aggregateRecap", () => {
       notes: [],
       selectedNote: null,
       hasPartialCoverage: false,
+      planSuggestions: [],
+      subscriptionRoi: null,
     });
   });
 

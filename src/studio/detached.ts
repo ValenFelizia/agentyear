@@ -29,7 +29,8 @@ function isValidRequest(value: unknown): value is DetachedStudioRequest {
     (candidate["namesHidden"] === undefined || typeof candidate["namesHidden"] === "boolean") &&
     (candidate["templateHtml"] === undefined ||
       typeof candidate["templateHtml"] === "string") &&
-    (candidate["launchDir"] === undefined || typeof candidate["launchDir"] === "string")
+    (candidate["launchDir"] === undefined || typeof candidate["launchDir"] === "string") &&
+    (candidate["plansFile"] === undefined || typeof candidate["plansFile"] === "string")
   );
 }
 
@@ -66,6 +67,7 @@ if (typeof process.send !== "function") {
           idleTimeoutMs: raw.idleTimeoutMs,
           templateHtml: raw.templateHtml,
           launchDir: raw.launchDir,
+          plansFile: raw.plansFile,
           onClose: () => {
             process.off("SIGINT", shutdown);
             process.off("SIGTERM", shutdown);

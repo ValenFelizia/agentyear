@@ -95,6 +95,43 @@
     .breakdown-swatch[data-bucket="cache-read"] { --seg-color: #6d8f7b; }
     .breakdown-swatch[data-bucket="cache-write"] { --seg-color: #c29b73; }
     .breakdown-swatch[data-bucket="output"] { --seg-color: var(--text); }
+    .plans-entry { margin: -4px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--faint); }
+    .plans-entry[hidden] { display: none; }
+    .linkish {
+      font-size: inherit; padding: 0; border: 0; background: none; color: var(--muted);
+      text-decoration: underline; text-decoration-color: #3a3940; text-underline-offset: 4px;
+    }
+    .linkish:hover:not(:disabled) { color: var(--text); text-decoration-color: var(--muted); }
+    .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--text); background: var(--bg); }
+    .plans {
+      width: min(100%, 1200px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px;
+    }
+    .plans[hidden] { display: none; }
+    .plans-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+    .plans-sub { font-size: 12px; color: var(--faint); }
+    .plans-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .plan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 10px; border: 1px solid #1d1c20; border-radius: 8px; }
+    .plan-row.is-suggested { border-style: dashed; border-color: #3a3940; }
+    .plan-src { flex: 1 1 140px; font-size: 12px; color: var(--faint); }
+    .plan-price { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+    .plans select, .plans input {
+      font: inherit; font-size: 13px; color: var(--text); background: var(--bg);
+      border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px;
+    }
+    .plans select:focus-visible, .plans input:focus-visible { outline: 2px solid #8fa8e0; outline-offset: 1px; }
+    .plan-price input { width: 72px; text-align: right; }
+    .plan-price input.is-edited { border-color: #8fa8e0; }
+    .plan-months { display: inline-flex; gap: 2px; }
+    .plan-months button { padding: 3px 0; width: 34px; font-size: 11px; border-radius: 5px; color: var(--faint); background: var(--bg); }
+    .plan-months button[aria-pressed="true"] { color: var(--bg); background: var(--text); border-color: var(--text); }
+    .plan-months button[aria-pressed="true"].is-inferred { background: var(--muted); border-color: var(--muted); }
+    .plan-months button.is-idle:not([aria-pressed="true"]) { opacity: .45; }
+    .plan-actions { display: inline-flex; gap: 6px; }
+    .plan-actions button { padding: 4px 10px; font-size: 12px; }
+    .plans-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .plans-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; font-size: 12px; color: var(--faint); border-top: 1px solid #1d1c20; padding-top: 8px; }
+    .plans-foot strong { color: var(--text); font-weight: 500; }
   </style>
 </head>
 <body>
@@ -132,6 +169,8 @@
       <p id="status" class="status">Loading local recap…</p>
       <canvas id="card" data-format="horizontal" role="img" aria-label="Recap card" hidden></canvas>
       <p id="alt" class="alt"></p>
+      <p id="plans-entry" class="plans-entry" hidden></p>
+      <section id="plans-panel" class="plans" aria-label="What you paid for plans" hidden></section>
       <section id="token-breakdown" class="breakdown" hidden>
         <div class="breakdown-head">
           <span class="breakdown-title">Token breakdown</span>
@@ -284,6 +323,9 @@
         period: "week",
         hideUsd: false,
         showAlternate: false,
+        // The plan editor's rows; only confirmed rows reach the card, through the saved subscriptionRoi.
+        plansOpen: false,
+        planRows: [],
       };
 
       // ---------- formatting ----------
@@ -322,6 +364,26 @@
       }
       function providerMark(id) {
         return PROVIDERS[id] || { color: C.muted };
+      }
+      function fmtMultiple(ratio) {
+        return (ratio >= 10 ? String(Math.round(ratio)) : ratio.toFixed(1)) + "×";
+      }
+      // "2026-07","2026-08","2026-09","2026-11" -> "Jul–Sep, Nov"
+      function fmtMonths(months) {
+        const idx = months.map(function (m) { return Number(m.slice(5, 7)) - 1; }).sort(function (a, b) { return a - b; });
+        const runs = [];
+        idx.forEach(function (i) {
+          const last = runs[runs.length - 1];
+          if (last && last[1] === i - 1) last[1] = i;
+          else runs.push([i, i]);
+        });
+        return runs.map(function (r) {
+          return r[0] === r[1] ? MONTHS[r[0]] : MONTHS[r[0]] + "–" + MONTHS[r[1]];
+        }).join(", ");
+      }
+      function planCatalog() {
+        const plans = state.report && state.report.studioPlans;
+        return plans && plans.catalog ? plans.catalog : { asOfLabel: "", plans: [] };
       }
       function article(title) {
         return /^[aeiou]/i.test(title) ? "an" : "a";
@@ -615,16 +677,65 @@
           notes.push("Logs are incomplete for " + partial.join(", ") + ".");
         }
 
-        const max = Math.max(num(shownEstimate), num(shownIfUncached));
-        const row = function (label, shown, color) {
+        const roi = report.subscriptionRoi;
+        // Under $10 keeps its cents, so a small positive amount never reads as "$0".
+        const paidCents = !whole || (roi !== null && roi !== undefined && roi.paidUsd < 10);
+        const paid = roi && shownEstimate !== null
+          ? (paidCents ? Math.round(roi.paidUsd * 100) / 100 : Math.round(roi.paidUsd))
+          : null;
+        const paidUsd = function (n) { return paidCents ? "$" + n.toFixed(2) : usd(n); };
+        // The ROI card has two bars, scaled by the two amounts it shows.
+        const max = paid !== null
+          ? Math.max(num(shownEstimate), paid)
+          : Math.max(num(shownEstimate), num(shownIfUncached));
+        const row = function (label, shown, color, format) {
           return {
             label: label,
             available: shown !== null,
-            amount: shown === null ? "Unavailable" : usd(shown),
+            amount: shown === null ? "Unavailable" : (format || usd)(shown),
             share: shown !== null && max > 0 ? shown / max : 0,
             color: color,
           };
         };
+        if (paid !== null) {
+          const labels = roi.plans.map(function (p) { return p.label; })
+            .filter(function (l, i, all) { return all.indexOf(l) === i; });
+          const names = labels.length <= 2 ? labels.join(" + ") : labels.length + " plans";
+          // From the amounts on the card, so the multiple matches what readers can check.
+          const multiple = shownEstimate / paid;
+          const times = fmtMultiple(multiple);
+          const roiNotes = ["The API amount is an estimate at public API list prices."].concat(notes.slice(1).filter(function (n) {
+            return n.indexOf("without a cache split") === -1;
+          }));
+          if (difference !== null && difference > 0) {
+            roiNotes.push("Billing cache reads as regular input would add " + usd(difference) + ".");
+          }
+          roiNotes.push("Plan prices are US list prices (" + planCatalog().asOfLabel + ") or your own edits.");
+          return {
+            year: report.year,
+            span: span || "No sessions yet",
+            accent: persona.accent,
+            eyebrow: "Estimated API cost",
+            hero: usd(shownEstimate),
+            heroSubline: "Estimate for " + (span ? span + ", " + report.year : String(report.year)),
+            rowsLabel: "What you paid vs. API list prices",
+            rows: [
+              row("Paid for plans", paid, C.text, paidUsd),
+              row("Same usage at API prices", shownEstimate, persona.accent),
+            ],
+            plans: roi.plans.map(function (p) {
+              return p.label + " · " + fmtMonths(p.months) + " · " + fmtUsd(p.monthlyUsd) + "/mo";
+            }),
+            difference: difference === null ? null : usd(difference),
+            callout: multiple >= 1
+              ? "You paid " + paidUsd(paid) + " for " + names + ". That's " + times + " your money back."
+              : "You paid " + paidUsd(paid) + " for " + names + ", more than this usage would cost at API prices.",
+            notes: roiNotes,
+            shareText: "My " + report.year + " with AI coding agents: " + paidUsd(paid) + " in plans, " + usd(shownEstimate) +
+              " of usage at API prices" + (multiple >= 1 ? ", " + times + " my money back" : "") + ". Get yours: npx agentyear",
+            coverage: buildCoverage(report),
+          };
+        }
         const shareText = shownEstimate === null
           ? null
           : "My " + report.year + " with AI coding agents: an estimated " + usd(shownEstimate) + " in API cost" +
@@ -637,6 +748,8 @@
           eyebrow: "Estimated API cost",
           hero: shownEstimate === null ? "Unavailable" : usd(shownEstimate),
           heroSubline: "Estimate for " + (span ? span + ", " + report.year : String(report.year)),
+          rowsLabel: "Same usage, cache reads billed two ways",
+          plans: null,
           rows: [
             row("Estimated API cost", shownEstimate, persona.accent),
             row("If cache reads were billed as regular input", shownIfUncached, C.muted),
@@ -1837,7 +1950,7 @@
         const notesH = drawCostNotes(ctx, card, X, footRuleY - 16, W, noteO);
         const notesTop = footRuleY - 16 - notesH;
 
-        drawLabel(ctx, "Same usage, cache reads billed two ways", X, y, H_SIZES);
+        drawLabel(ctx, card.rowsLabel, X, y, H_SIZES);
         y += normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" }) + 14;
         y += drawCostRows(ctx, card, X, y, W, { label: 15, amount: 22, bar: 10, barGap: 8, rowGap: 18 }) + 24;
 
@@ -1881,7 +1994,7 @@
         const blockH = labelH + rowsH + 80 + callLines.length * callO.lineHeight;
         y = Math.max(y + 110, y + (notesTop - y - blockH) / 2);
 
-        drawLabel(ctx, "Same usage, cache reads billed two ways", X, y, S_SIZES);
+        drawLabel(ctx, card.rowsLabel, X, y, S_SIZES);
         y += labelH;
         y += drawCostRows(ctx, card, X, y, w, rowsO) + 80;
         callLines.forEach(function (l) {
@@ -2501,6 +2614,7 @@
         );
         renderAlternate();
         renderBreakdown();
+        renderPlans();
       }
 
       function renderAlternate() {
@@ -2620,6 +2734,278 @@
         breakdownEl.hidden = false;
       }
 
+      // ---------- plans: optional, and invisible beyond one quiet link until used ----------
+
+      const plansEntry = document.getElementById("plans-entry");
+      const plansPanel = document.getElementById("plans-panel");
+      const SOURCE_LABELS = {
+        "codex-logs": "From Codex logs",
+        "claude-account": "From your Claude Code account",
+      };
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+      function button(text, className, onClick) {
+        const node = el("button", className, text);
+        node.type = "button";
+        node.addEventListener("click", onClick);
+        return node;
+      }
+      function catalogPlan(planId) {
+        return planCatalog().plans.find(function (p) { return p.id === planId; }) || null;
+      }
+      function planLabel(planId) {
+        const plan = catalogPlan(planId);
+        return plan ? plan.label : planId;
+      }
+      function yearMonths() {
+        return MONTHS.map(function (_m, i) { return state.report.year + "-" + String(i + 1).padStart(2, "0"); });
+      }
+      // Months the plan's agent recorded usage; a plan for an agent agentyear doesn't read starts from any activity.
+      function activeMonthsFor(agent) {
+        return (state.report.byMonth || []).filter(function (period) {
+          const tokens = period.providerTokens || {};
+          return agent ? num(tokens[agent]) > 0 : num(period.totalTokens) > 0;
+        }).map(function (period) { return period.period; });
+      }
+      function takenByOther(row, month) {
+        return state.planRows.some(function (r) { return r !== row && r.planId === row.planId && r.months.indexOf(month) !== -1; });
+      }
+      // A new or re-picked plan starts from its agent's active months that no other row of the same plan already counts.
+      function freeMonthsFor(plan, except) {
+        const taken = state.planRows.filter(function (r) { return r !== except && r.planId === plan.id; })
+          .reduce(function (all, r) { return all.concat(r.months); }, []);
+        return activeMonthsFor(plan.agent).filter(function (m) { return taken.indexOf(m) === -1; });
+      }
+      function plansState() {
+        return state.report && state.report.studioPlans;
+      }
+
+      function initPlanRows() {
+        const plans = plansState();
+        if (!plans) return;
+        const rows = plans.confirmed.map(function (p) {
+          return { planId: p.planId, months: p.months.slice(), monthlyUsd: p.monthlyUsd, confirmed: true, source: null, inferred: [] };
+        });
+        (state.report.planSuggestions || []).forEach(function (s) {
+          if (rows.some(function (r) { return r.planId === s.planId; })) return;
+          const list = catalogPlan(s.planId);
+          rows.push({
+            planId: s.planId, months: s.months.slice(), monthlyUsd: list ? list.monthlyUsd : 0,
+            confirmed: false, source: s.source, inferred: s.inferredMonths.slice(),
+          });
+        });
+        state.planRows = rows;
+      }
+      function confirmedRows() {
+        return state.planRows.filter(function (r) { return r.confirmed && r.months.length > 0; });
+      }
+
+      let planSave = Promise.resolve();
+      function savePlans() {
+        const body = JSON.stringify({
+          plans: confirmedRows().map(function (r) {
+            return { planId: r.planId, months: r.months.slice().sort(), monthlyUsd: r.monthlyUsd };
+          }),
+        });
+        planSave = planSave.then(async function () {
+          try {
+            const res = await fetch("/api/plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: body });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const saved = await res.json();
+            state.report.subscriptionRoi = saved.subscriptionRoi;
+            state.report.studioPlans = saved.studioPlans;
+          } catch (_err) {
+            toast("Could not save your plans");
+          }
+          render();
+          if (dialog.open) renderPrivacy();
+        });
+      }
+      // Renders the draft at once; the save only refreshes the card's totals when it answers.
+      function changed(row) {
+        render();
+        if (row.confirmed) savePlans();
+      }
+
+      function planSelect(value, label) {
+        const select = el("select");
+        select.setAttribute("aria-label", label);
+        planCatalog().plans.forEach(function (p) {
+          const option = el("option", null, p.label);
+          option.value = p.id;
+          select.append(option);
+        });
+        select.value = value;
+        return select;
+      }
+
+      function monthStrip(row) {
+        const strip = el("span", "plan-months");
+        strip.setAttribute("role", "group");
+        strip.setAttribute("aria-label", planLabel(row.planId) + " months counted as paid");
+        const plan = catalogPlan(row.planId);
+        const active = activeMonthsFor(plan ? plan.agent : null);
+        yearMonths().forEach(function (month, i) {
+          const on = row.months.indexOf(month) !== -1;
+          const idle = active.indexOf(month) === -1;
+          const toggle = button(MONTHS[i], "", function () {
+            // Read from the draft, not this render, so a second click before the save answers can't apply twice.
+            const isOn = row.months.indexOf(month) !== -1;
+            if (!isOn && (idle || takenByOther(row, month))) return;
+            row.months = isOn ? row.months.filter(function (m) { return m !== month; }) : row.months.concat([month]).sort();
+            changed(row);
+          });
+          toggle.setAttribute("aria-pressed", String(on));
+          if (row.inferred.indexOf(month) !== -1) {
+            toggle.classList.add("is-inferred");
+            toggle.title = "Tier carried over from the nearest month whose logs recorded one";
+          } else if (idle) {
+            toggle.classList.add("is-idle");
+            toggle.title = "No " + (plan && plan.agent ? providerLabel(plan.agent) : "agent") + " usage this month, so it isn't counted";
+          } else if (!on && takenByOther(row, month)) {
+            toggle.title = "Another " + planLabel(row.planId) + " row already counts this month";
+          }
+          // A month without usage, or one another row of this plan already counts, can't be switched on; a saved one can still be switched off.
+          toggle.disabled = !on && (idle || takenByOther(row, month));
+          strip.append(toggle);
+        });
+        return strip;
+      }
+
+      function planRow(row) {
+        const li = el("li", "plan-row" + (row.confirmed ? "" : " is-suggested"));
+        const select = planSelect(row.planId, "Plan");
+        select.addEventListener("change", function () {
+          const next = catalogPlan(select.value);
+          row.planId = select.value;
+          if (next) {
+            row.monthlyUsd = next.monthlyUsd;
+            row.months = freeMonthsFor(next, row);
+            row.inferred = [];
+          }
+          changed(row);
+        });
+        const months = row.months.length;
+        const paid = months * row.monthlyUsd;
+        const inferred = row.inferred.filter(function (m) { return row.months.indexOf(m) !== -1; }).length;
+        const seen = row.months.filter(function (m) { return row.inferred.indexOf(m) === -1; });
+        // "ChatGPT Plus seen in Nov · 2 months inferred"; the grey months show which.
+        const tier = inferred === 0 ? "" : " · " + (seen.length > 0 ? planLabel(row.planId) + " seen in " + fmtMonths(seen) + " · " : "") +
+          inferred + (inferred === 1 ? " month" : " months") + " inferred";
+        const src = el("span", "plan-src", (row.source ? SOURCE_LABELS[row.source] + " · " : "") +
+          months + (months === 1 ? " month" : " months") + " · " + (fmtUsd(paid) || "$0.00") + tier);
+        const price = el("label", "plan-price");
+        const input = el("input");
+        input.inputMode = "decimal";
+        input.value = row.monthlyUsd.toFixed(2);
+        input.setAttribute("aria-label", planLabel(row.planId) + " price per month in USD");
+        const list = catalogPlan(row.planId);
+        if (list && list.monthlyUsd !== row.monthlyUsd) {
+          input.classList.add("is-edited");
+          input.title = "List price " + fmtUsd(list.monthlyUsd);
+        }
+        input.addEventListener("change", function () {
+          const value = Number(input.value);
+          if (Number.isFinite(value) && value >= 0 && value <= 10000) row.monthlyUsd = Math.round(value * 100) / 100;
+          changed(row);
+        });
+        price.append(el("span", null, "$"), input, el("span", null, "/mo"));
+        const actions = el("span", "plan-actions");
+        const remove = function () {
+          state.planRows.splice(state.planRows.indexOf(row), 1);
+          changed(row);
+        };
+        if (row.confirmed) {
+          actions.append(button("Remove", "", remove));
+          actions.lastChild.setAttribute("aria-label", "Remove " + planLabel(row.planId));
+        } else {
+          actions.append(button("Confirm", "", function () {
+            row.confirmed = true;
+            changed(row);
+          }), button("Dismiss", "linkish", remove));
+          actions.lastChild.setAttribute("aria-label", "Dismiss " + planLabel(row.planId));
+        }
+        li.append(select, monthStrip(row), price, src, actions);
+        return li;
+      }
+
+      function addPlanRow() {
+        const wrap = el("div", "plans-add");
+        const select = planSelect(planCatalog().plans[0] ? planCatalog().plans[0].id : "", "Plan to add");
+        wrap.append(select, button("+ Add plan", "", function () {
+          const plan = catalogPlan(select.value);
+          if (!plan) return;
+          const row = { planId: plan.id, months: freeMonthsFor(plan, null), monthlyUsd: plan.monthlyUsd, confirmed: true, source: null, inferred: [] };
+          state.planRows.push(row);
+          changed(row);
+        }));
+        return wrap;
+      }
+
+      function renderPlanEditor() {
+        const head = el("div", "plans-head");
+        head.append(el("span", "breakdown-title", "What you paid for plans"), el("span", "plans-sub", "Optional · saved on this machine only"));
+        plansPanel.append(head);
+        if (state.planRows.length > 0) {
+          const list = el("ul", "plans-list");
+          state.planRows.forEach(function (row) { list.append(planRow(row)); });
+          plansPanel.append(list);
+        }
+        plansPanel.append(addPlanRow());
+        const foot = el("div", "plans-foot");
+        const roi = state.report.subscriptionRoi;
+        const summary = el("span");
+        if (roi) {
+          // fmtUsd's rounding, so the multiple is the ratio of the amounts shown.
+          const shown = function (n) { return n >= 100 ? Math.round(n) : Math.round(n * 100) / 100; };
+          summary.append(
+            el("span", null, "Paid "), el("strong", null, fmtUsd(roi.paidUsd)),
+            el("span", null, " · API value "), el("strong", null, fmtUsd(roi.apiValueUsd)),
+            el("span", null, " · "), el("strong", null, fmtMultiple(shown(roi.apiValueUsd) / shown(roi.paidUsd))),
+          );
+        } else {
+          summary.textContent = "Confirm a plan to compare it with the API estimate on the card.";
+        }
+        foot.append(summary, el("span", null, "Prices: US list, " + planCatalog().asOfLabel + ". Only months with usage are counted."));
+        plansPanel.append(foot);
+      }
+
+      function renderPlans() {
+        plansEntry.textContent = "";
+        plansPanel.textContent = "";
+        const plans = plansState();
+        const show = Boolean(plans && plans.editable) && !state.hideUsd && state.view === "api-cost";
+        plansEntry.hidden = !show;
+        plansPanel.hidden = !show || !state.plansOpen;
+        if (!show) return;
+        const toggle = function () {
+          state.plansOpen = !state.plansOpen;
+          render();
+          (state.plansOpen ? plansPanel.querySelector("select, button") : plansEntry.querySelector("button")).focus();
+        };
+        const roi = state.report.subscriptionRoi;
+        if (state.plansOpen) {
+          plansEntry.append(button("Done", "linkish", toggle));
+          renderPlanEditor();
+        } else if (roi) {
+          plansEntry.append(el("span", null, "Compared with"));
+          roi.plans.forEach(function (p) { plansEntry.append(el("span", "chip", p.label + " · " + fmtMonths(p.months))); });
+          plansEntry.append(button("Edit", "linkish", toggle));
+        } else {
+          // Suggestions are for this recap year; count those the editor would still offer.
+          const detected = (state.report.planSuggestions || []).filter(function (s) {
+            return !plans.confirmed.some(function (p) { return p.planId === s.planId; });
+          }).length;
+          plansEntry.append(button("Add what you paid for plans" + (detected > 0 ? " · " + detected + " detected" : ""), "linkish", toggle));
+        }
+        plansEntry.querySelector("button").setAttribute("aria-expanded", String(state.plansOpen));
+      }
+
       function decodeBase64(data) {
         const bin = atob(data);
         const bytes = new Uint8Array(bin.length);
@@ -2660,8 +3046,11 @@
 
       function privacyRows(card) {
         if (state.view === "api-cost") {
-          return card.rows.map(function (r) { return [r.label, r.amount]; }).concat([
+          return card.rows.map(function (r) { return [r.label, r.amount]; }).concat(card.plans ? [
+            ["Plans", card.plans.join("; ")],
+          ] : [
             ["Difference", card.difference ?? "Unavailable"],
+          ], [
             ["Callout", card.callout],
             ["Notes", card.notes.join(" ")],
             ["Date span", card.span],
@@ -2807,6 +3196,7 @@
           const report = await res.json();
           if (!report || typeof report.year !== "number" || !report.persona) throw new Error("Unexpected recap payload");
           state.report = report;
+          initPlanRows();
         } catch (err) {
           status.textContent = "Could not load the recap: " + (err && err.message ? err.message : String(err));
           return;

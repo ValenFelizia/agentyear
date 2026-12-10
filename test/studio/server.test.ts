@@ -405,7 +405,7 @@ describe("studio loopback server E2E", () => {
     const studioFetch = await openStudioSession(handle.url);
     const granted = await studioFetch("/api/recap.json");
     expect(granted.status).toBe(200);
-    expect((await granted.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object), studioApiCost: expect.any(Object) });
+    expect((await granted.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object), studioApiCost: expect.any(Object), studioPlans: expect.any(Object) });
   });
 
   it("redeems the launch link once for a separate session cookie", async () => {
@@ -436,7 +436,7 @@ describe("studio loopback server E2E", () => {
       headers: { Cookie: cookie },
     });
     expect(api.status).toBe(200);
-    expect((await api.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object), studioApiCost: expect.any(Object) });
+    expect((await api.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object), studioApiCost: expect.any(Object), studioPlans: expect.any(Object) });
   });
 
   it("writes a private launch file that redirects to the link and is deleted once redeemed", async () => {

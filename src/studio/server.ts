@@ -7,8 +7,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compareApiCost } from "../domain/apiCost.js";
 import { formatActiveDuration } from "../domain/duration.js";
+import { chargeablePlans, computeSubscriptionRoi, parsePlanEntries, planYear, PLAN_CATALOG } from "../domain/plans.js";
 import { listPrivateModels } from "../domain/privateNames.js";
-import type { ProviderId, RecapReport } from "../domain/types.js";
+import type { PlanEntry, ProviderId, RecapReport } from "../domain/types.js";
+import { readConfirmedPlans, saveConfirmedPlans } from "../ledger/plans.js";
 import providerPalette from "./provider-palette.json" with { type: "json" };
 
 const PROVIDER_PALETTE = providerPalette satisfies Record<ProviderId, {
@@ -57,6 +59,8 @@ export interface StudioServerOptions {
   readonly onClose?: (() => void) | undefined;
   /** Private directory for the launch file, so the browser opens Studio without the secret in its arguments. */
   readonly launchDir?: string | undefined;
+  /** agentyear's plans config. Without it Studio shows no plan editor. */
+  readonly plansFile?: string | undefined;
 }
 
 export interface StudioServerHandle {
@@ -74,6 +78,7 @@ export interface DetachedStudioOptions {
   readonly templateHtml?: string | undefined;
   readonly startTimeoutMs?: number | undefined;
   readonly launchDir?: string | undefined;
+  readonly plansFile?: string | undefined;
 }
 
 export interface DetachedStudioHandle {
@@ -89,6 +94,7 @@ export interface DetachedStudioRequest {
   readonly idleTimeoutMs: number;
   readonly templateHtml?: string | undefined;
   readonly launchDir?: string | undefined;
+  readonly plansFile?: string | undefined;
 }
 
 export type DetachedStudioResponse =
@@ -219,6 +225,52 @@ function readCookie(header: string | undefined, name: string): string | undefine
   return undefined;
 }
 
+const MAX_PLANS_BODY_BYTES = 16 * 1024;
+
+/** Resolves null once the body passes `limit`, without buffering the rest. */
+function readBody(req: IncomingMessage, limit: number): Promise<Buffer | null> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        req.removeAllListeners("data");
+        req.resume();
+        resolve(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.once("end", () => resolve(Buffer.concat(chunks)));
+    req.once("error", reject);
+  });
+}
+
+/** `{ "plans": [...] }` with nothing else, every plan inside the recap year. */
+function parsePlansPayload(body: Buffer, year: number): PlanEntry[] | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body.toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.length !== 1 || keys[0] !== "plans") return null;
+  const plans = parsePlanEntries((raw as { plans: unknown }).plans);
+  return plans !== null && plans.every((plan) => planYear(plan) === year) ? plans : null;
+}
+
+function writeJson(res: ServerResponse, body: unknown): void {
+  res.writeHead(200, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(JSON.stringify(body));
+}
+
 function writeJsonError(
   res: ServerResponse,
   statusCode: number,
@@ -263,14 +315,61 @@ export async function startStudioServer(
       await rm(file, { force: true }).catch(() => {});
     }
   };
-  const reportJson = JSON.stringify({
-    ...options.report,
+  const { report, plansFile } = options;
+  const savedPlans = plansFile === undefined ? null : await readConfirmedPlans(plansFile).catch(() => null);
+  let plansSaved = savedPlans !== null;
+  let yearPlans = (savedPlans ?? []).filter((plan) => planYear(plan) === report.year);
+  const studioPlans = () => ({
+    subscriptionRoi: computeSubscriptionRoi(yearPlans, report.byMonth, report.costUsd),
+    studioPlans: {
+      editable: plansFile !== undefined,
+      saved: plansSaved,
+      confirmed: yearPlans,
+      catalog: PLAN_CATALOG,
+    },
+  });
+  const staticJson = {
+    ...report,
     studioNames: {
       hidden: options.namesHidden === true,
-      privateModels: listPrivateModels(options.report),
+      privateModels: listPrivateModels(report),
     },
-    studioApiCost: compareApiCost(options.report),
-  });
+    studioApiCost: compareApiCost(report),
+  };
+  let savingPlans = Promise.resolve();
+  const handlePlansPost = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (plansFile === undefined) {
+      writeJsonError(res, 404, "Not Found");
+      return;
+    }
+    if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
+      writeJsonError(res, 415, "Unsupported Media Type");
+      return;
+    }
+    const body = await readBody(req, MAX_PLANS_BODY_BYTES);
+    if (body === null) {
+      writeJsonError(res, 413, "Payload Too Large", { Connection: "close" });
+      return;
+    }
+    const parsed = parsePlansPayload(body, report.year);
+    if (parsed === null) {
+      writeJsonError(res, 400, "Invalid plans");
+      return;
+    }
+    // Months without the agent's usage are never kept, so no later run charges them.
+    const plans = chargeablePlans(parsed, report.byMonth);
+    const saved = savingPlans.then(() => saveConfirmedPlans(plansFile, report.year, plans));
+    savingPlans = saved.then(() => {}, () => {});
+    try {
+      await saved;
+    } catch {
+      writeJsonError(res, 500, "Could not save plans");
+      return;
+    }
+    yearPlans = plans;
+    plansSaved = true;
+    writeJson(res, studioPlans());
+  };
 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let closePromise: Promise<void> | null = null;
@@ -292,11 +391,6 @@ export async function startStudioServer(
       return;
     }
 
-    if (req.method !== "GET") {
-      writeJsonError(res, 405, "Method Not Allowed", { Allow: "GET" });
-      return;
-    }
-
     let requestUrl: URL;
     try {
       requestUrl = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`);
@@ -305,10 +399,19 @@ export async function startStudioServer(
       return;
     }
     const { pathname } = requestUrl;
+    const allow = pathname === "/api/plans" ? "GET, POST" : "GET";
+    if (req.method !== "GET" && !(req.method === "POST" && pathname === "/api/plans")) {
+      writeJsonError(res, 405, "Method Not Allowed", { Allow: allow });
+      return;
+    }
     // Cookies ignore ports, so the name carries it to keep concurrent Studios apart.
     const cookieName = `agentyear_studio_${boundPort}`;
 
-    if (pathname === "/" && matches(requestUrl.searchParams.get("token"), launchDigest)) {
+    if (
+      req.method === "GET" &&
+      pathname === "/" &&
+      matches(requestUrl.searchParams.get("token"), launchDigest)
+    ) {
       launchDigest = null;
       const session = randomBytes(32).toString("base64url");
       sessionDigest = digest(session);
@@ -332,6 +435,20 @@ export async function startStudioServer(
     }
     resetIdleTimer();
 
+    if (req.method === "POST") {
+      // The session cookie is SameSite=Lax, so a cross-site form never carries it;
+      // the exact origin check also refuses a same-site page on another port.
+      if (req.headers.origin !== `http://${LOOPBACK_HOST}:${boundPort}`) {
+        writeJsonError(res, 403, "Forbidden");
+        return;
+      }
+      handlePlansPost(req, res).catch(() => {
+        if (res.headersSent) res.destroy();
+        else writeJsonError(res, 400, "Bad Request");
+      });
+      return;
+    }
+
     if (pathname === "/" || pathname === "/index.html") {
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
@@ -344,12 +461,7 @@ export async function startStudioServer(
     }
 
     if (pathname === "/api/recap.json") {
-      res.writeHead(200, {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      });
-      res.end(reportJson);
+      writeJson(res, { ...staticJson, ...studioPlans() });
       return;
     }
 
@@ -543,6 +655,7 @@ export async function startDetachedStudioServer(
       idleTimeoutMs: options.idleTimeoutMs,
       templateHtml: options.templateHtml,
       launchDir: options.launchDir,
+      plansFile: options.plansFile,
     };
     try {
       child.send(request, (error) => {

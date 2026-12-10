@@ -326,6 +326,46 @@ export interface DateSpan {
   readonly latestDay: string | null;
 }
 
+/** A calendar month in the host time zone, `YYYY-MM`. */
+export type LocalMonth = string;
+
+/** A plan the user confirmed, as kept in their local agentyear config. */
+export interface PlanEntry {
+  readonly planId: string;
+  /** The months counted as paid, sorted, all inside one calendar year. */
+  readonly months: readonly LocalMonth[];
+  readonly monthlyUsd: number;
+}
+
+export type PlanSource = "codex-logs" | "claude-account";
+
+/** A detected plan. It never changes the card until the user confirms it. */
+export interface PlanSuggestion {
+  readonly planId: string;
+  readonly source: PlanSource;
+  /** Months the plan's agent was active, sorted. */
+  readonly months: readonly LocalMonth[];
+  /** Months whose tier was carried over from the nearest month that recorded one. */
+  readonly inferredMonths: readonly LocalMonth[];
+}
+
+export interface SubscriptionRoiPlan extends PlanEntry {
+  readonly label: string;
+  readonly paidUsd: number;
+}
+
+/** What confirmed plans cost next to the same usage at API list prices. */
+export interface SubscriptionRoi {
+  readonly paidUsd: number;
+  /** The report's estimated API cost. */
+  readonly apiValueUsd: number;
+  /** `apiValueUsd / paidUsd`. */
+  readonly multiple: number;
+  readonly plans: readonly SubscriptionRoiPlan[];
+  /** When the plan list prices were checked, `YYYY-MM`. */
+  readonly pricesAsOf: string;
+}
+
 export interface RecapReport {
   readonly year: number;
   readonly generatedAtUtc: string;
@@ -379,4 +419,8 @@ export interface RecapReport {
   /** The strongest note that does not restate `persona`; null when none qualifies. */
   readonly selectedNote: Note | null;
   readonly hasPartialCoverage: boolean;
+  /** Detected plans for the recap year, confirmed or not. */
+  readonly planSuggestions: readonly PlanSuggestion[];
+  /** Null until the user confirms a paid plan and the usage has an API estimate. */
+  readonly subscriptionRoi: SubscriptionRoi | null;
 }
