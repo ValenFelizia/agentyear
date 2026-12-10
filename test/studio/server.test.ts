@@ -729,7 +729,7 @@ describe("studio loopback server E2E", () => {
   it("lists every qualifying note on What's on this card and marks the one the card shows", async () => {
     const base = createSampleReport();
     const restated = `You used 2 or more agents on 40 days. Quite the ensemble.`;
-    const shown = "Your busiest day ran 4× a typical one. What happened there?";
+    const shown = "Jun 12, your busiest day, ran 4× a typical one. What happened there?";
     const page = await runStudioPage({
       ...base,
       notes: [
@@ -755,8 +755,8 @@ describe("studio loopback server E2E", () => {
     const home = await mkdtemp(path.join(os.tmpdir(), "agentyear-roi-note-"));
     const plansFile = path.join(home, "plans.json");
     await writeFile(plansFile, JSON.stringify({ version: 1, plans: [{ planId: "claude-pro", months: ["2026-06"], monthlyUsd: 0.05 }] }));
-    const roi = "Your plan paid for itself 8.4× over at API prices.";
-    const peak = "Your busiest day ran 4× a typical one. What happened there?";
+    const roi = "Claude Pro paid for itself 8.4× over at API prices.";
+    const peak = "Jun 12, your busiest day, ran 4× a typical one. What happened there?";
     const page = await runStudioPage({
       ...base,
       notes: [{ id: "peak-vs-typical", line: peak, value: 4, strength: 0.3 }],

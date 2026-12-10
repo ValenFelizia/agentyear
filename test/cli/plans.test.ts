@@ -124,7 +124,7 @@ describe("subscription plans", () => {
     expect(multiple).toBeGreaterThanOrEqual(1.5);
     const roiNote = report.notes.find((note) => note.id === "subscription-roi");
     expect(roiNote).toMatchObject({
-      line: `Your plan paid for itself ${Math.round(multiple * 10) / 10}× over at API prices.`,
+      line: `ChatGPT Plus paid for itself ${Math.round(multiple * 10) / 10}× over at API prices.`,
       value: multiple,
       citesUsd: true,
     });

@@ -111,7 +111,11 @@ it("finds the fewest days holding half the usage, and says dated once some usage
     line: "Just 2 days accounted for at least half your token usage.",
   });
   // Loyalist already names its share, so the peak note goes on the card.
-  expect(report.selectedNote).toMatchObject({ id: "peak-vs-typical", value: 100 });
+  expect(report.selectedNote).toMatchObject({
+    id: "peak-vs-typical",
+    value: 100,
+    line: "Jun 11, your busiest day, ran 100× a typical one. What happened there?",
+  });
   expect(await ctx.summary()).toContain("  Just 2 days accounted for at least half your token usage.");
 
   // A March session archived before daily detail existed has no day.
@@ -124,6 +128,10 @@ it("finds the fewest days holding half the usage, and says dated once some usage
 
   const withLegacy = await ctx.recap();
   expect(withLegacy.dailyAttribution.unattributedTokens).toBe(1_000_000);
+  // A busier day could hide in the undated usage, so the peak is only the busiest seen.
+  expect(withLegacy.notes.find((note) => note.id === "peak-vs-typical")?.line).toBe(
+    "Jun 11, your busiest observed day, ran 100× a typical one. What happened there?",
+  );
   expect(withLegacy.notes.find((note) => note.id === "concentration")).toMatchObject({
     value: 2,
     line: "Just 2 days accounted for at least half your dated token usage.",
@@ -160,7 +168,7 @@ it("puts the model fact on a Loyalist card whose line names an agent", async () 
   expect(report.persona).toMatchObject({ id: "loyalist", line: "Codex wrote 90% of your output." });
   expect(report.selectedNote).toMatchObject({
     id: "model-loyalty",
-    line: "90% of your output came from one model. You know what you like.",
+    line: "90% of your output came from gpt-5-codex. You know what you like.",
   });
 });
 
