@@ -489,7 +489,39 @@ describe.skipIf(browserPath === null)("render with a headless browser", () => {
       const [download] = await Promise.all([page.waitForEvent("download"), page.click("#btn-download-png")]);
       const studioFile = path.join(dir, "studio.png");
       await download.saveAs(studioFile);
-      expect(cliBytes.equals(await readFile(studioFile))).toBe(true);
+      const studioBytes = await readFile(studioFile);
+      if (!cliBytes.equals(studioBytes)) {
+        const diffDir = process.env["AGENTYEAR_DIFF_DIR"];
+        if (diffDir) {
+          await mkdir(diffDir, { recursive: true });
+          await writeFile(path.join(diffDir, "cli.png"), cliBytes);
+          await writeFile(path.join(diffDir, "studio.png"), studioBytes);
+        }
+        const diff = await page.evaluate(`(async ([a, b]) => {
+          const decode = async (b64) => {
+            const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], { type: "image/png" }));
+            const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+            ctx.drawImage(bitmap, 0, 0);
+            return { w: bitmap.width, h: bitmap.height, data: ctx.getImageData(0, 0, bitmap.width, bitmap.height).data };
+          };
+          const [x, y] = [await decode(a), await decode(b)];
+          if (x.w !== y.w || x.h !== y.h) return { cli: [x.w, x.h], studio: [y.w, y.h] };
+          let count = 0, maxDelta = 0, minX = x.w, minY = x.h, maxX = -1, maxY = -1;
+          const hist = {};
+          for (let i = 0; i < x.data.length; i += 4) {
+            let d = 0;
+            for (let k = 0; k < 4; k++) d = Math.max(d, Math.abs(x.data[i + k] - y.data[i + k]));
+            if (d === 0) continue;
+            count++;
+            hist[d] = (hist[d] || 0) + 1;
+            maxDelta = Math.max(maxDelta, d);
+            const p = i / 4, px = p % x.w, py = Math.floor(p / x.w);
+            minX = Math.min(minX, px); maxX = Math.max(maxX, px); minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+          }
+          return { size: [x.w, x.h], count, maxDelta, bbox: [minX, minY, maxX, maxY], hist, dpr: devicePixelRatio, ua: navigator.userAgent };
+        })(${JSON.stringify([cliBytes.toString("base64"), studioBytes.toString("base64")])})`);
+        throw new Error(`PNG mismatch (cli ${cliBytes.length} B, studio ${studioBytes.length} B, browser ${browser.version()}): ${JSON.stringify(diff)}`);
+      }
     } finally {
       await browser.close();
       await studio.close();

@@ -49,6 +49,14 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+        env:
+          AGENTYEAR_DIFF_DIR: ${{ runner.temp }}/png-diff
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: png-diff-${{ matrix.os }}
+          path: ${{ runner.temp }}/png-diff
+          if-no-files-found: ignore
       - run: npm pack --dry-run
 
   bun-smoke:
