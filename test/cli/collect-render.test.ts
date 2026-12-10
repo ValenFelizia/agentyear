@@ -62,8 +62,8 @@ async function machine(name: string, rollouts: readonly { id: string; at: string
   const rolloutDir = path.join(homeDir, "codex", "sessions");
   await mkdir(rolloutDir, { recursive: true });
   await mkdir(path.join(homeDir, "opencode"));
-  for (const rollout of rollouts) {
-    await writeFile(path.join(rolloutDir, `${rollout.id}.jsonl`), [
+  type Rollout = (typeof rollouts)[number];
+  const writeRollout = (rollout: Rollout) => writeFile(path.join(rolloutDir, `${rollout.id}.jsonl`), [
       line(rollout.at, "session_meta", { id: rollout.id, cwd: `/home/${name}/secret-repo`, model: rollout.model ?? "gpt-5-codex", source: "cli" }),
       line(rollout.at, "event_msg", {
         type: "token_count", info: { last_token_usage: { input_tokens: 1_000, output_tokens: rollout.output } },
@@ -72,7 +72,7 @@ async function machine(name: string, rollouts: readonly { id: string; at: string
         type: "token_count", info: { last_token_usage: { input_tokens: 1_000, output_tokens: rollout.output } },
       })]),
     ].join("\n"));
-  }
+  for (const rollout of rollouts) await writeRollout(rollout);
   const t3Home = path.join(homeDir, "t3");
   if (cursorAccount) {
     await mkdir(path.join(t3Home, "userdata"), { recursive: true });
@@ -89,6 +89,7 @@ async function machine(name: string, rollouts: readonly { id: string; at: string
   return {
     homeDir,
     env,
+    addRollout: writeRollout,
     async collect(now = NOW, extra: readonly string[] = []): Promise<string> {
       const run = await cli(["collect", "--year", "2026", ...extra], homeDir, env, now);
       expect(run.code).toBe(0);
@@ -320,13 +321,17 @@ describe("collect and render across machines", () => {
     const { desktop, laptop } = await twoMachines();
     const dir = await tempDir("agentyear-render-");
     const first = await desktop.collect(new Date("2026-12-01T00:00:00Z"));
+    await desktop.addRollout({ id: "after-first-collect", at: "2026-12-02T15:00:00Z", output: 11_000 });
     const second = await desktop.collect();
-    const once = await render(dir, { desktop: second, laptop: await laptop.collect() });
-    const twice = await render(dir, { early: first, desktop: second, laptop: await laptop.collect() });
+    const laptopBundle = await laptop.collect();
+    const once = await render(dir, { desktop: second, laptop: laptopBundle });
+    const twice = await render(dir, { desktop: second, early: first, laptop: laptopBundle });
+    const firstOnly = await render(dir, { early: first, laptop: laptopBundle });
 
     expect(twice.json.summary).toEqual(once.json.summary);
+    expect(twice.json.summary!.totalTokens).toBe(firstOnly.json.summary!.totalTokens + 12_000);
     expect(twice.json.sources.map((s) => [s.name, s.status])).toEqual([
-      ["early", "superseded"], ["desktop", "ok"], ["laptop", "ok"],
+      ["desktop", "ok"], ["early", "superseded"], ["laptop", "ok"],
     ]);
     expect(twice.json.partial).toBe(false);
   });
@@ -382,6 +387,19 @@ describe("collect and render across machines", () => {
     expect(json.sources.map((s) => [s.name, s.status])).toEqual([
       ["desktop", "ok"], ["feb30", "invalid"], ["badDays", "invalid"], ["dayFeb30", "invalid"], ["tooMany", "invalid"],
     ]);
+  });
+
+  it("marks a source collected for another year invalid instead of counting it", async () => {
+    const { desktop, laptop } = await twoMachines();
+    const desktopRecap = await desktop.recap();
+    const { json } = await render(await tempDir("agentyear-render-"), {
+      desktop: await desktop.collect(),
+      laptop: JSON.stringify({ ...JSON.parse(await laptop.collect()), year: 2025 }),
+    }, ["--year", "2026"]);
+    expect(json.partial).toBe(true);
+    expect(json.sources.map((s) => [s.name, s.status])).toEqual([["desktop", "ok"], ["laptop", "invalid"]]);
+    expect(json.sources[1]!.reason).toMatch(/collected for 2025, not 2026/);
+    expect(json.summary!.totalTokens).toBe(desktopRecap.totalTokens);
   });
 
   it("renders no card when no source can be read", async () => {

@@ -93,10 +93,10 @@ npx agentyear render --from desktop=desktop.json --from laptop=laptop.json \
   --view persona --format story --theme receipt --hide-usd --out wrapped-2026.png
 ```
 
-`collect` prints this machine's usage as numbers only: tokens, models, times, costs and coverage, tagged with a random machine id. No prompts, paths, repo names or hostname. `render` adds the machines together before it counts totals, active days, streaks and the persona, draws the card in the studio in a headless browser, and saves the same PNG the studio's Download PNG button saves. It prints JSON with the PNG path, each source's status, and the summary numbers.
+`collect` prints this machine's usage for that year as numbers only (see [Private by design](#private-by-design)). `render` adds the machines together before it counts totals, active days, streaks and the persona, draws the card in the studio in a headless browser, and saves the same PNG the studio's Download PNG button saves. It prints JSON with the PNG path, each source's status, and the summary numbers.
 
 - A machine whose file is missing, empty or unreadable is reported as `missing` or `invalid`, and `partial` is `true`. It is left out of the card, never counted as zero.
-- Collecting the same machine twice counts it once: the newest collection wins and the older one shows as `superseded`.
+- Collecting the same machine twice counts it once: the newest collection wins and the older one shows as `superseded`. A file over 64 MB, an impossible date or a bundle collected for another year is `invalid`.
 - A session id that appears on two machines counts on both. Usage that belongs to an account rather than a machine (Grok Build and Grok Bot from T3 Code's Cursor account cache) counts once. When agentyear cannot tell whether two copies are the same session, it says so under `possibleOverlap` instead of guessing.
 - Without a browser, `render` exits with code 1 and still prints the JSON, with `png: null`. Set `AGENTYEAR_BROWSER` to a Chrome, Edge or Chromium executable to choose one. `--from -` reads a file from stdin.
 
@@ -104,6 +104,7 @@ npx agentyear render --from desktop=desktop.json --from laptop=laptop.json \
 
 - No account, no telemetry, no upload. The studio runs on `127.0.0.1`, opens through a one-time secret link that only your browser receives, and stops on Ctrl+C or after 10 idle minutes. In non-interactive shells (such as coding agents), the studio runs in the background so the command exits right away.
 - Workspace paths are hashed before they reach the ledger, the JSON output or the card.
+- `agentyear collect` prints, per session: its id, token counts by model, start and end times and activity spans, local day, cost, a hashed workspace, the message count and tool-call counts by tool name, plus per-agent coverage. It adds a random machine id kept outside `~/.agentyear`, a hash of the hostname and OS user, and the time zone. It never includes prompts, paths, repo names, the hostname or the user name. Model or tool names that look like paths are replaced with a hash; `--hide-private-names` also hashes names agentyear does not recognize.
 - Numbers are honest about coverage. The card leads with output tokens instead of cache-inflated totals, and lists the real date range found for each agent.
 
 ## Supported agents
