@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ScanAllAdaptersResult } from "../adapters/registry.js";
 import { aggregateRecap } from "../domain/aggregate.js";
@@ -16,6 +16,7 @@ import { readPackageVersion } from "../version.js";
 import type { MachineIdentity } from "./machine.js";
 import {
   buildCollectBundle,
+  MAX_BUNDLE_BYTES,
   combineCollections,
   parseCollectBundle,
   type CombinedCollection,
@@ -181,7 +182,16 @@ function parseFromArgs(from: readonly string[]): NamedSource[] {
 async function loadSource(source: NamedSource, io: RenderIo): Promise<SourceInput> {
   let text: string;
   try {
-    text = source.file === "-" ? await io.readStdin() : await readFile(path.resolve(io.cwd, source.file), "utf8");
+    if (source.file === "-") {
+      text = await io.readStdin();
+    } else {
+      const file = path.resolve(io.cwd, source.file);
+      // Checked before reading, so a huge file is never loaded.
+      if ((await stat(file)).size > MAX_BUNDLE_BYTES) {
+        return { name: source.name, status: "invalid", reason: `larger than ${MAX_BUNDLE_BYTES / 1024 / 1024} MB` };
+      }
+      text = await readFile(file, "utf8");
+    }
   } catch {
     return { name: source.name, status: "missing", reason: "file not found or unreadable" };
   }
@@ -216,7 +226,9 @@ export async function runRender(args: RenderArgs, io: RenderIo): Promise<number>
   if (problem !== null) throw new Error(problem);
   const named = parseFromArgs(args.from);
 
-  const loaded = await Promise.all(named.map((source) => loadSource(source, io)));
+  // One at a time, so several large sources never sit in memory together.
+  const loaded: SourceInput[] = [];
+  for (const source of named) loaded.push(await loadSource(source, io));
   const year = chooseYear(loaded, args, io);
   const combined: CombinedCollection = combineCollections(restrictToYear(loaded, year));
 

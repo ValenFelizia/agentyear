@@ -340,6 +340,22 @@ describe("collect and render across machines", () => {
     expect(json.summary!.totalTokens).toBe(desktopRecap.totalTokens);
   });
 
+  it("rejects an oversized file or a bundle with too many records as invalid before reading it", async () => {
+    const { desktop } = await twoMachines();
+    const dir = await tempDir("agentyear-render-");
+    const bundle = JSON.parse(await desktop.collect());
+    const huge = path.join(dir, "huge.json");
+    await writeFile(huge, Buffer.alloc(64 * 1024 * 1024 + 1, 0x20));
+    const { json } = await render(dir, {
+      desktop: JSON.stringify(bundle),
+      crowded: JSON.stringify({ ...bundle, records: new Array(200_001).fill(0) }),
+    }, ["--from", `huge=${huge}`]);
+    expect(json.sources.map((s) => [s.name, s.status])).toEqual([["desktop", "ok"], ["crowded", "invalid"], ["huge", "invalid"]]);
+    expect(json.sources.find((s) => s.name === "crowded")!.reason).toMatch(/too many records/);
+    expect(json.sources.find((s) => s.name === "huge")!.reason).toMatch(/larger than 64 MB/);
+    expect(json.partial).toBe(true);
+  });
+
   it("renders no card when no source can be read", async () => {
     const dir = await tempDir("agentyear-render-");
     const { code, json } = await render(dir, { laptop: "{\"format\":\"agentyear-collect\",\"version\":1}" });

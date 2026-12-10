@@ -50,6 +50,7 @@ import {
 } from "./studio/browser.js";
 import { runCollect, runRender } from "./collect/commands.js";
 import { getMachineIdentity } from "./collect/machine.js";
+import { MAX_BUNDLE_BYTES } from "./collect/bundle.js";
 import {
   renderEmptyGuidance,
   renderTerminalSummary,
@@ -367,10 +368,15 @@ async function scanLocalYear(options: {
   return { hostId, scanned };
 }
 
+/** Reads stdin, stopping once it passes the bundle size ceiling so render can reject it without holding it all. */
 async function readProcessStdin(): Promise<string> {
   const chunks: Buffer[] = [];
+  let size = 0;
   for await (const chunk of process.stdin) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk as Buffer;
+    chunks.push(buffer);
+    size += buffer.length;
+    if (size > MAX_BUNDLE_BYTES) break;
   }
   return Buffer.concat(chunks).toString("utf8");
 }

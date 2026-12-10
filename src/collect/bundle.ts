@@ -55,6 +55,10 @@ export function buildCollectBundle(input: Omit<CollectBundle, "format" | "versio
   };
 }
 
+/** Ceilings for an untrusted bundle, far above a year of real use. */
+export const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
+export const MAX_BUNDLE_RECORDS = 200_000;
+
 export type ParseBundleResult =
   | { readonly ok: true; readonly bundle: CollectBundle }
   | { readonly ok: false; readonly reason: string };
@@ -92,6 +96,9 @@ function copyCoverage(coverage: ProviderCoverage): ProviderCoverage {
 
 /** Parses a bundle from untrusted JSON text. Any unknown format, version, key or malformed record rejects it whole. */
 export function parseCollectBundle(text: string): ParseBundleResult {
+  if (Buffer.byteLength(text, "utf8") > MAX_BUNDLE_BYTES) {
+    return { ok: false, reason: `larger than ${MAX_BUNDLE_BYTES / 1024 / 1024} MB` };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -131,6 +138,9 @@ export function parseCollectBundle(text: string): ParseBundleResult {
     return { ok: false, reason: "invalid generatedAtUtc" };
   }
   if (!Array.isArray(records)) return { ok: false, reason: "records is not an array" };
+  if (records.length > MAX_BUNDLE_RECORDS) {
+    return { ok: false, reason: `too many records (${records.length}; at most ${MAX_BUNDLE_RECORDS})` };
+  }
   if (!Array.isArray(coverage) || !coverage.every(isCoverage)) {
     return { ok: false, reason: "invalid coverage" };
   }
