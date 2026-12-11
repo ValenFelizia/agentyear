@@ -8,9 +8,10 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { readClaudeSubscription } from "./adapters/claudeAccount.js";
 import { listCheckedAdapterLocations } from "./adapters/locations.js";
-import { scanAllAdapters } from "./adapters/registry.js";
+import { scanAllAdapters, scanCodexQuota } from "./adapters/registry.js";
 import { startProgress } from "./terminal/progress.js";
 import { aggregateRecap } from "./domain/aggregate.js";
+import { buildQuotaReport } from "./domain/quota.js";
 import { hidePrivateNames } from "./domain/privateNames.js";
 import {
   hashWorkspacePath,
@@ -56,6 +57,7 @@ import {
   renderTerminalSummary,
   sanitizeWarning,
 } from "./terminal/render.js";
+import { renderQuotaReport } from "./terminal/quota.js";
 
 export { sanitizeWarning };
 
@@ -69,6 +71,7 @@ const USAGE_TEXT = [
   "  (default)          Scan local history, print summary, and open browser studio",
   "  keep               Configure retention settings and archive sessions to local ledger",
   "  snapshot           Incrementally archive current sessions into local ledger",
+  "  quota              Estimate what a full week of your Codex plan is worth at API prices",
   "  collect            Print this machine's usage as JSON for render (no browser needed)",
   "  render             Combine collected machines and save the Studio card as a PNG",
   "",
@@ -90,6 +93,9 @@ const USAGE_TEXT = [
   "Snapshot options:",
   "  -q, --quiet        Suppress output on success (for session-end hooks)",
   "  -y, --year <YYYY>  Limit snapshot scan to a single calendar year",
+  "",
+  "Quota options:",
+  "      --json         Print the quota report as JSON",
   "",
   "Collect options:",
   "  -y, --year <YYYY>  Recap year to collect",
@@ -116,7 +122,7 @@ const USAGE_TEXT = [
   "",
 ].join("\n");
 
-export type CliCommand = "recap" | "keep" | "snapshot" | "collect" | "render";
+export type CliCommand = "recap" | "keep" | "snapshot" | "quota" | "collect" | "render";
 
 export interface CliIo {
   readonly env: NodeJS.ProcessEnv;
@@ -190,7 +196,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
   const first = rest[0];
   if (first !== undefined && !first.startsWith("-")) {
-    if (first === "keep" || first === "snapshot" || first === "collect" || first === "render") {
+    if (first === "keep" || first === "snapshot" || first === "quota" || first === "collect" || first === "render") {
       command = first;
       rest = rest.slice(1);
     } else {
@@ -227,6 +233,17 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         options: {
           quiet: { type: "boolean", short: "q", default: false },
           year: { type: "string", short: "y" },
+          help: { type: "boolean", short: "h", default: false },
+          version: { type: "boolean", short: "v", default: false },
+        },
+      });
+    } else if (command === "quota") {
+      parsed = parseArgs({
+        args: rest,
+        strict: true,
+        allowPositionals: false,
+        options: {
+          json: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -650,6 +667,17 @@ async function runCommand(
       cwd: io.cwd ?? process.cwd(),
       readStdin: io.readStdin ?? readProcessStdin,
     });
+  }
+
+  if (parsed.command === "quota") {
+    const stopQuotaProgress = isTTY && !parsed.json ? startProgress(stderr) : () => {};
+    const scan = await scanCodexQuota({
+      env, homeDir, hostTimeZone, hostId: await resolveHostId(resolveAgentyearHome(env, homeDir)),
+    }).finally(stopQuotaProgress);
+    const report = buildQuotaReport(scan.turns, hostTimeZone, scan.warnings.length > 0);
+    writeWarnings(scan.warnings, homeDir, stderr);
+    stdout(parsed.json ? `${JSON.stringify(report, null, 2)}\n` : renderQuotaReport(report));
+    return 0;
   }
 
   const targetYear = resolveTargetYear(now, parsed.year, hostTimeZone);

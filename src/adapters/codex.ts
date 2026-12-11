@@ -4,6 +4,7 @@ import path from "node:path";
 import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
 import { groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
 import { totalTokenCount } from "../domain/tokens.js";
+import type { CodexQuotaTurn, WeeklyQuotaReading } from "../domain/quota.js";
 import type { NormalizedSessionRecord } from "../domain/types.js";
 import type {
   ProviderAdapter,
@@ -152,6 +153,28 @@ function extractCodexUsage(raw: unknown): CodexTokenCounts | null {
   };
 }
 
+const WEEK_MINUTES = 7 * 24 * 60;
+
+/** The weekly meter of the main Codex limit. Other limits meter separate models. */
+function readWeeklyQuota(rateLimits: unknown): WeeklyQuotaReading | null {
+  if (!isRecord(rateLimits)) return null;
+  const limitId = readNonEmptyString(rateLimits.limit_id);
+  if (limitId !== null && limitId !== "codex") return null;
+  const planType = readNonEmptyString(rateLimits.plan_type);
+  for (const window of [rateLimits.primary, rateLimits.secondary]) {
+    if (!isRecord(window) || window.window_minutes !== WEEK_MINUTES) continue;
+    const { used_percent: usedPercent, resets_at: resetsAt } = window;
+    if (typeof usedPercent !== "number" || typeof resetsAt !== "number") continue;
+    if (!(usedPercent >= 0 && usedPercent <= 100) || !Number.isFinite(resetsAt)) continue;
+    return {
+      usedPercent,
+      resetsAtMs: resetsAt * 1000,
+      planType: planType !== null && PLAN_TYPE.test(planType) ? planType : null,
+    };
+  }
+  return null;
+}
+
 function usageSignature(counts: CodexTokenCounts): string {
   return JSON.stringify([
     counts.inputTokens,
@@ -261,6 +284,7 @@ export interface CodexRolloutScan {
   readonly parents: ReadonlyMap<string, string>;
   /** `rate_limits.plan_type` event counts per local month. */
   readonly planTypes: PlanTypeCounts;
+  readonly quotaTurns: readonly CodexQuotaTurn[];
 }
 
 type PlanTypeCounts = Record<string, Record<string, number>>;
@@ -285,6 +309,7 @@ export async function scanCodexRollouts(
   const sessions: NormalizedSessionRecord[] = [];
   const parents = new Map<string, string>();
   const planTypes: PlanTypeCounts = {};
+  const quotaTurns: CodexQuotaTurn[] = [];
   rollouts: for (const { filePath, metadataOnly } of files) {
     if (metadataOnly) {
       let header: unknown;
@@ -325,6 +350,7 @@ export async function scanCodexRollouts(
     let lastTotalSignature: string | null = null;
     let prevTotalUsage: CodexTokenCounts | null = null;
     const filePlanTypes: PlanTypeCounts = {};
+    const fileQuotaTurns: CodexQuotaTurn[] = [];
 
     const touchTimestamp = (ts: number | null): void => {
       if (ts === null) {
@@ -470,7 +496,12 @@ export async function scanCodexRollouts(
                 : (readNonEmptyString(info.model) ??
                   readNonEmptyString(payload.model) ??
                   "unknown");
-            usage.push({ atMs: entryTimestampMs, model, tokens: normalizeTokens(delta, "openai-inclusive") });
+            const tokens = normalizeTokens(delta, "openai-inclusive");
+            usage.push({ atMs: entryTimestampMs, model, tokens });
+            const weekly = readWeeklyQuota(payload.rate_limits);
+            if (weekly !== null && entryTimestampMs !== null) {
+              fileQuotaTurns.push({ atMs: entryTimestampMs, model, tokens, weekly });
+            }
           } else if (payloadType === "agent_message") {
             messageCount += 1;
             if (entryTimestampMs !== null) {
@@ -525,6 +556,7 @@ export async function scanCodexRollouts(
     }
     for (const [child, parent] of fileParents) parents.set(child, parent);
     addPlanTypes(planTypes, filePlanTypes);
+    for (const turn of fileQuotaTurns) quotaTurns.push(turn);
 
     if (!Number.isFinite(startedAtMs) || !Number.isFinite(endedAtMs)) {
       continue;
@@ -554,7 +586,7 @@ export async function scanCodexRollouts(
       },
     }));
   }
-  return { sessions, warnings, parents, planTypes };
+  return { sessions, warnings, parents, planTypes, quotaTurns };
 }
 
 export function mergeCodexRolloutScans(

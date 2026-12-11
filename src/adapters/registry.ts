@@ -16,6 +16,7 @@ import {
   type CodexRolloutScan,
   type CodexScanBatch,
 } from "./codex.js";
+import type { CodexQuotaTurn } from "../domain/quota.js";
 import type { ProviderAdapter, ProviderScanOptions, ProviderScanResult } from "./interface.js";
 import { opencodeAdapter } from "./opencode.js";
 import { t3CacheAdapter } from "./t3Cache.js";
@@ -66,16 +67,16 @@ async function runCodexWorker(batch: CodexScanBatch): Promise<CodexRolloutScan> 
 async function scanCodexConcurrently(
   options: ProviderScanOptions,
   hasOtherProviders: boolean,
-): Promise<ProviderScanResult> {
+): Promise<readonly CodexRolloutScan[]> {
   const files = await findCodexRollouts(options);
-  if (files.length === 0) return mergeCodexRolloutScans([]);
+  if (files.length === 0) return [];
 
   const totalBytes = files.reduce((total, { size }) => total + size, 0);
   if (files.length < 2 || totalBytes < 16 * 1024 * 1024) {
     const scan = hasOtherProviders
       ? await runCodexWorker({ options, files })
       : await scanCodexRollouts(options, files);
-    return mergeCodexRolloutScans([scan]);
+    return [scan];
   }
 
   // Keep both groups contiguous so warning order and duplicate tie-breaking
@@ -86,11 +87,34 @@ async function scanCodexConcurrently(
     return bytes >= totalBytes / 2;
   }) + 1;
   const cut = Math.min(middle, files.length - 1);
-  const scans = await Promise.all([
+  return Promise.all([
     runCodexWorker({ options, files: files.slice(0, cut) }),
     runCodexWorker({ options, files: files.slice(cut) }),
   ]);
-  return mergeCodexRolloutScans(scans);
+}
+
+function canUseCodexWorker(): boolean {
+  return import.meta.url.endsWith(".js") && availableParallelism() > 1;
+}
+
+/** Every Codex turn on disk that recorded the weekly quota meter, from any year. */
+export async function scanCodexQuota(
+  options: Pick<ScanAllAdaptersOptions, "env" | "homeDir" | "hostId" | "hostTimeZone">,
+): Promise<{ readonly turns: readonly CodexQuotaTurn[]; readonly warnings: readonly string[] }> {
+  const scanOptions: ProviderScanOptions = {
+    roots: await codexAdapter.detectRoots(options.env, options.homeDir),
+    sinceUtcMs: 0,
+    untilUtcMs: Number.MAX_SAFE_INTEGER,
+    hostId: options.hostId,
+    hostTimeZone: options.hostTimeZone,
+  };
+  const scans = canUseCodexWorker()
+    ? await scanCodexConcurrently(scanOptions, false)
+    : [await scanCodexRollouts(scanOptions, await findCodexRollouts(scanOptions))];
+  return {
+    turns: scans.flatMap((scan) => scan.quotaTurns),
+    warnings: scans.flatMap((scan) => scan.warnings),
+  };
 }
 
 export async function scanAllAdapters(
@@ -108,8 +132,7 @@ export async function scanAllAdapters(
       roots: await adapter.detectRoots(options.env, options.homeDir),
     })),
   );
-  const useCodexWorker = options.adapters === undefined &&
-    import.meta.url.endsWith(".js") && availableParallelism() > 1;
+  const useCodexWorker = options.adapters === undefined && canUseCodexWorker();
   const hasOtherProviders = detected.some(({ adapter, roots }) =>
     adapter !== codexAdapter && roots.length > 0,
   );
@@ -127,7 +150,7 @@ export async function scanAllAdapters(
       };
       // Native SQLite and other transcript parsers can run while Codex decodes.
       const result = useCodexWorker && adapter === codexAdapter
-        ? await scanCodexConcurrently(scanOptions, hasOtherProviders)
+        ? mergeCodexRolloutScans(await scanCodexConcurrently(scanOptions, hasOtherProviders))
         : await adapter.scan(scanOptions);
       return { adapter, result };
     }),
