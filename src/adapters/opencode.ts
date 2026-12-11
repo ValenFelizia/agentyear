@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { normalizeTokens } from "../domain/normalize.js";
 import { groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
 import { totalTokenCount } from "../domain/tokens.js";
@@ -231,7 +232,7 @@ interface SqliteDatabase {
   close(): void;
 }
 
-type SqliteOpener = (dbPath: string) => SqliteDatabase;
+type SqliteOpener = (location: string) => SqliteDatabase;
 
 let sqliteOpenerPromise: Promise<SqliteOpener | null> | null = null;
 
@@ -241,24 +242,37 @@ function loadSqliteOpener(): Promise<SqliteOpener | null> {
   sqliteOpenerPromise ??= (async (): Promise<SqliteOpener | null> => {
     try {
       const { DatabaseSync } = await import("node:sqlite");
-      return (dbPath) => new DatabaseSync(dbPath, { readOnly: true });
+      return (location) => new DatabaseSync(location, { readOnly: true });
     } catch {
       // Fall through to Bun.
     }
     try {
       const bunSqliteSpecifier = "bun:sqlite";
       const mod = (await import(bunSqliteSpecifier)) as {
-        Database: new (
-          dbPath: string,
-          options: { readonly: boolean },
-        ) => SqliteDatabase;
+        Database: new (location: string, flags: number) => SqliteDatabase;
       };
-      return (dbPath) => new mod.Database(dbPath, { readonly: true });
+      // bun:sqlite reads URIs only with SQLITE_OPEN_URI, so pass the flags SQLite defines.
+      const SQLITE_OPEN_READONLY = 0x01;
+      const SQLITE_OPEN_URI = 0x40;
+      return (location) => new mod.Database(location, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI);
     } catch {
       return null;
     }
   })();
   return sqliteOpenerPromise;
+}
+
+/**
+ * Without a `-wal` file no write is pending, and opening the database
+ * `immutable` keeps SQLite from creating `-wal` and `-shm` files that a
+ * read-only connection can never remove. While OpenCode runs, its `-wal` file
+ * exists and holds recent writes, so the database opens normally.
+ */
+async function sqliteLocation(dbPath: string): Promise<string> {
+  if (await pathExists(`${dbPath}-wal`)) {
+    return dbPath;
+  }
+  return `${pathToFileURL(dbPath).href}?immutable=1`;
 }
 
 function listTableColumns(db: SqliteDatabase, tableName: string): Set<string> {
@@ -440,7 +454,7 @@ async function scanSqliteDatabase(
 
   let db: SqliteDatabase | null = null;
   try {
-    db = openSqlite(dbPath);
+    db = openSqlite(await sqliteLocation(dbPath));
     try {
       db.prepare("PRAGMA busy_timeout = 2000").all();
     } catch {

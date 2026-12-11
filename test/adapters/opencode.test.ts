@@ -608,4 +608,37 @@ describe("opencodeAdapter", () => {
       macOpencode,
     ]);
   });
+
+  it("counts writes still in the WAL while OpenCode has the database open", async () => {
+    const rootDir = await makeTempDir("agentyear-opencode-wal-");
+    const writer = new DatabaseSync(path.join(rootDir, "opencode.db"));
+    try {
+      const at = Date.UTC(2026, 5, 1, 12);
+      writer.exec(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA wal_autocheckpoint = 0;
+        CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, time_created INTEGER, time_updated INTEGER);
+        CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER, time_updated INTEGER, data TEXT NOT NULL);
+      `);
+      writer.prepare("INSERT INTO session VALUES (?, ?, ?, ?)").run("ses_live", "/workspace/live", at, at);
+      writer.prepare("INSERT INTO message VALUES (?, ?, ?, ?, ?)").run(
+        "msg_live",
+        "ses_live",
+        at,
+        at,
+        JSON.stringify({ role: "assistant", modelID: "gpt-5", time: { created: at }, tokens: { input: 0, output: 42, reasoning: 0, cache: { read: 0, write: 0 } } }),
+      );
+
+      const result = await opencodeAdapter.scan({
+        roots: [rootDir],
+        sinceUtcMs: Date.UTC(2026, 0, 1),
+        untilUtcMs: Date.UTC(2026, 11, 31, 23, 59, 59),
+        hostId: "host-test-01",
+        hostTimeZone: "UTC",
+      });
+      expect(result.sessions.map((session) => session.totals.outputTokens)).toEqual([42]);
+    } finally {
+      writer.close();
+    }
+  });
 });

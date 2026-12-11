@@ -62,7 +62,7 @@ it.skipIf(!existsSync(BUILT_CLI)).each([
   { flag: "--no-open", prints: "Output tokens" },
   { flag: "--json", prints: '"sessionCount"' },
 ])(
-  "$flag prints the recap and leaves every file as it was, apart from OpenCode's SQLite side files",
+  "$flag prints the recap and leaves every file as it was",
   async ({ flag, prints }) => {
     root = await mkdtemp(path.join(os.tmpdir(), "agentyear-read-only-"));
     const home = path.join(root, "home");
@@ -107,9 +107,6 @@ it.skipIf(!existsSync(BUILT_CLI)).each([
     const seeded = run(["snapshot", "--quiet"]);
     expect(seeded.status, seeded.stderr).toBe(0);
     await writeFile(path.join(home, ".agentyear", "plans.json"), '{"version":1,"plans":[]}\n', "utf8");
-    // The seeding run opened the database too, so drop its side files to observe this run's.
-    await rm(path.join(openCodeDir, "opencode.db-wal"), { force: true });
-    await rm(path.join(openCodeDir, "opencode.db-shm"), { force: true });
 
     const before = await snapshotTree(root);
     const result = run([flag, "--year", "2026"]);
@@ -117,9 +114,6 @@ it.skipIf(!existsSync(BUILT_CLI)).each([
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(prints);
     expect(result.stdout).not.toContain("Studio running");
-    const after = await snapshotTree(root);
-    const sideFiles = [path.join("agent-data", "opencode", "opencode.db-shm"), path.join("agent-data", "opencode", "opencode.db-wal")];
-    for (const file of sideFiles) after.delete(file);
-    expect(after).toEqual(before);
+    expect(await snapshotTree(root)).toEqual(before);
   },
 );
