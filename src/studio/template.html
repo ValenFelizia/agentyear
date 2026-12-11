@@ -767,11 +767,11 @@
             }),
             difference: difference === null ? null : usd(difference),
             callout: multiple >= 1
-              ? "You paid " + paidUsd(paid) + " for " + names + ". That's " + times + " your money back."
+              ? "You paid " + paidUsd(paid) + " for " + names + ". API prices come to " + times + " that."
               : "You paid " + paidUsd(paid) + " for " + names + ", more than this usage would cost at API prices.",
             notes: roiNotes,
             shareText: "My " + report.year + " with AI coding agents: " + paidUsd(paid) + " in plans, " + usd(shownEstimate) +
-              " of usage at API prices" + (multiple >= 1 ? ", " + times + " my money back" : "") + ". Get yours: npx agentyear",
+              " of usage at API prices" + (multiple >= 1 ? ", " + times + " what I paid" : "") + ". Get yours: npx agentyear",
             coverage: buildCoverage(report),
             footnote: cardFootnote(report, "api-cost"),
           };

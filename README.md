@@ -206,7 +206,7 @@ Requires Node 22.15 or newer. No native compilation on Windows, macOS or Linux.
 
 ## How it compares
 
-[ccusage](https://github.com/ccusage/ccusage) and [tokscale](https://github.com/junhoyeo/tokscale) are great for day-to-day token and cost tables. Several "Claude Code Wrapped" tools make a recap of one agent. agentyear covers every agent you use in one recap, measures sessions by active time, says which date ranges it could actually see, and keeps your history around for next year.
+[ccusage](https://github.com/ccusage/ccusage) and [tokscale](https://github.com/junhoyeo/tokscale) are great for day-to-day token and cost tables. tokscale also has a Wrapped image and supports more agents than agentyear. agentyear compares what you paid for your plans with the same usage at API prices, measures sessions by active time, says which date ranges it could actually see, and keeps your history around for next year. It needs no login and reads no credentials.
 
 ## More
 

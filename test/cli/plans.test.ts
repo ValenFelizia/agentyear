@@ -114,7 +114,7 @@ describe("subscription plans", () => {
   it("turns confirmed plans that beat API prices into a note, in --json and in the Studio after a save", async () => {
     const home = await tempHome();
     const plansFile = path.join(home, "agentyear", "plans.json");
-    // The fixture's usage is worth cents at API prices, so a five-cent plan pays for itself.
+    // The fixture's usage is worth cents at API prices, so a five-cent plan costs less than its usage.
     const cheap: PlanEntry[] = [{ planId: "chatgpt-plus", months: ["2026-11"], monthlyUsd: 0.05 }];
     await mkdir(path.dirname(plansFile), { recursive: true });
     await writeFile(plansFile, JSON.stringify({ version: 1, plans: cheap }));
@@ -124,7 +124,7 @@ describe("subscription plans", () => {
     expect(multiple).toBeGreaterThanOrEqual(1.5);
     const roiNote = report.notes.find((note) => note.id === "subscription-roi");
     expect(roiNote).toMatchObject({
-      line: `ChatGPT Plus paid for itself ${Math.round(multiple * 10) / 10}× over at API prices.`,
+      line: `ChatGPT Plus gave you ${Math.round(multiple * 10) / 10}× what it cost, at API prices.`,
       value: multiple,
       citesUsd: true,
     });
