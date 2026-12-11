@@ -2872,11 +2872,11 @@
       function yearMonths() {
         return MONTHS.map(function (_m, i) { return state.report.year + "-" + String(i + 1).padStart(2, "0"); });
       }
-      // Months the plan's agent recorded usage; a plan for an agent agentyear doesn't read starts from any activity.
-      function activeMonthsFor(agent) {
+      // Months any of the plan's agents recorded usage; a plan for an agent agentyear doesn't read starts from any activity.
+      function activeMonthsFor(agents) {
         return (state.report.byMonth || []).filter(function (period) {
           const tokens = period.providerTokens || {};
-          return agent ? num(tokens[agent]) > 0 : num(period.totalTokens) > 0;
+          return agents ? agents.some(function (agent) { return num(tokens[agent]) > 0; }) : num(period.totalTokens) > 0;
         }).map(function (period) { return period.period; });
       }
       function takenByOther(row, month) {
@@ -2886,7 +2886,7 @@
       function freeMonthsFor(plan, except) {
         const taken = state.planRows.filter(function (r) { return r !== except && r.planId === plan.id; })
           .reduce(function (all, r) { return all.concat(r.months); }, []);
-        return activeMonthsFor(plan.agent).filter(function (m) { return taken.indexOf(m) === -1; });
+        return activeMonthsFor(plan.agents).filter(function (m) { return taken.indexOf(m) === -1; });
       }
       function plansState() {
         return state.report && state.report.studioPlans;
@@ -2958,7 +2958,7 @@
         strip.setAttribute("role", "group");
         strip.setAttribute("aria-label", planLabel(row.planId) + " months counted as paid");
         const plan = catalogPlan(row.planId);
-        const active = activeMonthsFor(plan ? plan.agent : null);
+        const active = activeMonthsFor(plan ? plan.agents : null);
         yearMonths().forEach(function (month, i) {
           const on = row.months.indexOf(month) !== -1;
           const idle = active.indexOf(month) === -1;
@@ -2975,7 +2975,7 @@
             toggle.title = "Tier carried over from the nearest month whose logs recorded one";
           } else if (idle) {
             toggle.classList.add("is-idle");
-            toggle.title = "No " + (plan && plan.agent ? providerLabel(plan.agent) : "agent") + " usage this month, so it isn't counted";
+            toggle.title = "No " + (plan && plan.agents ? plan.agents.map(providerLabel).join(" or ") : "agent") + " usage this month, so it isn't counted";
           } else if (!on && takenByOther(row, month)) {
             toggle.title = "Another " + planLabel(row.planId) + " row already counts this month";
           }
