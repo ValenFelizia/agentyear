@@ -39,6 +39,8 @@ npx agentyear
 
 No Node installed? `bunx agentyear` works if you have Bun; otherwise install [Node 22+](https://nodejs.org).
 
+Want to check it first? `npx agentyear --no-open` prints the same summary, writes no files, and starts no server or browser. [What each command touches](#what-each-command-touches) lists every file each command reads and writes, and [Check it yourself](#check-it-yourself) shows how you or your agent can confirm that list in a few minutes.
+
 agentyear reads the session history your agents already keep on disk, prints a summary in the terminal, and opens a local page where you can export your recap card as a PNG, in landscape or story format. Hide the dollar amounts with one click before you share it.
 
 The **API Cost** card shows your estimated API cost next to what the same usage would cost if cache reads were billed as regular input, so you can see how much the cheaper cache rate saved. If you pay for plans such as Claude Pro or ChatGPT Plus, add what you paid in the studio and the card compares it with the same usage at API prices. agentyear suggests plans it detects; nothing counts until you confirm it.
@@ -107,6 +109,39 @@ npx agentyear render --from desktop=desktop.json --from laptop=laptop.json \
 - `agentyear collect` prints, per session: its id, token counts by model, start and end times and activity spans, local day, cost, a hashed workspace, the message count and tool-call counts by tool name, plus per-agent coverage. It adds a random machine id kept outside `~/.agentyear`, a hash of the hostname and OS user, and the time zone. It never includes prompts, paths, repo names, the hostname or the user name. Model or tool names that look like paths are replaced with a hash; `--hide-private-names` also hashes names agentyear does not recognize.
 - Plans are optional. agentyear reads only `oauthAccount.billingType` and `subscriptionCreatedAt` from `~/.claude.json`, never credentials or the keychain. Plans you confirm stay in `~/.agentyear/plans.json`, never in the ledger.
 - Numbers are honest about coverage. The card leads with output tokens instead of cache-inflated totals and marks partial history; the studio lists the real date range found for each agent below the card.
+
+## What each command touches
+
+Every command that scans reads the agent history listed under [Supported agents](#supported-agents), the ledger, `host-id` and `plans.json` in `~/.agentyear` if they exist, and the two plan fields of `~/.claude.json` described above. No command opens a network connection other than to `127.0.0.1`.
+
+| Command | Writes | Starts |
+| --- | --- | --- |
+| `--no-open`, `--json` | Nothing. A test runs the built CLI and fails if any file is created or changed. | Nothing. |
+| `agentyear` (default) | A one-time launch page in `~/.agentyear/studio`, deleted once your browser opens it. `~/.agentyear/plans.json` when you confirm a plan in the studio. | A server on `127.0.0.1`, and your default browser through `cmd /c start`, `open` or `xdg-open`. In a non-interactive shell, the server runs in a background Node process that stops after 10 idle minutes. |
+| `keep` | After you approve the diff, the SessionEnd hook in Claude Code's `settings.json`, the ledger and `config.json` in `~/.agentyear`. With `--raise-retention`, also `cleanupPeriodDays` in Claude Code's `settings.json` and `usageHistoryRetentionDays` in T3 Code's `settings.json`. | `npm root -g`, to find a global install for the hook. |
+| `snapshot` | The ledger in `~/.agentyear`. | Nothing. |
+| `collect` | A random machine id, created on the first run, in `%LOCALAPPDATA%\agentyear`, `~/Library/Application Support/agentyear` or `~/.local/state/agentyear`. | Nothing. |
+| `render` | The PNG, in the current directory or at `--out`. A temporary browser profile in your OS temp directory, deleted afterwards. | A server on `127.0.0.1` and a headless Chrome, Edge or Chromium with background networking, sync and extensions turned off. |
+
+The studio's Share on X button opens `x.com` in your browser with the post text filled in. Nothing is sent unless you post it.
+
+## Check it yourself
+
+These checks take a few minutes and need no trust in agentyear.
+
+1. `npm view agentyear scripts dependencies` shows that the published package has no `preinstall`, `install` or `postinstall` script, and that its only dependency is `fzstd`.
+2. `npm view agentyear dist.attestations` shows the SLSA provenance that links each release to the commit GitHub Actions built it from. The npm page shows the same thing as a Provenance badge.
+3. In a clone at that commit:
+   - `grep -rnE "fetch\(|WebSocket|from \"node:(http|https|net|tls|dgram)\"" src` finds the studio page calling its own server with relative URLs, the studio's HTTP server in `src/studio/server.ts`, and the local pipe `src/studio/browser.ts` uses to drive the headless browser on Windows.
+   - `grep -rnE "(^|[^.A-Za-z])(spawn|exec|execFile|fork)\(" src` finds the four processes in the table above.
+   - `grep -rnE "[wW]riteFile|copyFile|rename\(|mkdir|\brm\(|unlink" src` finds writes only in `src/ledger` and `src/studio`. `collect` writes its machine id through `getOrCreateHostId` in `src/ledger/store.ts`.
+   - `test/cli/scan-read-only.test.ts` is the test behind the `--no-open` and `--json` row.
+
+To hand this to a coding agent, paste:
+
+```text
+Before running agentyear, audit it. Use `npm view agentyear scripts dependencies dist.attestations` to confirm there are no install scripts, that `fzstd` is the only dependency, and that the release has provenance. Then clone github.com/ValenFelizia/agentyear at the commit the provenance names and compare its network calls, child processes and file writes with the "What each command touches" table in its README. Report anything the table leaves out. If nothing is missing, run `npx agentyear --no-open` and show me the summary.
+```
 
 ## Supported agents
 
