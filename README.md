@@ -110,9 +110,24 @@ npx agentyear render --from desktop=desktop.json --from laptop=laptop.json \
 - Plans are optional. agentyear reads only `oauthAccount.billingType` and `subscriptionCreatedAt` from `~/.claude.json`, never credentials or the keychain. Plans you confirm stay in `~/.agentyear/plans.json`, never in the ledger.
 - Numbers are honest about coverage. The card leads with output tokens instead of cache-inflated totals and marks partial history; the studio lists the real date range found for each agent below the card.
 
+## What a week of your Codex plan is worth
+
+```bash
+npx agentyear quota
+```
+
+Codex logs how much of your weekly quota is used after each turn. `quota` compares how far that percentage rose with what the same turns cost at API list prices, and estimates what 100% of a week is worth. Weeks where one model was at least 90% of the value are also grouped by model, plan and month, so you can see whether the quota buys more or less over time.
+
+It is an estimate from this machine's logs:
+
+- It only counts turns at most 30 minutes apart. When the percentage rises across a longer gap, that can be use on another machine, so it goes under "Not measured" and stays out of the estimate. Use on another machine while you also work here cannot be told apart, and makes the estimate too low.
+- It skips weeks where fewer than 20 points were measured.
+- A `+` marks a minimum: some turns used a model without an API price, such as Codex's automatic review.
+- In a week that mixes models, the estimate describes that mix, not any one model.
+
 ## What each command touches
 
-Every command except `render` reads the agent history listed under [Supported agents](#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `keep` also reads `~/.agentyear/config.json` and the Claude Code and T3 Code `settings.json` files it may change, and `keep --dry-run` reads only those. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
+Every command except `quota` and `render` reads the agent history listed under [Supported agents](#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. `quota` reads only Codex history and `host-id`. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `keep` also reads `~/.agentyear/config.json` and the Claude Code and T3 Code `settings.json` files it may change, and `keep --dry-run` reads only those. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
 
 | Command | Writes | Starts |
 | --- | --- | --- |
@@ -120,6 +135,7 @@ Every command except `render` reads the agent history listed under [Supported ag
 | `agentyear` (default) | A one-time launch page in `~/.agentyear/studio`, deleted once your browser opens it. `~/.agentyear/plans.json` when you confirm a plan in the studio. | A server on `127.0.0.1`, and your default browser through `cmd /c start`, `open` or `xdg-open`. In a non-interactive shell, the server runs in a background Node process that stops after 10 idle minutes. |
 | `keep` | The ledger, and `host-id` on the first run, in `~/.agentyear`, even when you decline the diff. After you approve the diff, the SessionEnd hook in Claude Code's `settings.json` and `config.json` in `~/.agentyear`. With `--raise-retention`, also `cleanupPeriodDays` in Claude Code's `settings.json` and `usageHistoryRetentionDays` in T3 Code's `settings.json`. `--dry-run` writes nothing. | `npm root -g`, to find a global install for the hook. Without a global install, the hook runs `npx agentyear@<version>`, which downloads that exact version from npm if it is not in the npm cache. |
 | `snapshot` | The ledger, and `host-id` on the first run, in `~/.agentyear`. | Nothing. |
+| `quota` | Nothing. The same test covers it. | Nothing. |
 | `collect` | A random machine id, created on the first run, in `%LOCALAPPDATA%\agentyear`, `~/Library/Application Support/agentyear` or `~/.local/state/agentyear`. | Nothing. |
 | `render` | The PNG, in the current directory or at `--out`. A temporary browser profile in your OS temp directory, deleted afterwards. | A server on `127.0.0.1` and a headless Chrome, Edge or Chromium with background networking, sync and extensions turned off. |
 
@@ -176,6 +192,9 @@ npx agentyear keep --no-hook    # snapshot only, no hook
 npx agentyear keep --uninstall  # revert what keep changed and remove the hook, keep the ledger
 
 npx agentyear snapshot --quiet  # incremental ledger snapshot (what the hook runs)
+
+npx agentyear quota             # what a full week of your Codex plan is worth at API prices
+npx agentyear quota --json      # the same estimate as JSON
 
 npx agentyear collect --year 2026 > laptop.json  # this machine's usage as JSON, for render
 npx agentyear render --from desktop=desktop.json --from laptop=laptop.json --hide-usd  # one card from several machines

@@ -59,11 +59,12 @@ function writeOpenCodeWalDb(dbPath: string): void {
 }
 
 it.skipIf(!existsSync(BUILT_CLI)).each([
-  { flag: "--no-open", prints: "Output tokens" },
-  { flag: "--json", prints: '"sessionCount"' },
+  { args: ["--no-open", "--year", "2026"], prints: "Output tokens" },
+  { args: ["--json", "--year", "2026"], prints: '"sessionCount"' },
+  { args: ["quota"], prints: "weekly quota" },
 ])(
-  "$flag prints the recap and leaves every file as it was",
-  async ({ flag, prints }) => {
+  "$args prints its report and leaves every file as it was",
+  async ({ args, prints }) => {
     root = await mkdtemp(path.join(os.tmpdir(), "agentyear-read-only-"));
     const home = path.join(root, "home");
     const temp = path.join(root, "tmp");
@@ -109,7 +110,7 @@ it.skipIf(!existsSync(BUILT_CLI)).each([
     await writeFile(path.join(home, ".agentyear", "plans.json"), '{"version":1,"plans":[]}\n', "utf8");
 
     const before = await snapshotTree(root);
-    const result = run([flag, "--year", "2026"]);
+    const result = run(args);
 
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(prints);
