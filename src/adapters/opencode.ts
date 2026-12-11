@@ -263,16 +263,24 @@ function loadSqliteOpener(): Promise<SqliteOpener | null> {
 }
 
 /**
- * Without a `-wal` file no write is pending, and opening the database
- * `immutable` keeps SQLite from creating `-wal` and `-shm` files that a
- * read-only connection can never remove. While OpenCode runs, its `-wal` file
- * exists and holds recent writes, so the database opens normally.
+ * Without a `-wal` or `-journal` file no write is pending, and opening the
+ * database `immutable` keeps SQLite from creating `-wal` and `-shm` files that
+ * a read-only connection can never remove. If OpenCode starts writing during
+ * that read, only a checkpoint changes the main file, so a torn read is rare
+ * and surfaces as a read warning. While OpenCode runs, its `-wal` file holds
+ * recent writes, so the database opens normally. Node before 22.15 and UNC
+ * paths reject the URI, and they also open normally.
  */
-async function sqliteLocation(dbPath: string): Promise<string> {
-  if (await pathExists(`${dbPath}-wal`)) {
-    return dbPath;
+async function openReadOnly(openSqlite: SqliteOpener, dbPath: string): Promise<SqliteDatabase> {
+  const pending = (await pathExists(`${dbPath}-wal`)) || (await pathExists(`${dbPath}-journal`));
+  if (!pending) {
+    try {
+      return openSqlite(`${pathToFileURL(dbPath).href}?immutable=1`);
+    } catch {
+      // Fall through to a plain read-only open.
+    }
   }
-  return `${pathToFileURL(dbPath).href}?immutable=1`;
+  return openSqlite(dbPath);
 }
 
 function listTableColumns(db: SqliteDatabase, tableName: string): Set<string> {
@@ -454,7 +462,7 @@ async function scanSqliteDatabase(
 
   let db: SqliteDatabase | null = null;
   try {
-    db = openSqlite(await sqliteLocation(dbPath));
+    db = await openReadOnly(openSqlite, dbPath);
     try {
       db.prepare("PRAGMA busy_timeout = 2000").all();
     } catch {

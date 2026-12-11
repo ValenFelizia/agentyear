@@ -9,7 +9,7 @@
   <a href="https://www.npmjs.com/package/agentyear"><img alt="npm" src="https://img.shields.io/npm/v/agentyear?color=e3b25a&label=npm"></a>
   <a href="https://github.com/ValenFelizia/agentyear/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ValenFelizia/agentyear/ci.yml?branch=main&label=CI"></a>
   <a href="./LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-3b3b3b"></a>
-  <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.13-3b3b3b">
+  <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.15-3b3b3b">
   <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity%20%C2%B7%20Grok%20Build%20%C2%B7%20Grok%20Bot-3b3b3b">
 </p>
 
@@ -37,7 +37,7 @@ Ask your agent (Claude Code, Codex, OpenCode…): `run npx agentyear`. It runs l
 npx agentyear
 ```
 
-No Node installed? `bunx agentyear` works if you have Bun; otherwise install [Node 22+](https://nodejs.org).
+No Node installed? `bunx agentyear` works if you have Bun; otherwise install [Node 22.15+](https://nodejs.org).
 
 Want to check it first? `npx agentyear --no-open` prints the same summary, writes no files, and starts no server or browser. [What each command touches](#what-each-command-touches) lists every file each command reads and writes, and [Check it yourself](#check-it-yourself) shows how you or your agent can confirm that list in a few minutes.
 
@@ -183,7 +183,7 @@ npx agentyear render --from desktop=desktop.json --from laptop=laptop.json --hid
 
 `--json` includes `byWeek` and `byMonth`: processed tokens per period, in total and per agent, for charting elsewhere. Weeks are ISO weeks (Monday to Sunday, labeled like `2026-W27`) and months are calendar months, both in your local time zone. Only days inside the recap year count, so the first and last week can be short. Edge weeks keep their ISO week-numbering year label (a 2027 report opens with `2026-W53`), so join reports across years on `startDay`, not `period`. `dailyPeak` is your busiest dated day, and `dailyAttribution` says how many tokens could be dated to a day. A zero before an agent's `coverage[].earliestDay` does not by itself mean missing history: someone who started in March was simply idle before it. A period lists an agent in `partialProviders` when that agent's `coverage[].partial` is true (see `partialReason`) and its history starts after the period does.
 
-Requires Node 22.13 or newer. No native compilation on Windows, macOS or Linux.
+Requires Node 22.15 or newer. No native compilation on Windows, macOS or Linux.
 
 ## How it compares
 

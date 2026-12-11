@@ -114,6 +114,7 @@ it.skipIf(!existsSync(BUILT_CLI)).each([
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(prints);
     expect(result.stdout).not.toContain("Studio running");
+    expect(result.stderr).not.toContain("OpenCode");
     expect(await snapshotTree(root)).toEqual(before);
   },
 );
