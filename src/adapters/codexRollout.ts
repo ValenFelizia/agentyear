@@ -9,11 +9,11 @@ export interface RolloutLimits {
   readonly maxRecordBytes: number;
 }
 
-// Codex archives compress JSONL roughly 5-10x, and its largest real sessions
-// stay in the tens of MiB decoded, with single records (inline images, long
-// tool output) of a few MiB. These bounds sit an order of magnitude above that.
+// Text compresses 5-10x, but inline images barely compress: one real session is
+// 155 MiB archived and 288 MiB decoded. The decoded bound is the one that
+// protects memory, so an archive may be as large as its decoded limit.
 export const ROLLOUT_LIMITS: RolloutLimits = {
-  maxCompressedBytes: 128 * MiB,
+  maxCompressedBytes: 512 * MiB,
   maxDecodedBytes: 512 * MiB,
   maxRecordBytes: 64 * MiB,
 };
