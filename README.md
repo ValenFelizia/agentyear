@@ -112,7 +112,7 @@ npx agentyear render --from desktop=desktop.json --from laptop=laptop.json \
 
 ## What each command touches
 
-Every command except `render` reads the agent history listed under [Supported agents](#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
+Every command except `render` reads the agent history listed under [Supported agents](#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `keep` also reads `~/.agentyear/config.json` and the Claude Code and T3 Code `settings.json` files it may change, and `keep --dry-run` reads only those. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
 
 OpenCode keeps its history in a SQLite database. When that database is in WAL mode and OpenCode is closed, reading it makes SQLite leave `opencode.db-wal` and `opencode.db-shm` next to it. This happens on every command that reads agent history, and the rows below leave it out (#133).
 
