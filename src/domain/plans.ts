@@ -11,8 +11,8 @@ import type {
 export interface PlanPrice {
   readonly id: string;
   readonly label: string;
-  /** The agent whose activity decides which months a new plan starts with. */
-  readonly agent: ProviderId | null;
+  /** A month counts as paid when any of these agents was active. Null accepts activity from every agent. */
+  readonly agents: readonly ProviderId[] | null;
   readonly monthlyUsd: number;
 }
 
@@ -59,24 +59,28 @@ export function isLocalMonth(value: unknown): value is LocalMonth {
 }
 
 /**
- * Months with recorded usage, ledger rows included: the provider's, or any
- * agent's for a null provider. Usage counts in the month it happened, not the
+ * Months with recorded usage, ledger rows included: from any of the
+ * given agents, or from every agent when null. Usage counts in the month it happened, not the
  * month its session started.
  */
-export function activeMonths(byMonth: readonly PeriodTokens[], provider: ProviderId | null): LocalMonth[] {
+export function activeMonths(byMonth: readonly PeriodTokens[], agents: readonly ProviderId[] | null): LocalMonth[] {
   return byMonth
-    .filter((period) => (provider === null ? period.totalTokens : (period.providerTokens[provider] ?? 0)) > 0)
+    .filter((period) =>
+      agents === null
+        ? period.totalTokens > 0
+        : agents.some((agent) => (period.providerTokens[agent] ?? 0) > 0),
+    )
     .map((period) => period.period);
 }
 
 /**
- * The plans as charged: a month counts as paid only when the plan's agent was
+ * The plans as charged: a month counts as paid only when one of the plan's agents was
  * active, so a cancelled or idle month is never charged. Plans left with no
  * month are dropped.
  */
 export function chargeablePlans(plans: readonly PlanEntry[], byMonth: readonly PeriodTokens[]): PlanEntry[] {
   return plans.flatMap((plan) => {
-    const eligible = new Set(activeMonths(byMonth, findPlan(plan.planId)?.agent ?? null));
+    const eligible = new Set(activeMonths(byMonth, findPlan(plan.planId)?.agents ?? null));
     const months = plan.months.filter((month) => eligible.has(month));
     return months.length === 0 ? [] : [{ ...plan, months }];
   });
@@ -152,11 +156,11 @@ export function detectPlanSuggestions(
   const suggestions: PlanSuggestion[] = [];
   if (signals.codexPlanTypes !== undefined) {
     const year = byMonth[0] === undefined ? NaN : Number(byMonth[0].period.slice(0, 4));
-    suggestions.push(...detectCodexPlans(year, activeMonths(byMonth, "codex"), signals.codexPlanTypes));
+    suggestions.push(...detectCodexPlans(year, activeMonths(byMonth, ["codex"]), signals.codexPlanTypes));
   }
   const claude = signals.claudeSubscription;
   if (claude !== undefined) {
-    const months = activeMonths(byMonth, "claude").filter(
+    const months = activeMonths(byMonth, ["claude"]).filter(
       (month) => claude.startMonth === null || month >= claude.startMonth,
     );
     if (months.length > 0) {

@@ -65,6 +65,23 @@ describe("computeSubscriptionRoi", () => {
     expect(roi?.paidUsd).toBe(40);
   });
 
+  it("counts a Grok Bot month for the X Subscription tiers that include it", () => {
+    const usage = byMonth({ "grok-build": ["2026-10"], "grok-bot": ["2026-11"], claude: ["2026-12"] });
+    const months = ["2026-10", "2026-11", "2026-12"];
+    const roi = computeSubscriptionRoi(
+      [
+        { planId: "x-plus", months, monthlyUsd: 8 },
+        { planId: "x-premium", months, monthlyUsd: 30 },
+      ],
+      usage,
+      400,
+    );
+    expect(roi?.plans.map((plan) => [plan.planId, plan.months])).toEqual([
+      ["x-plus", ["2026-10"]],
+      ["x-premium", ["2026-10", "2026-11"]],
+    ]);
+  });
+
   it("has no ratio without an estimate or without anything paid", () => {
     const plans = [{ planId: "other", months: ["2026-05"], monthlyUsd: 0 }];
     expect(computeSubscriptionRoi(plans, EVERY_MONTH, 120)).toBeNull();
