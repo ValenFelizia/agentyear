@@ -3,6 +3,7 @@ export const PROVIDER_IDS = [
   "codex",
   "opencode",
   "antigravity",
+  "pi",
   "grok-build",
   "grok-bot",
 ] as const;

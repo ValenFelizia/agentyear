@@ -136,6 +136,20 @@ export const ADAPTER_LOCATION_SPECS: readonly AdapterLocationSpec[] = [
     },
   },
   {
+    id: "pi",
+    label: "Pi",
+    envVar: "PI_CONFIG_DIR",
+    resolveCandidates(env, homeDir) {
+      const override = readNonEmptyEnv(env, "PI_CONFIG_DIR");
+      const baseDir = override ?? path.join(homeDir, ".pi", "agent");
+      const envVar = override !== null ? "PI_CONFIG_DIR" : undefined;
+      return {
+        primary: [{ path: path.join(baseDir, "sessions"), envVar }],
+        selection: "first",
+      };
+    },
+  },
+  {
     id: "antigravity",
     label: "Antigravity",
     envVar: "ANTIGRAVITY_DATA_DIR",

@@ -79,11 +79,13 @@ describe("t3CacheAdapter.scan", () => {
 
     expect(result.warnings).toEqual([]);
 
-    // v18 picked over v9; 2025 session filtered out; grok & pi ignored
+    // v18 picked over v9; 2025 session filtered out; grok ignored (not a provider),
+    // pi rows now counted by the pi adapter's own scan plus t3's pi-tagged rows
     expect(result.sessions.map((s) => `${s.provider}:${s.sessionId}`)).toEqual([
       "claude:claude-sess-001",
       "codex:codex-sess-001",
       "opencode:opencode-sess-001",
+      "pi:pi-sess-001",
     ]);
 
     // Claude session: dedupeKey "msg_01:req_01" kept outputTokens=269 (not 40+269+110),
@@ -211,6 +213,15 @@ describe("t3CacheAdapter.scan", () => {
         latestDay: null,
         partial: true,
         partialReason: "T3 cache coverage starts 2026-10-01",
+      },
+      {
+        provider: "pi",
+        sources: ["t3-cache"],
+        sessionCount: 1,
+        earliestDay: "2026-09-12",
+        latestDay: "2026-09-12",
+        partial: false,
+        partialReason: null,
       },
     ]);
   });
