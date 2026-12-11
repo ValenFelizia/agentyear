@@ -87,10 +87,11 @@ export function subscriptionRoiNote(roi: SubscriptionRoi | null): Note | null {
   const plan = roi.plans[0]!;
   // "Other plan" names nothing, so it stays "Your plan".
   const name = plan.planId === "other" ? "Your plan" : plan.label;
-  const subject = single ? `${name} paid for itself` : "Your plans paid for themselves";
+  const subject = single ? name : "Your plans";
+  const cost = single ? "it cost" : "they cost";
   return {
     id: "subscription-roi",
-    line: `${subject} ${ratioText(roi.multiple)}× over at API prices.`,
+    line: `${subject} gave you ${ratioText(roi.multiple)}× what ${cost}, at API prices.`,
     value: roi.multiple,
     strength: ramp(roi.multiple, SUBSCRIPTION_ROI_MIN_MULTIPLE, 10),
     citesUsd: true,

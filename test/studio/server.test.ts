@@ -783,7 +783,7 @@ describe("studio loopback server E2E", () => {
     const home = await mkdtemp(path.join(os.tmpdir(), "agentyear-roi-note-"));
     const plansFile = path.join(home, "plans.json");
     await writeFile(plansFile, JSON.stringify({ version: 1, plans: [{ planId: "claude-pro", months: ["2026-06"], monthlyUsd: 0.05 }] }));
-    const roi = "Claude Pro paid for itself 8.4× over at API prices.";
+    const roi = "Claude Pro gave you 8.4× what it cost, at API prices.";
     const peak = "Jun 12, your busiest day, ran 4× a typical one. What happened there?";
     const page = await runStudioPage({
       ...base,
