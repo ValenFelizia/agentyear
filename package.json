@@ -1,6 +1,6 @@
 {
   "name": "agentyear",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Local-first year-in-review and retention ledger for AI coding agents.",
   "keywords": [
     "ai",
