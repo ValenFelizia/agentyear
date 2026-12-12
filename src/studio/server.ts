@@ -10,6 +10,7 @@ import { formatActiveDuration } from "../domain/duration.js";
 import { selectNote, withSubscriptionRoiNote } from "../domain/notes.js";
 import { chargeablePlans, computeSubscriptionRoi, parsePlanEntries, planYear, PLAN_CATALOG } from "../domain/plans.js";
 import { listPrivateModels } from "../domain/privateNames.js";
+import { buildStudioQuiz, type QuizGuess } from "../domain/quiz.js";
 import type { PlanEntry, ProviderId, RecapReport } from "../domain/types.js";
 import { readConfirmedPlans, saveConfirmedPlans } from "../ledger/plans.js";
 import providerPalette from "./provider-palette.json" with { type: "json" };
@@ -64,6 +65,10 @@ export interface StudioServerOptions {
   readonly launchDir?: string | undefined;
   /** agentyear's plans config. Without it Studio shows no plan editor. */
   readonly plansFile?: string | undefined;
+  /** Bets from `--guess`. Absent when the studio should ask the questions itself. */
+  readonly guess?: QuizGuess | undefined;
+  /** Card renders and headless exports skip the quiz and leave it out of the payload. */
+  readonly skipQuiz?: boolean | undefined;
 }
 
 export interface StudioServerHandle {
@@ -82,6 +87,8 @@ export interface DetachedStudioOptions {
   readonly startTimeoutMs?: number | undefined;
   readonly launchDir?: string | undefined;
   readonly plansFile?: string | undefined;
+  readonly guess?: QuizGuess | undefined;
+  readonly skipQuiz?: boolean | undefined;
 }
 
 export interface DetachedStudioHandle {
@@ -98,6 +105,8 @@ export interface DetachedStudioRequest {
   readonly templateHtml?: string | undefined;
   readonly launchDir?: string | undefined;
   readonly plansFile?: string | undefined;
+  readonly guess?: QuizGuess | undefined;
+  readonly skipQuiz?: boolean | undefined;
 }
 
 export type DetachedStudioResponse =
@@ -364,6 +373,9 @@ export async function startStudioServer(
       privateModels: listPrivateModels(report),
     },
     studioApiCost: compareApiCost(report),
+    ...(options.skipQuiz === true
+      ? {}
+      : { studioQuiz: buildStudioQuiz(report, options.guess ?? null) }),
   };
   let savingPlans = Promise.resolve();
   const handlePlansPost = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -685,6 +697,8 @@ export async function startDetachedStudioServer(
       templateHtml: options.templateHtml,
       launchDir: options.launchDir,
       plansFile: options.plansFile,
+      ...(options.guess === undefined ? {} : { guess: options.guess }),
+      ...(options.skipQuiz === undefined ? {} : { skipQuiz: options.skipQuiz }),
     };
     try {
       child.send(request, (error) => {

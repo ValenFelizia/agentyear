@@ -71,6 +71,7 @@ describe.skipIf(!browser)("Numbers period chart in Chrome", () => {
     const studio = await startStudioServer({
       report: recap,
       templateHtml: existsSync(builtTemplate) ? await readFile(builtTemplate, "utf8") : undefined,
+      skipQuiz: true,
     });
     const page = await browser!.newPage();
     try {

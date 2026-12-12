@@ -477,7 +477,7 @@ describe.skipIf(browserPath === null)("render with a headless browser", () => {
     const report = aggregateRecap({
       year: 2026, hostTimeZone: ZONE, sessions: combined.sessions, coverage: combined.coverage, generatedAtUtc: NOW.toISOString(),
     });
-    const studio = await startStudioServer({ report, namesHidden: false });
+    const studio = await startStudioServer({ report, namesHidden: false, skipQuiz: true });
     const browser = await chromium.launch({ executablePath: browserPath!, headless: true });
     try {
       const page = await browser.newPage({ acceptDownloads: true });

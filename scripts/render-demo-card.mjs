@@ -19,7 +19,7 @@ const browser = await chromium.launch({
 });
 let studio;
 try {
-  studio = await startStudioServer({ report });
+  studio = await startStudioServer({ report, skipQuiz: true });
   const page = await browser.newPage();
   const { origin } = new URL(studio.url);
   await page.route("**/*", (route) =>

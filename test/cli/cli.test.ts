@@ -726,6 +726,8 @@ describe("agentyear CLI E2E", () => {
     const helpCtx = await createFixtureIo();
     expect(await runCli(["--help"], helpCtx.io)).toBe(0);
     expect(helpCtx.getStdout()).toContain("Usage: agentyear");
+    expect(helpCtx.getStdout()).toContain("--guess <time,model,agent>");
+    expect(helpCtx.getStdout()).toContain("--guess night,opus,claude");
     expect(helpCtx.getStderr()).toBe("");
 
     const expectedVersion = `agentyear ${await readPackageVersion()}`;
@@ -745,6 +747,27 @@ describe("agentyear CLI E2E", () => {
     const unknownFlagCtx = await createFixtureIo();
     expect(await runCli(["--bogus-flag"], unknownFlagCtx.io)).toBe(1);
     expect(unknownFlagCtx.getStderr().length).toBeGreaterThan(0);
+
+    const badGuess = await createFixtureIo();
+    expect(await runCli(["--guess", "night,nope,claude"], badGuess.io)).toBe(1);
+    expect(badGuess.getStdout()).toBe("");
+    expect(badGuess.getStderr()).toBe(
+      'agentyear: Invalid --guess model "nope": expected one of opus, sonnet, haiku, fable, gpt, gemini, grok, other, skip.\n',
+    );
+  });
+
+  it("keeps --json identical when --guess is valid, and does not open the studio for --no-open", async () => {
+    const plain = await createFixtureIo();
+    const guessed = await createFixtureIo();
+    expect(await runCli(["--json", "--year", "2026"], plain.io)).toBe(0);
+    expect(await runCli(["--json", "--guess", "night,opus,claude", "--year", "2026"], guessed.io)).toBe(0);
+    expect(guessed.getStdout()).toBe(plain.getStdout());
+    expect(guessed.getStdout()).not.toContain("studioQuiz");
+
+    const quiet = await createFixtureIo();
+    expect(await runCli(["--no-open", "--guess", "night,opus,claude", "--year", "2026"], quiet.io)).toBe(0);
+    expect(quiet.getStdout()).not.toContain("Studio running");
+    expect(quiet.getStdout()).toContain("agentyear 2026");
   });
 
   it("keeps raw home paths out of fatal error messages", async () => {
