@@ -4,6 +4,7 @@ import {
   computeStreaks,
   MIN_COMPARABLE_DAYS,
 } from "../../src/domain/aggregate.js";
+import { displayModelName } from "../../src/domain/modelName.js";
 import { dailyTokensByLocalDay, EMPTY_TOKENS } from "../../src/domain/tokens.js";
 import type {
   BehavioralSignals,
@@ -1000,6 +1001,155 @@ describe("aggregateRecap", () => {
     expect(leapClaude.dailyTokens).toHaveLength(366);
     expect(leapClaude.dailyTokens[365]).toBe(150);
     expect(leapClaude.dailyTokens.reduce((sum, n) => sum + n, 0)).toBe(leapClaude.totalTokens);
+  });
+
+  it("counts effort levels of one model once, including in the longest session", () => {
+    const out = (outputTokens: number) => makeTokens({ outputTokens });
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      generatedAtUtc: "2026-12-06T20:00:00.000Z",
+      sessions: [
+        makeSession({
+          provider: "opencode",
+          sessionId: "variants",
+          localDay: "2026-06-02",
+          primaryModel: "grok-4.7-high",
+          activeDurationMs: 50_000,
+          costUsd: null,
+          models: {
+            "grok-4.7-high": out(500),
+            "grok-4.7-medium": out(400),
+          },
+          totals: out(900),
+        }),
+        makeSession({
+          provider: "opencode",
+          sessionId: "again",
+          localDay: "2026-06-03",
+          primaryModel: "grok-4.7-xhigh",
+          activeDurationMs: 10_000,
+          costUsd: null,
+          models: { "grok-4.7-xhigh": out(100) },
+          totals: out(100),
+        }),
+      ],
+    });
+
+    expect(report.models.map((model) => model.model)).toEqual(["grok-4.7"]);
+    expect(report.topModel?.model).toBe("grok-4.7");
+    expect(report.models[0]).toMatchObject({ sessionCount: 2, share: 1, tokens: out(1_000) });
+    expect(report.longestSession?.primaryModel).toBe("grok-4.7");
+    expect(report.longestStretch?.primaryModel).toBe("grok-4.7");
+    expect(report.topUnpricedModels).toEqual([
+      "grok-4.7-high",
+      "grok-4.7-medium",
+      "grok-4.7-xhigh",
+    ]);
+    expect(report.persona).toMatchObject({
+      id: "loyalist",
+      line: "grok-4.7 wrote 100% of your output.",
+      evidence: { kind: "agent-models", models: [{ model: "grok-4.7" }] },
+    });
+  });
+
+  it("names the longest session after its variants are added up", () => {
+    const out = (outputTokens: number) => makeTokens({ outputTokens });
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [
+        makeSession({
+          primaryModel: "claude-opus-5-5",
+          activeDurationMs: 50_000,
+          models: { "claude-opus-5-5": out(400), "grok-4.7-high": out(350), "grok-4.7-xhigh": out(250) },
+          totals: out(1_000),
+        }),
+      ],
+    });
+    expect(report.longestSession?.primaryModel).toBe("grok-4.7");
+  });
+
+  it("leaves unknown and default out of the model list", () => {
+    const out = (outputTokens: number) => makeTokens({ outputTokens });
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [
+        makeSession({
+          provider: "opencode",
+          sessionId: "unnamed",
+          primaryModel: "unknown",
+          activeDurationMs: 80_000,
+          models: {
+            unknown: out(600),
+            default: out(40),
+            "claude-sonnet-4-5": out(360),
+          },
+          totals: out(1_000),
+        }),
+      ],
+    });
+
+    expect(report.models.map((model) => model.model)).toEqual(["claude-sonnet-4-5"]);
+    expect(report.topModel?.model).toBe("claude-sonnet-4-5");
+    expect(report.longestSession?.primaryModel).toBe("unknown");
+    expect(report.models[0]?.share).toBeCloseTo(0.36);
+  });
+});
+
+describe("displayModelName", () => {
+  // Folding the wrong pairs is the bug: effort levels counted apart, or a
+  // version, tier, or private id collapsed into a public model.
+  const folds: readonly (readonly [string, string])[] = [
+    ["grok-4.7-high", "grok-4.7"],
+    ["grok-4.7-xhigh-fast", "grok-4.7"],
+    ["cursor-grok-4.5-low-fast", "grok-4.5"],
+    ["claude-fable-5-1-thinking-high", "claude-fable-5-1"],
+    ["claude-opus-5-5-max", "claude-opus-5-5"],
+    ["claude-4.5-sonnet", "claude-sonnet-4-5"],
+    ["gemini-4-hydrogen-tiered-xhigh", "gemini-4-hydrogen"],
+    ["gpt-5.1-codex-max-high", "gpt-5.1-codex-max"],
+    ["kimi-k3-max", "kimi-k3"],
+    ["composer-2.5-fast", "composer-2.5"],
+    ["deepseek-v4-1-flash-1017", "deepseek-v4.1-flash"],
+    ["deepseek-v4-flash-free", "deepseek-v4-flash"],
+    ["gpt-5-2025-08-07", "gpt-5"],
+  ];
+
+  const stays: readonly string[] = [
+    "gpt-6.1-sol",
+    "gpt-6.2-sol",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gpt-5.1-codex",
+    "gpt-5.1-codex-max",
+    "gpt-5.1-codex-mini",
+    "gpt-5.3-codex-max",
+    "qwen4-max",
+    "deepseek-v4-flash",
+    "deepseek-v4.1-flash",
+    "minimax-m3",
+    "minimax-m3.1-flash",
+    "hy4",
+    "hy4-flash",
+    "acme-internal-fast",
+    "grok-4.7-acmecorp-high",
+    "gpt-5-4821",
+    "unknown",
+    "default",
+    "grok-bot-default",
+    "grok-bot-automation",
+    "codex-auto-review",
+    "claude-3-5-sonnet",
+  ];
+
+  it.each(folds)("folds %s into %s", (raw, display) => {
+    expect(displayModelName(raw)).toBe(display);
+  });
+
+  it.each(stays)("leaves %s as its own model", (raw) => {
+    expect(displayModelName(raw)).toBe(raw);
   });
 });
 

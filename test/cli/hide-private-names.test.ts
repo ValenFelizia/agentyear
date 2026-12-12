@@ -160,7 +160,7 @@ describe("--hide-private-names", () => {
     expect(withoutLabels(hiddenReport)).toEqual(withoutLabels(shownReport));
   });
 
-  it("aliases a custom ID that only prices like a known model and keeps dated real IDs", async () => {
+  it("aliases a custom ID that only prices like a known model and folds dated tails onto that model", async () => {
     const report = JSON.parse(
       await recapJson(["--hide-private-names"], {
         claude: { model: "claude-sonnet-4-5-20250929", turns: [["Read"]] },
@@ -173,9 +173,36 @@ describe("--hide-private-names", () => {
 
     expect(report.models.map((m) => m.model).sort()).toEqual([
       "Custom model 1",
-      "claude-sonnet-4-5-20250929",
-      "gpt-5-2025-08-07",
+      "claude-sonnet-4-5",
+      "gpt-5",
     ]);
+  });
+
+  it("shows a known variant as that model and still hides a private name that only looks similar", async () => {
+    const report = JSON.parse(
+      await recapJson(["--hide-private-names"], {
+        opencode: [
+          { model: "grok-4.7-high", output: 400 },
+          { model: "grok-4.7-xhigh-fast", output: 400 },
+          { model: "cursor-grok-4.5-high", output: 200 },
+          { model: "acme-internal-fast", output: 50 },
+          { model: "grok-4.7-acmecorp-high", output: 50 },
+          { model: "gpt-5-4821", output: 50 },
+        ],
+      }),
+    ) as RecapReport;
+
+    expect(report.models.map((m) => m.model).sort()).toEqual([
+      "Custom model 1",
+      "Custom model 2",
+      "Custom model 3",
+      "grok-4.5",
+      "grok-4.7",
+    ]);
+    expect(report.models.find((m) => m.model === "grok-4.7")?.sessionCount).toBe(1);
+    expect(JSON.stringify(report)).not.toContain("acme-internal-fast");
+    expect(JSON.stringify(report)).not.toContain("acmecorp");
+    expect(JSON.stringify(report)).not.toContain("gpt-5-4821");
   });
 
   it("rewrites only the model in a single-provider Loyalist line", async () => {

@@ -152,7 +152,8 @@ it("says no model passed a share only when nearly all output names its model", a
   // Now 60% of output names no model, and could all be one.
   await ctx.claude("unnamed", "2026-07-06T10:00:00Z", 60_000, null);
   const report = await ctx.recap();
-  expect(report.models.find((m) => m.model === "unknown")?.share).toBeCloseTo(0.6);
+  expect(report.models.find((m) => m.model === "unknown")).toBeUndefined();
+  expect(report.models.reduce((sum, model) => sum + model.share, 0)).toBeCloseTo(0.4);
   expect(report.notes.map((note) => note.id)).not.toContain("model-hopper");
 });
 

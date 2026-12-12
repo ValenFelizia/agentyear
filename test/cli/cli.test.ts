@@ -195,7 +195,7 @@ describe("agentyear CLI E2E", () => {
     expect(output).not.toContain("114.2K");
     expect(output).toContain("Est. API value");
     expect(output).toMatch(/Top tools:\s+shell \(5\), edit \(3\), read \(3\)/);
-    expect(output).toContain("Top model: gemini-4-neon-high (39.0%)");
+    expect(output).toContain("Top model: gemini-4-neon (39.0%)");
     expect(output).toContain("Coverage (share of output tokens)");
     const coverageRows = output
       .split("Coverage (share of output tokens)")[1]!
