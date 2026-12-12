@@ -1,3 +1,4 @@
+import { displayModelName } from "./modelName.js";
 import { formatLocalDay, getLocalHour, parseUtcDayMs } from "./normalize.js";
 import { deriveNotes, selectNote } from "./notes.js";
 import { derivePersonas } from "./persona.js";
@@ -88,7 +89,7 @@ function pickLongerSession(
   const candidate: LongestSessionSummary = {
     sessionId: session.sessionId,
     provider: session.provider,
-    primaryModel: session.primaryModel,
+    primaryModel: displayModelName(session.primaryModel),
     localDay: session.localDay,
     durationMs,
     outputTokens: session.totals.outputTokens,
@@ -492,19 +493,25 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     longestSession = pickLongerSession(longestSession, session, session.activeDurationMs);
     longestStretch = pickLongerSession(longestStretch, session, session.longestStretchMs);
 
+    const seenModels = new Set<string>();
     for (const [modelName, modelTokens] of Object.entries(session.models)) {
+      const displayName = displayModelName(modelName);
+      if (displayName === "unknown" || displayName === "default") continue;
       const modelTokenTotal = totalTokenCount(modelTokens);
-      let modelAcc = modelBuckets.get(modelName);
+      let modelAcc = modelBuckets.get(displayName);
       if (!modelAcc) {
         modelAcc = {
           tokens: EMPTY_TOKENS,
           sessionCount: 0,
           providerTokens: new Map<ProviderId, number>(),
         };
-        modelBuckets.set(modelName, modelAcc);
+        modelBuckets.set(displayName, modelAcc);
       }
       modelAcc.tokens = sumTokens(modelAcc.tokens, modelTokens);
-      modelAcc.sessionCount += 1;
+      if (!seenModels.has(displayName)) {
+        modelAcc.sessionCount += 1;
+        seenModels.add(displayName);
+      }
       modelAcc.providerTokens.set(
         session.provider,
         (modelAcc.providerTokens.get(session.provider) ?? 0) + modelTokenTotal,

@@ -77,7 +77,9 @@ export function fewestDaysForHalf(dailyTokens: readonly number[]): { readonly da
 
 /** Models with output, ignoring usage no transcript named. */
 function namedModelsWithOutput(report: NoteInputs["report"]) {
-  return report.models.filter((m) => m.tokens.outputTokens > 0 && m.model !== "unknown");
+  return report.models.filter(
+    (m) => m.tokens.outputTokens > 0 && m.model !== "unknown" && m.model !== "default",
+  );
 }
 
 /** Confirmed plans only: `subscriptionRoi` stays null until the user confirms a paid plan. */

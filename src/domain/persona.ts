@@ -1,4 +1,5 @@
 import { formatActiveDuration } from "./duration.js";
+import { displayModelName } from "./modelName.js";
 import { getLocalHour } from "./normalize.js";
 import { collectActivityByDay, type ActivityByDay } from "./sessionRuns.js";
 import type {
@@ -383,7 +384,9 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
       modelOutputByProvider.set(session.provider, byModel);
     }
     for (const [model, tokens] of Object.entries(session.models)) {
-      byModel.set(model, (byModel.get(model) ?? 0) + tokens.outputTokens);
+      const name = displayModelName(model);
+      if (name === "unknown" || name === "default") continue;
+      byModel.set(name, (byModel.get(name) ?? 0) + tokens.outputTokens);
     }
   }
 
