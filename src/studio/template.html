@@ -1228,6 +1228,7 @@
       // The second click of a double-click lands on the next step, so it must not count.
       quizNext.addEventListener("click", function (event) { if (event.detail < 2) advanceQuiz(); });
       quizDialog.addEventListener("close", function () {
+        render();
         document.getElementById("btn-view-persona").focus();
       });
 
