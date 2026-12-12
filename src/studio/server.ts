@@ -13,6 +13,7 @@ import { listPrivateModels } from "../domain/privateNames.js";
 import type { PlanEntry, ProviderId, RecapReport } from "../domain/types.js";
 import { readConfirmedPlans, saveConfirmedPlans } from "../ledger/plans.js";
 import providerPalette from "./provider-palette.json" with { type: "json" };
+import { CARD_RENDERER_MARKER, DURATION_MARKER, inlineCardRenderer } from "./card-renderer-script.js";
 import { embedStudioFonts } from "./fonts.js";
 
 const PROVIDER_PALETTE = providerPalette satisfies Record<ProviderId, {
@@ -124,9 +125,8 @@ function isEnoentError(error: unknown): boolean {
 export async function loadStudioTemplate(): Promise<string> {
   const templateUrl = new URL("./template.html", import.meta.url);
   try {
-    const template = await embedStudioFonts(await readFile(templateUrl, "utf8"));
-    return template.replace("/*@duration*/", () => formatActiveDuration.toString())
-      .replace("/*@providers*/", () => JSON.stringify(PROVIDER_PALETTE));
+    const template = await readFile(templateUrl, "utf8");
+    return await fillStudioTemplate(template, templateUrl);
   } catch (error) {
     if (isEnoentError(error)) {
       return FALLBACK_STUDIO_HTML;
@@ -135,6 +135,26 @@ export async function loadStudioTemplate(): Promise<string> {
       `Failed to load studio template: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+}
+
+async function fillStudioTemplate(template: string, templateUrl: URL): Promise<string> {
+  let html = await embedStudioFonts(template);
+  if (html.includes(CARD_RENDERER_MARKER)) {
+    let rendererSource: string;
+    try {
+      rendererSource = await readFile(new URL("./card-renderer.js", templateUrl), "utf8");
+    } catch (error) {
+      throw new Error(
+        `Failed to read studio card renderer: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    const inlined = inlineCardRenderer(rendererSource, JSON.stringify(PROVIDER_PALETTE));
+    html = html.replace(CARD_RENDERER_MARKER, () => inlined);
+  }
+  if (html.includes(DURATION_MARKER)) {
+    html = html.replace(DURATION_MARKER, () => formatActiveDuration.toString());
+  }
+  return html;
 }
 
 const STUDIO_CSP =

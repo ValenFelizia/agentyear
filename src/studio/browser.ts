@@ -17,7 +17,7 @@ export const STUDIO_FORMATS = ["horizontal", "story"] as const;
 export type StudioFormat = (typeof STUDIO_FORMATS)[number];
 
 /**
- * The views each Studio theme draws, mirroring `THEMES` in template.html. The
+ * The views each Studio theme draws, mirroring `THEMES` in card-renderer.js. The
  * export checks the canvas Studio drew, so a drift fails loudly instead of
  * saving another card.
  */
