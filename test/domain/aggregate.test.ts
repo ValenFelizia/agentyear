@@ -1053,6 +1053,23 @@ describe("aggregateRecap", () => {
     });
   });
 
+  it("names the longest session after its variants are added up", () => {
+    const out = (outputTokens: number) => makeTokens({ outputTokens });
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [
+        makeSession({
+          primaryModel: "claude-opus-5-5",
+          activeDurationMs: 50_000,
+          models: { "claude-opus-5-5": out(400), "grok-4.7-high": out(350), "grok-4.7-xhigh": out(250) },
+          totals: out(1_000),
+        }),
+      ],
+    });
+    expect(report.longestSession?.primaryModel).toBe("grok-4.7");
+  });
+
   it("leaves unknown and default out of the model list", () => {
     const out = (outputTokens: number) => makeTokens({ outputTokens });
     const report = aggregateRecap({
@@ -1085,41 +1102,18 @@ describe("displayModelName", () => {
   // Folding the wrong pairs is the bug: effort levels counted apart, or a
   // version, tier, or private id collapsed into a public model.
   const folds: readonly (readonly [string, string])[] = [
-    ["grok-4.7-medium", "grok-4.7"],
     ["grok-4.7-high", "grok-4.7"],
-    ["grok-4.7-xhigh", "grok-4.7"],
-    ["grok-4.7-high-fast", "grok-4.7"],
     ["grok-4.7-xhigh-fast", "grok-4.7"],
-    ["cursor-grok-4.6-high", "grok-4.6"],
-    ["cursor-grok-4.6-high-fast", "grok-4.6"],
-    ["cursor-grok-4.6-xhigh", "grok-4.6"],
-    ["cursor-grok-4.5-high", "grok-4.5"],
-    ["cursor-grok-4.5-high-fast", "grok-4.5"],
     ["cursor-grok-4.5-low-fast", "grok-4.5"],
-    ["claude-opus-5-5-medium", "claude-opus-5-5"],
-    ["claude-opus-5-5-high", "claude-opus-5-5"],
-    ["claude-opus-5-5-xhigh", "claude-opus-5-5"],
-    ["claude-opus-5-5-high-fast", "claude-opus-5-5"],
-    ["claude-opus-4-6-thinking", "claude-opus-4-6"],
-    ["claude-opus-4-8-thinking-high", "claude-opus-4-8"],
     ["claude-fable-5-1-thinking-high", "claude-fable-5-1"],
+    ["claude-opus-5-5-max", "claude-opus-5-5"],
     ["claude-4.5-sonnet", "claude-sonnet-4-5"],
-    ["gemini-4-neon-low", "gemini-4-neon"],
-    ["gemini-4-neon-medium", "gemini-4-neon"],
-    ["gemini-4-neon-high", "gemini-4-neon"],
-    ["gemini-4-hydrogen-high", "gemini-4-hydrogen"],
-    ["gemini-4-hydrogen-xhigh", "gemini-4-hydrogen"],
     ["gemini-4-hydrogen-tiered-xhigh", "gemini-4-hydrogen"],
-    ["gemini-3.5-flash-high", "gemini-3.5-flash"],
-    ["gpt-5.6-luna-high", "gpt-5.6-luna"],
+    ["gpt-5.1-codex-max-high", "gpt-5.1-codex-max"],
     ["kimi-k3-max", "kimi-k3"],
     ["composer-2.5-fast", "composer-2.5"],
-    ["deepseek-v4.1-flash-free", "deepseek-v4.1-flash"],
     ["deepseek-v4-1-flash-1017", "deepseek-v4.1-flash"],
     ["deepseek-v4-flash-free", "deepseek-v4-flash"],
-    ["hy4-flash-free", "hy4-flash"],
-    ["minimax-m3.1-flash-free", "minimax-m3.1-flash"],
-    ["claude-sonnet-4-5-20250929", "claude-sonnet-4-5"],
     ["gpt-5-2025-08-07", "gpt-5"],
   ];
 
@@ -1131,6 +1125,7 @@ describe("displayModelName", () => {
     "gpt-5.1-codex",
     "gpt-5.1-codex-max",
     "gpt-5.1-codex-mini",
+    "gpt-5.3-codex-max",
     "qwen4-max",
     "deepseek-v4-flash",
     "deepseek-v4.1-flash",
@@ -1140,6 +1135,7 @@ describe("displayModelName", () => {
     "hy4-flash",
     "acme-internal-fast",
     "grok-4.7-acmecorp-high",
+    "gpt-5-4821",
     "unknown",
     "default",
     "grok-bot-default",

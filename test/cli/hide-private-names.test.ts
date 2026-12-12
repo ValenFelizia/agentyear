@@ -187,6 +187,7 @@ describe("--hide-private-names", () => {
           { model: "cursor-grok-4.5-high", output: 200 },
           { model: "acme-internal-fast", output: 50 },
           { model: "grok-4.7-acmecorp-high", output: 50 },
+          { model: "gpt-5-4821", output: 50 },
         ],
       }),
     ) as RecapReport;
@@ -194,12 +195,14 @@ describe("--hide-private-names", () => {
     expect(report.models.map((m) => m.model).sort()).toEqual([
       "Custom model 1",
       "Custom model 2",
+      "Custom model 3",
       "grok-4.5",
       "grok-4.7",
     ]);
     expect(report.models.find((m) => m.model === "grok-4.7")?.sessionCount).toBe(1);
     expect(JSON.stringify(report)).not.toContain("acme-internal-fast");
     expect(JSON.stringify(report)).not.toContain("acmecorp");
+    expect(JSON.stringify(report)).not.toContain("gpt-5-4821");
   });
 
   it("rewrites only the model in a single-provider Loyalist line", async () => {

@@ -1,5 +1,5 @@
 import { isBundledModelId } from "../pricing/pricing.js";
-import { isCatalogModelName } from "./modelName.js";
+import { isKnownModelVariant, isNamedModel } from "./modelName.js";
 import { hashWorkspacePath } from "./normalize.js";
 import { sumTokens } from "./tokens.js";
 import type { NormalizedSessionRecord, NormalizedTokens, PersonaResult, RecapReport } from "./types.js";
@@ -91,7 +91,7 @@ const PUBLIC_TOOL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 function isPublicModel(model: string): boolean {
-  return model === "unknown" || model === "default" || isBundledModelId(model) || isCatalogModelName(model);
+  return !isNamedModel(model) || isBundledModelId(model) || isKnownModelVariant(model);
 }
 
 function isPublicTool(name: string): boolean {

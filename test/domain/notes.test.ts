@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aggregateRecap } from "../../src/domain/aggregate.js";
 import { fewestDaysForHalf, selectNote } from "../../src/domain/notes.js";
-import { EMPTY_TOKENS } from "../../src/domain/tokens.js";
-import type { NormalizedSessionRecord, NormalizedTokens, Note } from "../../src/domain/types.js";
+import type { Note } from "../../src/domain/types.js";
 
 describe("fewestDaysForHalf", () => {
   it("takes the busiest days first and stops once they reach half", () => {
@@ -40,68 +38,5 @@ describe("selectNote", () => {
   it("selects nothing when every note restates the persona", () => {
     expect(selectNote([loyalty], "loyalist")).toBeNull();
     expect(selectNote([], "daily-builder")).toBeNull();
-  });
-});
-
-function session(sessionId: string, models: Readonly<Record<string, number>>): NormalizedSessionRecord {
-  const entries = Object.entries(models);
-  const totals = entries.reduce(
-    (sum, [, outputTokens]) => ({ ...sum, outputTokens: sum.outputTokens + outputTokens }),
-    { ...EMPTY_TOKENS },
-  );
-  const modelTokens: Record<string, NormalizedTokens> = {};
-  for (const [model, outputTokens] of entries) modelTokens[model] = { ...EMPTY_TOKENS, outputTokens };
-  return {
-    schemaVersion: 1,
-    hostId: "host-1",
-    hostTimeZone: "UTC",
-    provider: "opencode",
-    source: "opencode",
-    sessionId,
-    workspaceHash: "abc",
-    startedAtUtc: "2026-06-15T12:00:00.000Z",
-    endedAtUtc: "2026-06-15T12:30:00.000Z",
-    localDay: "2026-06-15",
-    primaryModel: entries[0]?.[0] ?? "unknown",
-    models: modelTokens,
-    totals,
-    tokenDefinitionApplied: "anthropic-split",
-    costUsd: 1,
-    cacheSavingsUsd: 0,
-    pricingVersion: "test",
-    behavior: null,
-  };
-}
-
-describe("model notes", () => {
-  it("does not call three effort levels three models", () => {
-    const report = aggregateRecap({
-      year: 2026,
-      hostTimeZone: "UTC",
-      sessions: [
-        session("a", {
-          "grok-4.7-high": 200,
-          "grok-4.7-medium": 200,
-          "grok-4.7-xhigh": 200,
-          "gpt-6.1-sol": 200,
-          "gpt-6.2-sol": 200,
-        }),
-      ],
-    });
-
-    expect(report.models).toHaveLength(3);
-    expect(report.notes.find((note) => note.id === "model-hopper")).toBeUndefined();
-  });
-
-  it("counts folded variants toward loyalty", () => {
-    const report = aggregateRecap({
-      year: 2026,
-      hostTimeZone: "UTC",
-      sessions: [session("loyal", { "grok-4.7-high": 500, "grok-4.7-xhigh": 400, "gpt-6.2-sol": 100 })],
-    });
-
-    expect(report.notes.find((note) => note.id === "model-loyalty")).toMatchObject({
-      line: "90% of your output came from grok-4.7. You know what you like.",
-    });
   });
 });

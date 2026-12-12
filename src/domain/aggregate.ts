@@ -1,9 +1,9 @@
-import { displayModelName } from "./modelName.js";
+import { displayModelName, isNamedModel } from "./modelName.js";
 import { formatLocalDay, getLocalHour, parseUtcDayMs } from "./normalize.js";
 import { deriveNotes, selectNote } from "./notes.js";
 import { derivePersonas } from "./persona.js";
 import { computeSubscriptionRoi, detectPlanSuggestions, type PlanSignals } from "./plans.js";
-import { collectActivityByDay, groupSessionRuns } from "./sessionRuns.js";
+import { collectActivityByDay, groupSessionRuns, pickPrimaryModel } from "./sessionRuns.js";
 import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./tokens.js";
 import type {
   DailyAttribution,
@@ -79,6 +79,18 @@ export interface StreakSummary {
   readonly currentStreakDays: number;
 }
 
+/** The session's main model after grouping, since two variants can together outweigh the stored one. */
+function displayPrimaryModel(session: NormalizedSessionRecord): string {
+  const grouped: Record<string, NormalizedTokens> = {};
+  for (const [raw, tokens] of Object.entries(session.models)) {
+    const name = displayModelName(raw);
+    grouped[name] = sumTokens(grouped[name] ?? EMPTY_TOKENS, tokens);
+  }
+  return Object.keys(grouped).length > 0
+    ? pickPrimaryModel(grouped)
+    : displayModelName(session.primaryModel);
+}
+
 function pickLongerSession(
   current: LongestSessionSummary | null,
   session: NormalizedSessionRecord,
@@ -89,7 +101,7 @@ function pickLongerSession(
   const candidate: LongestSessionSummary = {
     sessionId: session.sessionId,
     provider: session.provider,
-    primaryModel: displayModelName(session.primaryModel),
+    primaryModel: displayPrimaryModel(session),
     localDay: session.localDay,
     durationMs,
     outputTokens: session.totals.outputTokens,
@@ -496,7 +508,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     const seenModels = new Set<string>();
     for (const [modelName, modelTokens] of Object.entries(session.models)) {
       const displayName = displayModelName(modelName);
-      if (displayName === "unknown" || displayName === "default") continue;
+      if (!isNamedModel(displayName)) continue;
       const modelTokenTotal = totalTokenCount(modelTokens);
       let modelAcc = modelBuckets.get(displayName);
       if (!modelAcc) {
