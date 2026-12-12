@@ -1161,8 +1161,9 @@
           closeQuiz();
           return;
         }
+        state.quizScore = { right: graded.right, total: graded.total };
         quizRun.rows = graded.rows;
-        quizRun.score = { right: graded.right, total: graded.total };
+        quizRun.score = state.quizScore;
         quizRun.index = 0;
         quizRun.mode = "reveal";
         renderQuiz();
@@ -1179,7 +1180,6 @@
             return;
           }
           quizRun.mode = "score";
-          state.quizScore = quizRun.score;
           renderQuiz();
           focusQuiz();
           return;
@@ -1197,12 +1197,13 @@
         if (payload.guess) {
           var graded = gradeRows(payload.questions, payload.guess);
           if (!graded) return;
+          state.quizScore = { right: graded.right, total: graded.total };
           quizRun = {
             mode: "reveal",
             questions: payload.questions,
             answers: payload.guess,
             rows: graded.rows,
-            score: { right: graded.right, total: graded.total },
+            score: state.quizScore,
             index: 0,
           };
         } else {
