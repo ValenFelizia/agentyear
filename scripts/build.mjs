@@ -26,25 +26,31 @@ for (const [srcRel, dstRel] of assets) {
 }
 
 const { FONTS_MARKER, embedStudioFonts } = await import(pathToFileURL(path.join(distDir, "studio/fonts.js")));
-const durationMarker = "/*@duration*/";
-const providersMarker = "/*@providers*/";
+const {
+  CARD_RENDERER_MARKER,
+  DURATION_MARKER,
+  inlineCardRenderer,
+} = await import(pathToFileURL(path.join(distDir, "studio/card-renderer-script.js")));
 const template = readFileSync(path.join(rootDir, "src/studio/template.html"), "utf8");
+const rendererSource = readFileSync(path.join(rootDir, "src/studio/card-renderer.js"), "utf8");
 if (!FONTS_MARKER.test(template)) {
   throw new Error("src/studio/template.html lost its /*@fonts*/[]/*@end*/ marker");
 }
-if (!template.includes(durationMarker)) {
+if (!template.includes(DURATION_MARKER)) {
   throw new Error("src/studio/template.html lost its /*@duration*/ marker");
 }
-if (!template.includes(providersMarker)) {
-  throw new Error("src/studio/template.html lost its /*@providers*/ marker");
+if (!template.includes(CARD_RENDERER_MARKER)) {
+  throw new Error("src/studio/template.html lost its /*@card-renderer*/ marker");
 }
 const { formatActiveDuration } = await import(pathToFileURL(path.join(distDir, "domain/duration.js")));
+const durationSource = formatActiveDuration.toString();
+const providersJson = JSON.stringify(providerPalette);
 mkdirSync(path.join(distDir, "studio"), { recursive: true });
 writeFileSync(
   path.join(distDir, "studio/template.html"),
   (await embedStudioFonts(template))
-    .replace(durationMarker, () => formatActiveDuration.toString())
-    .replace(providersMarker, () => JSON.stringify(providerPalette)),
+    .replace(CARD_RENDERER_MARKER, () => inlineCardRenderer(rendererSource, providersJson))
+    .replace(DURATION_MARKER, () => durationSource),
 );
 
 // npm only marks bin targets executable on install; set it in dist so linked and packed builds run directly on POSIX.
