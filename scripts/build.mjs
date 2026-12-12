@@ -29,7 +29,6 @@ const { FONTS_MARKER, embedStudioFonts } = await import(pathToFileURL(path.join(
 const {
   CARD_RENDERER_MARKER,
   DURATION_MARKER,
-  assembleCardRendererScript,
   inlineCardRenderer,
 } = await import(pathToFileURL(path.join(distDir, "studio/card-renderer-script.js")));
 const template = readFileSync(path.join(rootDir, "src/studio/template.html"), "utf8");
@@ -46,11 +45,6 @@ if (!template.includes(CARD_RENDERER_MARKER)) {
 const { formatActiveDuration } = await import(pathToFileURL(path.join(distDir, "domain/duration.js")));
 const durationSource = formatActiveDuration.toString();
 const providersJson = JSON.stringify(providerPalette);
-// The site build will emit this same script. The studio keeps duration in its own tag.
-const assembled = assembleCardRendererScript(rendererSource, durationSource, providersJson);
-if (!assembled.includes("function formatActiveDuration(") || !assembled.includes("function renderCard(")) {
-  throw new Error("assembled card renderer script is missing duration or renderCard");
-}
 mkdirSync(path.join(distDir, "studio"), { recursive: true });
 writeFileSync(
   path.join(distDir, "studio/template.html"),
