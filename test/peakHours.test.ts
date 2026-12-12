@@ -59,7 +59,7 @@ function collectText(node: FakeElement | string): string {
 }
 
 async function runStudioCard(report: RecapReport) {
-  const handle = await startStudioServer({ report, skipQuiz: true });
+  const handle = await startStudioServer({ report });
   handles.push(handle);
 
   const studioFetch = await openStudioSession(handle.url);

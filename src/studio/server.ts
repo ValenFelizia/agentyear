@@ -65,10 +65,8 @@ export interface StudioServerOptions {
   readonly launchDir?: string | undefined;
   /** agentyear's plans config. Without it Studio shows no plan editor. */
   readonly plansFile?: string | undefined;
-  /** Bets from `--guess`. Absent when the studio should ask the questions itself. */
-  readonly guess?: QuizGuess | undefined;
-  /** Card renders and headless exports skip the quiz and leave it out of the payload. */
-  readonly skipQuiz?: boolean | undefined;
+  /** Bets to reveal before the card, or null to ask the questions first. Without it there is no quiz. */
+  readonly guess?: QuizGuess | null | undefined;
 }
 
 export interface StudioServerHandle {
@@ -87,7 +85,7 @@ export interface DetachedStudioOptions {
   readonly startTimeoutMs?: number | undefined;
   readonly launchDir?: string | undefined;
   readonly plansFile?: string | undefined;
-  readonly guess?: QuizGuess | undefined;
+  readonly guess?: QuizGuess | null | undefined;
 }
 
 export interface DetachedStudioHandle {
@@ -104,7 +102,7 @@ export interface DetachedStudioRequest {
   readonly templateHtml?: string | undefined;
   readonly launchDir?: string | undefined;
   readonly plansFile?: string | undefined;
-  readonly guess?: QuizGuess | undefined;
+  readonly guess?: QuizGuess | null | undefined;
 }
 
 export type DetachedStudioResponse =
@@ -371,9 +369,7 @@ export async function startStudioServer(
       privateModels: listPrivateModels(report),
     },
     studioApiCost: compareApiCost(report),
-    ...(options.skipQuiz === true
-      ? {}
-      : { studioQuiz: buildStudioQuiz(report, options.guess ?? null) }),
+    ...(options.guess === undefined ? {} : { studioQuiz: buildStudioQuiz(report, options.guess) }),
   };
   let savingPlans = Promise.resolve();
   const handlePlansPost = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -695,7 +691,7 @@ export async function startDetachedStudioServer(
       templateHtml: options.templateHtml,
       launchDir: options.launchDir,
       plansFile: options.plansFile,
-      ...(options.guess === undefined ? {} : { guess: options.guess }),
+      guess: options.guess,
     };
     try {
       child.send(request, (error) => {

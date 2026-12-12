@@ -779,7 +779,7 @@ async function runCommand(
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         launchDir: studioLaunchDir(agentyearHome),
         plansFile,
-        ...(parsed.guess === null ? {} : { guess: parsed.guess }),
+        guess: parsed.guess,
       });
       const idleMinutes = Math.round(DEFAULT_IDLE_TIMEOUT_MS / 60_000);
       stdout(
@@ -798,7 +798,7 @@ async function runCommand(
         namesHidden: parsed.hidePrivateNames,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         onClose: resolveServerClosed,
-        ...(parsed.guess === null ? {} : { guess: parsed.guess }),
+        guess: parsed.guess,
         launchDir: studioLaunchDir(agentyearHome),
         plansFile,
       });

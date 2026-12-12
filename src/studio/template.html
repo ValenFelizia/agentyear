@@ -167,9 +167,10 @@
     .quiz-verdict.is-right { color: #e3b25a; }
     .quiz-verdict.is-wrong { color: var(--text); }
     .quiz-actions {
-      display: flex; justify-content: space-between; align-items: center; gap: .75rem;
+      display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: .75rem;
       padding: .85rem 1.75rem 1.15rem; border-top: 1px solid var(--line);
     }
+    #quiz-next[hidden] + #quiz-skip { margin-inline-end: auto; }
     .quiz-actions button { min-height: 2.75rem; padding: .55rem 1rem; font-size: .95rem; }
     #quiz-dialog button:focus-visible { outline: 3px solid #e3b25a; outline-offset: 3px; }
     .quiz-choices button:hover:not(:disabled),
@@ -261,8 +262,8 @@
     </div>
     <p id="quiz-status" class="visually-hidden" role="status"></p>
     <div class="quiz-actions">
-      <button id="quiz-skip" type="button">Skip</button>
       <button id="quiz-next" class="primary" type="button" hidden>Next</button>
+      <button id="quiz-skip" type="button">Skip</button>
     </div>
   </dialog>
 
@@ -1089,6 +1090,7 @@
 
       function focusQuiz() {
         quizHeading.focus();
+        quizBody.scrollTop = 0;
       }
 
       function renderQuiz() {
@@ -1115,7 +1117,7 @@
             const button = document.createElement("button");
             button.type = "button";
             button.textContent = choice.label;
-            button.addEventListener("click", function () { pickChoice(choice.id); });
+            button.addEventListener("click", function (event) { if (event.detail < 2) pickChoice(choice.id); });
             quizChoices.append(button);
           });
           return;
@@ -1223,7 +1225,8 @@
       }
 
       quizSkip.addEventListener("click", closeQuiz);
-      quizNext.addEventListener("click", advanceQuiz);
+      // The second click of a double-click lands on the next step, so it must not count.
+      quizNext.addEventListener("click", function (event) { if (event.detail < 2) advanceQuiz(); });
       quizDialog.addEventListener("close", function () {
         document.getElementById("btn-view-persona").focus();
       });

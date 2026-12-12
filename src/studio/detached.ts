@@ -32,7 +32,7 @@ function isValidRequest(value: unknown): value is DetachedStudioRequest {
       typeof candidate["templateHtml"] === "string") &&
     (candidate["launchDir"] === undefined || typeof candidate["launchDir"] === "string") &&
     (candidate["plansFile"] === undefined || typeof candidate["plansFile"] === "string") &&
-    (candidate["guess"] === undefined || isQuizGuess(candidate["guess"]))
+    (candidate["guess"] === undefined || candidate["guess"] === null || isQuizGuess(candidate["guess"]))
   );
 }
 
@@ -70,7 +70,7 @@ if (typeof process.send !== "function") {
           templateHtml: raw.templateHtml,
           launchDir: raw.launchDir,
           plansFile: raw.plansFile,
-          ...(raw.guess === undefined ? {} : { guess: raw.guess }),
+          guess: raw.guess,
           onClose: () => {
             process.off("SIGINT", shutdown);
             process.off("SIGTERM", shutdown);

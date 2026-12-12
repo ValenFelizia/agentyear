@@ -10,15 +10,13 @@ const browser: Browser | null = await chromium
 afterAll(() => browser?.close());
 
 describe.skipIf(browser === null)("studio quiz browser flow", () => {
-  it("reveals and scores a known guess, and Skip opens the card in one click", async () => {
+  it("asks, reveals and scores the answers, opens a --guess on its results, and Skip shows the card", async () => {
     const { createDemoReport } = (await import(demoHistoryModule.href)) as {
       createDemoReport: () => RecapReport;
     };
     const report = createDemoReport();
-    const studio = await startStudioServer({
-      report,
-      guess: { time: "morning", model: "opus", agent: "codex" },
-    });
+    const studio = await startStudioServer({ report, guess: null });
+    const guessed = await startStudioServer({ report, guess: { time: "skip", model: "opus", agent: "codex" } });
     const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
     const visible = async (selector: string): Promise<boolean> => page.locator(selector).isVisible();
     try {
@@ -27,7 +25,12 @@ describe.skipIf(browser === null)("studio quiz browser flow", () => {
       expect(await visible("#quiz-dialog")).toBe(true);
       // A see-through backdrop would show the answers on the card behind the questions.
       expect(await page.evaluate('getComputedStyle(document.getElementById("quiz-dialog"), "::backdrop").backgroundColor')).toMatch(/^rgb\(/);
-      expect(await visible("#quiz-guess")).toBe(true);
+      // A double-click answers one question, not also the one that appears under the pointer.
+      await page.getByRole("button", { name: "Morning" }).dblclick();
+      expect(await page.locator("#quiz-kicker").textContent()).toBe("Question 2 of 3");
+      await page.getByRole("button", { name: "Opus" }).click();
+      await page.getByRole("button", { name: "Codex" }).click();
+
       expect(await page.locator("#quiz-guess").textContent()).toBe("You said Morning");
       expect(await page.locator("#quiz-heading").textContent()).toBe("Night");
       expect(await page.locator("#quiz-detail").textContent()).toBe("22:00");
@@ -49,9 +52,10 @@ describe.skipIf(browser === null)("studio quiz browser flow", () => {
       await page.getByRole("button", { name: "See the card" }).click();
       expect(await visible("#quiz-dialog")).toBe(false);
 
-      await page.reload();
+      await page.goto(guessed.url);
       await page.locator("#quiz-dialog[open]").waitFor();
-      expect(await visible("#quiz-dialog")).toBe(true);
+      expect(await page.locator("#quiz-kicker").textContent()).toBe("Result 1 of 2");
+      expect(await page.locator("#quiz-guess").textContent()).toBe("You said Opus");
       await page.getByRole("button", { name: "Skip" }).click();
       expect(await visible("#quiz-dialog")).toBe(false);
       expect(await visible("#card")).toBe(true);
@@ -59,6 +63,7 @@ describe.skipIf(browser === null)("studio quiz browser flow", () => {
     } finally {
       await page.close();
       await studio.close();
+      await guessed.close();
     }
   });
 });

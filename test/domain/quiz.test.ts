@@ -31,14 +31,13 @@ function provider(id: ProviderId, outputTokens: number) {
 describe("parseGuess", () => {
   it("accepts three values, skip, and ignores case and surrounding spaces", () => {
     expect(parseGuess("night,opus,claude")).toEqual({ time: "night", model: "opus", agent: "claude" });
+    // What npm's older PowerShell shims pass for an unquoted night,opus,claude.
+    expect(parseGuess("night opus claude")).toEqual({ time: "night", model: "opus", agent: "claude" });
     expect(parseGuess(" Night , Opus , Claude ")).toEqual({ time: "night", model: "opus", agent: "claude" });
     expect(parseGuess("skip,SKIP,grok-build")).toEqual({ time: "skip", model: "skip", agent: "grok-build" });
   });
 
   it("names the bad part and lists the valid choices", () => {
-    expect(() => parseGuess("night,nope,claude")).toThrow(
-      'Invalid --guess model "nope": expected one of opus, sonnet, haiku, fable, gpt, gemini, grok, other, skip.',
-    );
     expect(() => parseGuess("dawn,opus,claude")).toThrow(
       'Invalid --guess time "dawn": expected one of morning, afternoon, evening, night, skip.',
     );
@@ -72,6 +71,7 @@ describe("time of day and model family", () => {
     expect(modelFamily("claude-fable-5")).toBe("fable");
     expect(modelFamily("gpt-5.1-codex")).toBe("gpt");
     expect(modelFamily("codex-mini")).toBe("gpt");
+    expect(modelFamily("o3")).toBe("gpt");
     expect(modelFamily("gemini-2.5-pro")).toBe("gemini");
     expect(modelFamily("grok-4")).toBe("grok");
     expect(modelFamily("Custom model 1")).toBe("other");

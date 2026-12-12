@@ -86,10 +86,10 @@ export function timeOfDay(hour: number): TimeOfDay | null {
   return "night";
 }
 
-/** Family of a model name as the report shows it. `codex-*` counts as gpt. */
+/** Family of a model name as the report shows it. `codex-*` and the o-series count as gpt. */
 export function modelFamily(name: string): ModelFamily {
   const lower = name.trim().toLowerCase();
-  if (lower.startsWith("codex-")) return "gpt";
+  if (/^(?:codex-|o\d)/.test(lower)) return "gpt";
   const segments = lower.split(/[^a-z0-9]+/);
   for (const family of FAMILY_TOKENS) {
     if (segments.includes(family)) return family;
@@ -110,7 +110,8 @@ function parsePart<T extends string>(part: string, raw: string, choices: readonl
 
 /** `--guess time,model,agent`. `skip` may stand in for any of the three. */
 export function parseGuess(raw: string): QuizGuess {
-  const parts = raw.split(",").map((part) => part.trim());
+  // PowerShell reads unquoted commas as a list, and some npm shims pass it on joined by spaces.
+  const parts = raw.trim().split(/\s*,\s*|\s+/);
   if (parts.length !== 3) {
     throw new Error(
       `Invalid --guess "${raw}": expected three comma-separated values (time, model, agent). Time: ${choiceList(TIME_OF_DAY)}. Model: ${choiceList(MODEL_FAMILIES)}. Agent: ${choiceList(PROVIDER_IDS)}.`,
@@ -161,7 +162,7 @@ export function quizQuestions(report: QuizReport): QuizQuestion[] {
     });
   }
   const modelName = report.topModel?.model ?? "";
-  if (report.topModel !== null && modelName.length > 0) {
+  if (report.topModel !== null && modelName.length > 0 && report.topModel.share > 0) {
     questions.push({
       id: "model",
       prompt: QUIZ_PROMPTS.model,

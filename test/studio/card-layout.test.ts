@@ -119,7 +119,6 @@ async function renderAll(report: RecapReport): Promise<{ cards: Record<string, B
   const studio = await startStudioServer({
     report,
     templateHtml: existsSync(builtTemplate) ? await readFile(builtTemplate, "utf8") : undefined,
-    skipQuiz: true,
   });
   const page = await browser!.newPage();
   try {

@@ -338,11 +338,7 @@ function stillOpen(state: ExportState): void {
 async function drawPng(options: ExportStudioPngOptions, profileDir: string, timeoutMs: number, state: ExportState): Promise<string> {
   const downloadDir = path.join(profileDir, "downloads");
   await mkdir(downloadDir);
-  const studio = await startStudioServer({
-    report: options.report,
-    namesHidden: options.namesHidden,
-    skipQuiz: true,
-  });
+  const studio = await startStudioServer({ report: options.report, namesHidden: options.namesHidden });
   if (state.closed) {
     await studio.close();
     stillOpen(state);
