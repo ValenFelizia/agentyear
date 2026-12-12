@@ -2,7 +2,7 @@ import { isBundledModelId } from "../pricing/pricing.js";
 import { isKnownModelVariant, isNamedModel } from "./modelName.js";
 import { hashWorkspacePath } from "./normalize.js";
 import { sumTokens } from "./tokens.js";
-import type { NormalizedSessionRecord, NormalizedTokens, PersonaResult, RecapReport } from "./types.js";
+import type { NormalizedSessionRecord, NormalizedTokens, Note, PersonaResult, RecapReport } from "./types.js";
 
 /** Built-in tools of the supported agents, lowercased, plus aggregate's canonical names. */
 const PUBLIC_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -159,8 +159,17 @@ export function hidePrivateNames(report: RecapReport): RecapReport {
     return { ...p, line, evidence };
   };
 
+  // Only the model-loyalty note names a model, always as `... came from ${top}. ...`.
+  const note = <N extends Note | null>(n: N): N => {
+    if (n === null || n.id !== "model-loyalty") return n;
+    const named = [...models].find(([raw]) => n.line.includes(` came from ${raw}. `));
+    return named === undefined ? n : { ...n, line: n.line.replace(` came from ${named[0]}. `, () => ` came from ${named[1]}. `) };
+  };
+
   return {
     ...report,
+    notes: report.notes.map(note),
+    selectedNote: note(report.selectedNote),
     topUnpricedModels: report.topUnpricedModels.map(model),
     longestSession: report.longestSession && {
       ...report.longestSession,

@@ -205,7 +205,7 @@ describe("--hide-private-names", () => {
     expect(JSON.stringify(report)).not.toContain("gpt-5-4821");
   });
 
-  it("rewrites only the model in a single-provider Loyalist line", async () => {
+  it("rewrites only the model in a single-provider Loyalist line and in the loyalty note", async () => {
     const report = JSON.parse(
       await recapJson(["--hide-private-names"], {
         opencode: [
@@ -217,6 +217,8 @@ describe("--hide-private-names", () => {
 
     expect(report.persona.id).toBe("loyalist");
     expect(report.persona.line).toBe("Custom model 1 wrote 90% of your output.");
+    expect(report.notes.map((n) => n.line)).toContain("90% of your output came from Custom model 1. You know what you like.");
+    expect(JSON.stringify(report)).not.toContain(PRIVATE_MODEL);
     expect(report.persona.evidence).toMatchObject({
       kind: "agent-models",
       models: [{ model: "Custom model 1" }, { model: "Custom model 2" }],
