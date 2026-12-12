@@ -19,6 +19,9 @@
     @font-face { font-family: "Martian Mono"; font-weight: 500; font-display: swap; src: url(fonts/martian-mono-500.woff2) format("woff2"); }
     @font-face { font-family: "Big Shoulders Display"; font-weight: 800; font-display: swap; src: url(fonts/big-shoulders-display-800.woff2) format("woff2"); }
     @font-face { font-family: "Big Shoulders Display"; font-weight: 900; font-display: swap; src: url(fonts/big-shoulders-display-900.woff2) format("woff2"); }
+    @font-face { font-family: "Geist Sans"; font-weight: 400; font-display: swap; src: url(fonts/geist-sans-400.woff2) format("woff2"); }
+    @font-face { font-family: "Geist Mono"; font-weight: 400; font-display: swap; src: url(fonts/geist-mono-400.woff2) format("woff2"); }
+    @font-face { font-family: "Instrument Serif"; font-weight: 400; font-display: swap; src: url(fonts/instrument-serif-400.woff2) format("woff2"); }
 
     :root {
       --bg: #0b0b0c;
@@ -162,6 +165,22 @@
     .look-frame { height: clamp(320px, 40vw, 540px); display: flex; align-items: center; justify-content: center; }
     .look-frame img { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 10px; box-shadow: 0 30px 80px rgba(0,0,0,.55); }
 
+    .looks { display: grid; grid-template-columns: 1fr 1.35fr; gap: 60px; align-items: start; }
+    .looks h2 { margin-bottom: 16px; }
+    .looks p { color: var(--muted); max-width: 42ch; margin: 0 0 20px; }
+    .play-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+    .play-controls label { display: grid; gap: 6px; color: var(--muted); font: 400 11px var(--mono); text-transform: uppercase; }
+    .play-controls select, .quiz-choice { min-height: 46px; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: 400 14px var(--sans); }
+    .sample-note { color: var(--faint)!important; font-size: 12px; margin: 12px 0!important; }
+    .look-frame { min-height: 320px; height: clamp(320px, 40vw, 540px); display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+    .look-frame img { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 10px; }
+    #play-card { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; }
+    .quiz { margin-top: 28px; padding: 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .quiz h3 { font: 500 19px/1.3 var(--sans); margin: 0 0 14px; }
+    .quiz-actions { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+    .quiz-actions button, .quiz-copy { min-height: 46px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--text); color:var(--bg); font:500 13px var(--mono); cursor:pointer; }
+    .quiz-actions .skip { background:transparent; color:var(--text); }
+    .quiz-command { display:block; overflow-wrap:anywhere; margin: 8px 0; padding:12px; background:var(--bg); border-radius:8px; font:400 13px var(--mono); }
     .privacy { display: grid; grid-template-columns: 1.1fr 1fr; gap: 60px; align-items: start; }
     .privacy h2 { margin-bottom: 0; }
     .facts { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
@@ -185,12 +204,13 @@
       .steps, .personas { grid-template-columns: 1fr; }
       .step, .step + .step { padding: 24px 0; border-left: 0; border-bottom: 1px solid var(--line); }
       .persona, .persona:not(:nth-child(3n+1)) { padding: 22px 0; border-left: 0; }
-      .privacy, .looks { grid-template-columns: 1fr; gap: 36px; }
+      .privacy, .looks { grid-template-columns: 1fr; gap: 24px; }
       .look-frame { height: 440px; }
       .facts li { grid-template-columns: 1fr; gap: 4px; }
       .top nav a.hide-sm { display: none; }
       pre.screen { font-size: 12px; min-height: 260px; }
     }
+    @media (max-width: 480px) { .play-controls { grid-template-columns: 1fr; } .look-frame { height: 440px; } }
     @media (prefers-reduced-motion: reduce) {
       .card { transition: none; }
       .screen .caret { animation: none; }
@@ -213,7 +233,7 @@
       <section class="hero">
         <h1>Your year with AI coding agents, <em>wrapped.</em></h1>
         <p class="lede">One command reads the history <strong>Claude Code, Codex, OpenCode, Antigravity, Grok Build and Grok Bot</strong> already keep on your machine, and turns it into a recap card worth posting.</p>
-        <div class="cmd-row">
+        <div class="cmd-row" id="start-command">
           <button class="cmd" type="button" data-copy="npx agentyear" aria-label="Copy command: npx agentyear">
             <span><span class="dollar">$</span> npx agentyear</span><span class="copy">Copy</span>
           </button>
@@ -269,17 +289,27 @@
       </section>
 
       <section class="block looks" id="themes">
-        <div>
+        <div class="play-copy">
           <h2>Pick a <em>look.</em></h2>
-          <p>Same numbers, three ways to print them. Switch themes in the studio before you download.</p>
-          <div class="tabs" role="tablist" aria-label="Card themes">
-            <button type="button" role="tab" aria-selected="true" aria-controls="look-img" data-src="card.png" data-w="1200" data-h="675" data-alt="The Poster theme: a bold recap card for the Multi-Agent Conductor persona.">Poster</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="look-img" data-src="card-receipt.png" data-w="1080" data-h="1920" data-alt="The Receipt theme: per-agent line items, a cache discount, the total, and a Multi-Agent Conductor stamp.">Receipt</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="look-img" data-src="card-boring-v0.png" data-w="1200" data-h="675" data-alt="The Boring v0 theme: the original, quieter layout of the same recap.">Boring v0</button>
+          <p>Try a sample card. Change its theme, persona and format.</p>
+          <p class="sample-note">Sample data made from fictional sessions.</p>
+          <div class="play-controls" id="play-controls" hidden>
+            <label>Theme<select id="play-theme"><option>Poster</option><option>Receipt</option><option>Trading card</option><option>Boring v0</option></select></label>
+            <label>Persona<select id="play-persona"><option>Multi-Agent Conductor</option><option>Night Owl</option><option>Early Bird</option><option>Relentless Shipper</option><option>Weekend Warrior</option><option>Marathoner</option><option>Sprinter</option><option>Loyalist</option><option>Daily Builder</option></select></label>
+            <label>Format<select id="play-format"><option value="horizontal">Horizontal</option><option value="story">Story</option></select></label>
+          </div>
+          <div class="quiz" id="quiz">
+            <h3>Guess before you see it</h3>
+            <p id="quiz-prompt">Without JavaScript, run the command to see your year.</p>
+            <div id="quiz-options"></div>
+            <div class="quiz-actions"><button id="quiz-next" type="button" hidden>Next</button><button class="skip" id="quiz-skip" type="button" hidden>Skip</button></div>
+            <div id="quiz-result" hidden><code class="quiz-command"></code><button class="quiz-copy" type="button">Copy command</button><p>Run it to find out.</p></div>
+            <noscript><a href="#start-command">npx agentyear</a></noscript>
           </div>
         </div>
-        <div class="look-frame" role="tabpanel">
-          <img id="look-img" src="card.png" width="1200" height="675" loading="lazy" alt="The Poster theme: a bold recap card for the Multi-Agent Conductor persona.">
+        <div class="look-frame" role="group" aria-label="Sample card preview">
+          <img id="look-img" src="card.png" width="1200" height="675" loading="lazy" alt="Poster theme sample card for Multi-Agent Conductor. Sample data.">
+          <canvas id="play-card" hidden aria-label="Poster theme sample card for Multi-Agent Conductor. Sample data."></canvas>
         </div>
       </section>
 
@@ -315,6 +345,59 @@
     </footer>
   </div>
 
+  <script>/*@site-card-renderer*/</script>
+  <script>
+    (function () {
+      "use strict";
+      var section = document.getElementById("themes"), canvas = document.getElementById("play-card"), fallback = document.getElementById("look-img");
+      var theme = document.getElementById("play-theme"), persona = document.getElementById("play-persona"), format = document.getElementById("play-format");
+      var controls = document.getElementById("play-controls"), prompt = document.getElementById("quiz-prompt"), options = document.getElementById("quiz-options");
+      var next = document.getElementById("quiz-next"), skip = document.getElementById("quiz-skip"), result = document.getElementById("quiz-result"), command = result.querySelector("code");
+      var report = null, quiz = null, index = 0, answers = {};
+      var ids = ["multi-agent-conductor","night-owl","early-bird","relentless-shipper","weekend-warrior","marathoner","sprinter","loyalist","daily-builder"];
+      var titles = ["Multi-Agent Conductor","Night Owl","Early Bird","Relentless Shipper","Weekend Warrior","Marathoner","Sprinter","Loyalist","Daily Builder"];
+      function draw() {
+        if (!report || !window.CardRenderer) return;
+        var id = persona.value, title = titles[ids.indexOf(id)] || titles[0];
+        var selected = Object.assign({}, report.persona, { id: id, title: title, line: report.persona.line });
+        var card = CardRenderer.buildCard(report, selected, false, format.value, null);
+        CardRenderer.renderCard(canvas, card, "persona", format.value, theme.value);
+        canvas.setAttribute("aria-label", title + ". Sample data. " + report.sessionCount + " sessions and " + report.activeDays + " active days.");
+        fallback.hidden = true; canvas.hidden = false;
+      }
+      function commandFor(skipAll) {
+        var values = skipAll ? ["skip","skip","skip"] : quiz.questions.map(function(q) { return answers[q.id] || "skip"; });
+        return "npx agentyear" + (skipAll ? "" : " --guess " + values.join(","));
+      }
+      function finish(skipAll) {
+        options.hidden = true; next.hidden = true; prompt.textContent = skipAll ? "See your year in the terminal." : "Your guesses are ready.";
+        command.textContent = commandFor(skipAll); result.hidden = false;
+        if (!skipAll && window.goatcounter && window.goatcounter.count) window.goatcounter.count({path:"quiz-finished", event:true});
+      }
+      function showQuestion() {
+        var q = quiz.questions[index]; if (!q) return finish(false);
+        prompt.textContent = q.prompt; options.textContent = "";
+        q.choices.forEach(function(choice) { var b = document.createElement("button"); b.type="button"; b.className="quiz-choice"; b.textContent=choice.label; b.addEventListener("click", function() { answers[q.id]=choice.id; index += 1; showQuestion(); }); options.append(b); });
+      }
+      next.hidden = true; skip.hidden = true; result.hidden = true; options.hidden = true;
+      var loaded = false;
+      var observer = new IntersectionObserver(function(entries) {
+        if (loaded || !entries[0].isIntersecting) return; loaded = true; observer.disconnect();
+        Promise.all([fetch("demo-report.json").then(function(r){ if(!r.ok) throw Error("report"); return r.json(); }), fetch("quiz-data.json").then(function(r){if(!r.ok) throw Error("quiz"); return r.json();}), document.fonts.load('12px "Geist Sans"'), document.fonts.load('12px "Geist Mono"'), document.fonts.load('12px "Instrument Serif"'), document.fonts.ready]).then(function(data) {
+          report=data[0].report; quiz=data[1];
+          var THEMES=CardRenderer.THEMES; theme.textContent="";
+          Object.keys(THEMES).forEach(function(id){ var o=document.createElement("option");o.value=id;o.textContent=THEMES[id].label;theme.append(o); });
+          ids.forEach(function(id,i){persona.options[i].value=id;});
+          function formats(){var available=Object.keys(THEMES[theme.value].views.persona);format.textContent="";available.forEach(function(f){var o=document.createElement("option");o.value=f;o.textContent=f==="story"?"Story":"Horizontal";format.append(o);});draw();}
+          theme.addEventListener("change",formats); persona.addEventListener("change",draw); format.addEventListener("change",draw);
+          controls.hidden=false; formats(); options.hidden=false; next.hidden=false; skip.hidden=false; showQuestion();
+        }).catch(function(){ controls.hidden=true; canvas.hidden=true; fallback.hidden=false; });
+      }, {rootMargin:"180px"}); observer.observe(section);
+      next.addEventListener("click", function(){finish(false);});
+      skip.addEventListener("click", function(){finish(true);});
+      result.querySelector("button").addEventListener("click", function(){navigator.clipboard.writeText(command.textContent);});
+    })();
+  </script>
   <script>
     (function () {
       "use strict";

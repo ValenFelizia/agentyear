@@ -5,9 +5,18 @@ on:
     branches: [main]
     paths:
       - site/**
-      - docs/assets/card.png
+      - docs/assets/**
       - scripts/build-site.mjs
+      - scripts/build.mjs
+      - src/studio/card-renderer.js
+      - src/studio/card-renderer-script.ts
       - src/studio/provider-palette.json
+      - src/studio/fonts.ts
+      - src/domain/**
+      - test/fixtures/demo-history.mjs
+      - package.json
+      - package-lock.json
+      - tsconfig*.json
       - .github/workflows/pages.yml
   workflow_dispatch:
 
