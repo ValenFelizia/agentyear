@@ -57,10 +57,12 @@ Pick a look for the Persona card from the **Theme** menu in the studio before yo
 
 - **Poster**: the default card above.
 - **Receipt**: your year printed on thermal paper. One line item per agent, the cache savings as a discount, and your persona as the cashier stamp.
+- **Trading card**: your persona as a collectible animal, one per persona, with the strongest note of your year as its special ability.
 - **Boring v0**: the launch look, kept for nostalgia.
 
 <p align="center">
   <img alt="The agentyear Receipt theme: per-agent line items, a cache discount, the total, and a Multi-Agent Conductor stamp, generated from sample data" src="docs/assets/card-receipt.png" width="360">
+  <img alt="The agentyear Trading card theme: the Multi-Agent Conductor as an octopus in a bow tie, with the special ability Sampler, 8 models, and four stats, generated from sample data" src="docs/assets/card-trading-card.png" width="360">
 </p>
 
 ## Keep next year's history

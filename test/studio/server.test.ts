@@ -1251,12 +1251,12 @@ describe("studio loopback server E2E", () => {
     },
   );
 
-  it("switches the persona card between the Poster, Receipt and Boring v0 themes", async () => {
+  it("switches the persona card between its themes", async () => {
     const report = createSampleReport();
     const page = await runStudioPage(report);
     const title = report.persona.title;
     const titleFont = () => page.drawnTexts.find((d) => d.text.toLowerCase() === title.toLowerCase())?.font ?? "";
-    expect(page.themeOptions()).toEqual(["poster", "receipt", "boring-v0"]);
+    expect(page.themeOptions()).toEqual(["poster", "receipt", "trading-card", "boring-v0"]);
     expect(page.picker.value).toBe("poster");
     expect(page.drawnCanvasStrings).toContain(title.toUpperCase());
     expect(titleFont()).toContain("Big Shoulders Display");
@@ -1282,7 +1282,7 @@ describe("studio loopback server E2E", () => {
     expect(page.drawnTexts.some((d) => d.font.includes("Geist") || d.font.includes("Instrument Serif"))).toBe(false);
 
     page.elementsById.get("btn-view-persona")!.click();
-    expect(page.themeOptions()).toEqual(["poster", "receipt", "boring-v0"]);
+    expect(page.themeOptions()).toEqual(["poster", "receipt", "trading-card", "boring-v0"]);
     expect(page.picker.value).toBe("boring-v0");
   });
 

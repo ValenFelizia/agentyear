@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { chromium, type Browser } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 import { aggregateRecap } from "../../src/domain/aggregate.js";
-import type { ProviderId, NormalizedSessionRecord, RecapReport } from "../../src/domain/types.js";
+import type { Note, NoteId, PersonaId, ProviderId, NormalizedSessionRecord, RecapReport } from "../../src/domain/types.js";
 import { startStudioServer } from "../../src/studio/server.js";
 
 const builtTemplate = new URL("../../dist/studio/template.html", import.meta.url);
@@ -101,17 +101,53 @@ function nightOwlReport(): RecapReport {
   return recap(6, sessions);
 }
 
-interface Box {
-  text: string;
-  font: string;
+interface Rect {
   left: number;
   right: number;
   top: number;
   bottom: number;
 }
 
+interface Box extends Rect {
+  text: string;
+  font: string;
+}
+
 const VIEWS = [["persona", "Persona"], ["numbers", "Numbers"], ["api-cost", "API Cost"]] as const;
 const FORMATS = ["Horizontal", "Story"] as const;
+
+// Keeps the box of every line of text, and of every solid panel behind text, of the last render.
+const RECORD_CARD = `
+  globalThis.boxes = [];
+  globalThis.panels = [];
+  const proto = CanvasRenderingContext2D.prototype;
+  const { fillText, fillRect } = proto;
+  proto.fillRect = function (x, y, w, h) {
+    // Each render starts by painting the whole card.
+    if (this.canvas.id === "card" && x === 0 && y === 0 && w === this.canvas.width && h === this.canvas.height) {
+      globalThis.boxes = [];
+      globalThis.panels = [];
+    } else if (this.canvas.id === "card" && this.getTransform().isIdentity && w > 100 && h > 30) {
+      globalThis.panels.push({ left: x, right: x + w, top: y, bottom: y + h });
+    }
+    return fillRect.call(this, x, y, w, h);
+  };
+  proto.fillText = function (text, x, y, ...rest) {
+    // The receipt stamp is drawn rotated; its own layout keeps it clear.
+    if (this.canvas.id === "card" && this.getTransform().isIdentity) {
+      const m = this.measureText(String(text));
+      // From cap height down: a tightly set title may tuck a descender above the next line's
+      // ascenders, but never into its capitals.
+      const cap = this.measureText("H").actualBoundingBoxAscent;
+      globalThis.boxes.push({
+        text: String(text), font: this.font,
+        left: x - m.actualBoundingBoxLeft, right: x + m.actualBoundingBoxRight,
+        top: y - Math.min(cap, m.actualBoundingBoxAscent), bottom: y + m.actualBoundingBoxDescent,
+      });
+    }
+    return fillText.call(this, text, x, y, ...rest);
+  };
+`;
 
 // Renders every view × format × theme of the report and returns, for each, the box of every
 // line of text the last render put on the card canvas, plus the studio's text below the card.
@@ -122,33 +158,7 @@ async function renderAll(report: RecapReport): Promise<{ cards: Record<string, B
   });
   const page = await browser!.newPage();
   try {
-    await page.addInitScript({
-      content: `
-        globalThis.boxes = [];
-        const proto = CanvasRenderingContext2D.prototype;
-        const { fillText, fillRect } = proto;
-        proto.fillRect = function (x, y, w, h) {
-          // Each render starts by painting the whole card.
-          if (this.canvas.id === "card" && x === 0 && y === 0 && w === this.canvas.width && h === this.canvas.height) globalThis.boxes = [];
-          return fillRect.call(this, x, y, w, h);
-        };
-        proto.fillText = function (text, x, y, ...rest) {
-          // The receipt stamp is drawn rotated; its own layout keeps it clear.
-          if (this.canvas.id === "card" && this.getTransform().isIdentity) {
-            const m = this.measureText(String(text));
-            // From cap height down: a tightly set title may tuck a descender above the next line's
-            // ascenders, but never into its capitals.
-            const cap = this.measureText("H").actualBoundingBoxAscent;
-            globalThis.boxes.push({
-              text: String(text), font: this.font,
-              left: x - m.actualBoundingBoxLeft, right: x + m.actualBoundingBoxRight,
-              top: y - Math.min(cap, m.actualBoundingBoxAscent), bottom: y + m.actualBoundingBoxDescent,
-            });
-          }
-          return fillText.call(this, text, x, y, ...rest);
-        };
-      `,
-    });
+    await page.addInitScript({ content: RECORD_CARD });
     await page.goto(studio.url);
     const cards: Record<string, Box[]> = {};
     const context: Record<string, string> = {};
@@ -173,10 +183,44 @@ async function renderAll(report: RecapReport): Promise<{ cards: Record<string, B
 }
 
 // Boxes may touch, never cross: a pixel absorbs antialiasing at shared edges.
-function overlaps(a: Box, b: Box): boolean {
+function overlaps(a: Rect, b: Rect): boolean {
   const e = 1;
   return a.left + e < b.right && b.left + e < a.right && a.top + e < b.bottom && b.top + e < a.bottom;
 }
+
+function crossings(boxes: Box[]): string[] {
+  const crossing: string[] = [];
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, j) => {
+    // Consecutive lines of one wrapped block share a font, and a tight display title may tuck a
+    // descender into the next line by a font-dependent pixel or two. Separate elements never may.
+    const nextLineOfSameBlock = j === 0 && a.font === b.font && b.top > a.top;
+    if (!nextLineOfSameBlock && overlaps(a, b)) crossing.push(`"${a.text}" × "${b.text}"`);
+  }));
+  return crossing;
+}
+
+// Typed by id, so a new persona or note cannot skip the trading card.
+const LONG_MODEL = "gemini-3.1-pro-preview-customtools-thinking";
+const PERSONAS: Record<PersonaId | "not-drawn-yet", [string, string]> = {
+  "daily-builder": ["Daily Builder", "365 active days and 128,456 sessions in 2026."],
+  "multi-agent-conductor": ["Multi-Agent Conductor", "You ran 2+ agents on 100% of your active days."],
+  "night-owl": ["Night Owl", "100% of your sessions with a known start hour started between 10 pm and 4 am."],
+  "early-bird": ["Early Bird", "100% of your sessions with a known start hour started between 5 am and 9 am."],
+  "relentless-shipper": ["Relentless Shipper", "A 365-day streak, and 365 active days out of 365."],
+  "weekend-warrior": ["Weekend Warrior", "100% of your active days fell on a weekend."],
+  marathoner: ["Marathoner", "Median session 11h 52m. One session logged 23h 59m of activity."],
+  sprinter: ["Sprinter", "128.4 sessions per active day, with a median of 9m 59s each."],
+  loyalist: ["Loyalist", `${LONG_MODEL} wrote 100% of your output.`],
+  "not-drawn-yet": ["Persona Added Later", "A persona without an emblem of its own."],
+};
+const NOTES: Record<NoteId, [number, string]> = {
+  "multi-agent-days": [365, "You used 2 or more agents on 365 days. Quite the ensemble."],
+  "peak-vs-typical": [1234, "Nov 18, your busiest observed day, ran 1234× a typical one. What happened there?"],
+  concentration: [91, "Just 91 days accounted for at least half your dated token usage."],
+  "model-loyalty": [100, `100% of your output came from ${LONG_MODEL}. You know what you like.`],
+  "model-hopper": [128, "128 models tried, none above 40% of your output. A true sampler."],
+  "subscription-roi": [1234, "Google AI Ultra for Business gave you 1234× what it cost, at API prices."],
+};
 
 // The demo year with five priced agents, two with partial history: every Numbers insight qualifies.
 async function fiveAgentDemo(): Promise<RecapReport> {
@@ -197,7 +241,7 @@ describe.skipIf(!browser)("cards in Chrome", () => {
     const report = await makeReport();
     expect(report.persona.id).toBe(persona);
     const { cards, context } = await renderAll(report);
-    expect(Object.keys(cards)).toHaveLength(10);
+    expect(Object.keys(cards)).toHaveLength(12);
     for (const [key, boxes] of Object.entries(cards)) {
       const texts = boxes.map((b) => b.text);
       expect(texts.join(" "), key).toMatch(/npx agentyear/);
@@ -213,14 +257,57 @@ describe.skipIf(!browser)("cards in Chrome", () => {
       for (const b of boxes) {
         expect(b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height, `${key}: "${b.text}" inside the card`).toBe(true);
       }
-      const crossing: string[] = [];
-      boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, j) => {
-        // Consecutive lines of one wrapped block share a font, and a tight display title may tuck a
-        // descender into the next line by a font-dependent pixel or two. Separate elements never may.
-        const nextLineOfSameBlock = j === 0 && a.font === b.font && b.top > a.top;
-        if (!nextLineOfSameBlock && overlaps(a, b)) crossing.push(`"${a.text}" × "${b.text}"`);
-      }));
-      expect(crossing, key).toEqual([]);
+      expect(crossings(boxes), key).toEqual([]);
+    }
+  });
+
+  it("fits every persona with every note, and with none, on both trading card formats", async () => {
+    const base = conductorReport(6);
+    const studio = await startStudioServer({
+      report: base,
+      templateHtml: existsSync(builtTemplate) ? await readFile(builtTemplate, "utf8") : undefined,
+    });
+    const page = await browser!.newPage();
+    try {
+      await page.addInitScript({ content: RECORD_CARD });
+      await page.goto(studio.url);
+      await page.waitForFunction("document.getElementById('card').dataset.view");
+      for (const [id, [title, line]] of Object.entries(PERSONAS)) {
+        for (const noteId of [...(Object.keys(NOTES) as NoteId[]), null]) {
+          const notes: Note[] = noteId === null ? [] : [{ id: noteId, value: NOTES[noteId][0], line: NOTES[noteId][1], strength: 1 }];
+          const report = {
+            ...base, notes, sessionCount: 128_456, activeDays: 365, longestStreakDays: 365,
+            totals: { ...base.totals, outputTokens: 123.45e9 }, topModel: { ...base.topModel, model: LONG_MODEL },
+          };
+          const persona = { ...base.persona, id, title, line };
+          for (const format of ["horizontal", "story"]) {
+            const key = `${id} ${noteId} ${format}`;
+            const { boxes, panels } = await page.evaluate<{ boxes: Box[]; panels: Rect[] }>(`(() => {
+              const card = CardRenderer.buildCard(${JSON.stringify(report)}, ${JSON.stringify(persona)}, false, "${format}", { right: 2, total: 3 });
+              CardRenderer.renderCard(document.getElementById("card"), card, "persona", "${format}", "trading-card");
+              return { boxes, panels };
+            })()`);
+            const texts = boxes.map((b) => b.text);
+            expect(texts, key).toContain("Guessed 2 of 3");
+            expect(texts.join(" "), key).toContain(line);
+            expect(texts.includes("Special ability"), key).toBe(noteId !== null);
+            if (noteId !== null) expect(texts.join(" "), key).toContain(NOTES[noteId][1]);
+            // A note without a name of its own falls back to this one.
+            expect(texts, key).not.toContain("FIELD NOTE");
+            expect(texts.filter((t) => t.endsWith("…")), `${key}: clipped`).toEqual([]);
+            expect(crossings(boxes), key).toEqual([]);
+            const [stock, ...bands] = panels;
+            for (const b of boxes) {
+              const inside = (p: Rect) => b.left >= p.left && b.right <= p.right && b.top >= p.top && b.bottom <= p.bottom;
+              expect(inside(stock!), `${key}: "${b.text}" inside the card`).toBe(true);
+              expect(bands.every((p) => inside(p) || !overlaps(b, p)), `${key}: "${b.text}" clear of the band's edge`).toBe(true);
+            }
+          }
+        }
+      }
+    } finally {
+      await page.close();
+      await studio.close();
     }
   });
 });

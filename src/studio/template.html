@@ -266,6 +266,7 @@
         visibleNotes,
         evidenceTitle,
         receiptEvidenceText,
+        tradingStats,
         showsTopModels,
       } = CardRenderer;
 
@@ -326,7 +327,7 @@
         if (state.view === "api-cost") {
           return buildApiCostCard(state.report, currentPersona());
         }
-        return buildCard(state.report, currentPersona(), state.hideUsd, state.format);
+        return buildCard(state.report, currentPersona(), state.hideUsd, state.format, state.quizScore || null);
       }
 
       const themePicker = document.getElementById("theme-picker");
@@ -883,6 +884,23 @@
             ["Footer", cardFooterText(card, "THANK YOU · ")],
           ]));
         }
+        if (activeTheme() === "trading-card") {
+          const stats = tradingStats(card);
+          return [
+            ["Persona", card.persona.title],
+            ["Persona line", card.persona.line],
+          ].concat(
+            card.ability ? [["Special ability", card.ability.name + (card.ability.power ? ", " + card.ability.power : "") + ": " + card.ability.line]] : [],
+            stats.row,
+            [stats.topModel],
+            card.quiz ? [["Quiz score", card.quiz]] : [],
+            [
+              ["Edition", String(card.year)],
+              ["Date span", card.span],
+              ["Footer", cardFooterText(card)],
+            ],
+          );
+        }
         return [
           ["Persona", card.persona.title],
           ["Persona line", card.persona.line],
@@ -902,10 +920,12 @@
       function cardModelLabels(card) {
         if (state.view !== "persona") return [];
         const labels = [];
+        const theme = activeTheme();
+        if (theme === "trading-card") return state.report.topModel ? [state.report.topModel.model] : [];
         const ev = card.persona.evidence;
         if (ev && ev.kind === "agent-models") (ev.models || []).slice(0, 5).forEach(function (m) { labels.push(m.model); });
         if (state.report.topModel) labels.push(state.report.topModel.model);
-        const showsList = activeTheme() === "receipt" ? showsTopModels(card) : card.persona.id === "multi-agent-conductor";
+        const showsList = theme === "receipt" ? showsTopModels(card) : card.persona.id === "multi-agent-conductor";
         if (showsList) card.topModels.forEach(function (m) { labels.push(m.model); });
         return labels.filter(function (m, i) { return labels.indexOf(m) === i; });
       }
