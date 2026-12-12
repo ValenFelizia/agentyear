@@ -213,10 +213,29 @@ const CardRenderer = (function () {
       // falls through to the next qualifying note, so a hidden note never leaves the slot empty.
       function noteFor(report, persona, hideUsd) {
         const note = visibleNotes(report, hideUsd).find(function (n) { return n.restates !== persona.id; });
-        return note ? note.line : null;
+        return note || null;
       }
 
-      function buildCard(report, persona, hideUsd, format) {
+      // A note played as the character's ability: a name, the note's own number and its line.
+      const ABILITIES = {
+        "multi-agent-days": { name: "Double Booked", power: function (v) { return fmtDays(v); } },
+        "peak-vs-typical": { name: "Red Letter Day", power: function (v) { return fmtRatio(v) + "×"; } },
+        "concentration": { name: "Crunch Time", power: function (v) { return fmtDays(v); } },
+        "model-loyalty": { name: "House Favorite", power: function (v) { return Math.floor(num(v)) + "%"; } },
+        "model-hopper": { name: "Sampler", power: function (v) { return fmtCount(v) + " models"; } },
+        "subscription-roi": { name: "Season Pass", power: function (v) { return fmtRatio(v) + "×"; } },
+      };
+      function fmtDays(v) {
+        return fmtCount(v) + (Math.round(num(v)) === 1 ? " day" : " days");
+      }
+      function abilityFrom(note) {
+        if (!note) return null;
+        const ability = ABILITIES[note.id];
+        return { name: ability ? ability.name : "Field Note", power: ability ? ability.power(note.value) : "", line: note.line };
+      }
+
+      // `quizScore` is { right, total } once the studio's persona quiz has been played.
+      function buildCard(report, persona, hideUsd, format, quizScore) {
         const providers = Array.isArray(report.providers) ? report.providers.filter(function (p) { return num(p.share) > 0; }) : [];
         const activity = [
           ["Sessions", fmtCount(report.sessionCount)],
@@ -228,6 +247,7 @@ const CardRenderer = (function () {
         ];
         const stats = activity.slice();
         const money = buildReceiptMoney(report, hideUsd);
+        const note = noteFor(report, persona, hideUsd);
         if (!hideUsd) stats.push(["Est. API value", fmtUsd(report.costUsd) ?? "—"]);
         if (!hideUsd && format === "story") stats.push(["Cache savings", fmtUsd(report.cacheSavingsUsd) ?? "—"]);
         return {
@@ -245,7 +265,9 @@ const CardRenderer = (function () {
           topModels: (Array.isArray(report.models) ? report.models : []).slice(0, 3).map(function (m) {
             return { model: m.model, share: num(m.share) };
           }),
-          note: noteFor(report, persona, hideUsd),
+          note: note ? note.line : null,
+          ability: abilityFrom(note),
+          quiz: quizScore ? "Guessed " + fmtCount(quizScore.right) + " of " + fmtCount(quizScore.total) : null,
           coverage: buildCoverage(report),
           footnote: cardFootnote(report, "persona"),
         };
@@ -2297,6 +2319,552 @@ const CardRenderer = (function () {
           Object.assign({}, statO, { lineHeight: Math.min(statO.lineHeight, evRoom / 5) }));
       }
 
+      // ---------- trading card theme ----------
+
+      // Catmull-Rom through `pts`, `n` steps a span.
+      function splinePoints(pts, n) {
+        const out = [];
+        for (let i = 0; i < pts.length - 1; i += 1) {
+          const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[Math.min(pts.length - 1, i + 2)];
+          for (let k = 0; k < n; k += 1) {
+            const t = k / n;
+            out.push([0, 1].map(function (j) {
+              return 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t);
+            }));
+          }
+        }
+        out.push(pts[pts.length - 1]);
+        return out;
+      }
+      // Emblems are block prints in a box 1000 wide centred on 0,0: ink, opaque white (`tint`), an accent
+      // overprint (`mid`) and one part struck in foil.
+      function blockPrint(ctx, inks) {
+        const e = {
+          ctx: ctx, ink: inks.ink, tint: inks.tint, mid: inks.mid, foil: inks.foil,
+          fill: function (d, color) { ctx.fillStyle = color; ctx.fill(new Path2D(d)); },
+          line: function (d, w, color) { ctx.lineWidth = w; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = color; ctx.stroke(new Path2D(d)); },
+          oval: function (x, y, rx, ry, color, turn) { ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, turn || 0, 0, Math.PI * 2); ctx.fill(); },
+          // A limb: a smooth line through `pts` that narrows from w0 to w1.
+          limb: function (pts, w0, w1, color) {
+            const s = splinePoints(pts, 14), left = [], right = [];
+            s.forEach(function (p, i) {
+              const a = s[Math.max(0, i - 1)], b = s[Math.min(s.length - 1, i + 1)];
+              const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, w = (w0 + (w1 - w0) * i / (s.length - 1)) / 2;
+              const nx = -(b[1] - a[1]) / len * w, ny = (b[0] - a[0]) / len * w;
+              left.push([p[0] + nx, p[1] + ny]);
+              right.unshift([p[0] - nx, p[1] - ny]);
+            });
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            left.concat(right).forEach(function (p, i) { if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]); });
+            ctx.closePath();
+            ctx.fill();
+            e.oval(s[0][0], s[0][1], w0 / 2, w0 / 2, color);
+            e.oval(s[s.length - 1][0], s[s.length - 1][1], w1 / 2, w1 / 2, color);
+            return s;
+          },
+          both: function (fn) { fn(); ctx.save(); ctx.scale(-1, 1); fn(); ctx.restore(); },
+          inside: function (d, fn) { ctx.save(); ctx.clip(new Path2D(d)); fn(); ctx.restore(); },
+        };
+        return e;
+      }
+      const TRADING_EMBLEMS = {
+        "night-owl": function (e) {
+          e.oval(0, -60, 430, 430, e.tint);
+          const body = "M-205,-430 C-150,-350 -80,-335 0,-335 C80,-335 150,-350 205,-430 C240,-330 255,-270 248,-190 C330,-60 330,200 190,340 C120,400 60,410 0,410 C-60,410 -120,400 -190,340 C-330,200 -330,-60 -248,-190 C-255,-270 -240,-330 -205,-430Z";
+          e.fill(body, e.ink);
+          e.inside("M0,-60 C150,-60 175,60 165,170 C155,300 80,385 0,385 C-80,385 -155,300 -165,170 C-175,60 -150,-60 0,-60Z", function () {
+            for (let r = 0; r < 7; r += 1) for (let c = -3; c <= 3; c += 1) {
+              const x = c * 74 + (r % 2 ? 37 : 0), y = 10 + r * 58;
+              e.line("M" + (x - 30) + "," + y + " a30,34 0 0 0 60,0", 11, e.tint);
+            }
+          });
+          e.both(function () {
+            e.line("M208,-20 C262,80 250,220 190,310", 10, e.tint);
+            e.line("M246,0 C286,90 278,190 238,262", 10, e.tint);
+            e.oval(107, -195, 122, 122, e.tint);
+            for (let i = 0; i < 22; i += 1) {
+              const a = i / 22 * Math.PI * 2;
+              e.line("M" + (107 + Math.cos(a) * 96) + "," + (-195 + Math.sin(a) * 96) + " L" + (107 + Math.cos(a) * 112) + "," + (-195 + Math.sin(a) * 112), 7, e.ink);
+            }
+            e.oval(107, -195, 84, 84, e.ink);
+            e.oval(107, -195, 74, 74, e.foil);
+            e.oval(100, -190, 40, 40, e.ink);
+            e.oval(88, -205, 11, 11, e.tint);
+          });
+          e.fill("M0,-165 L36,-105 C28,-70 12,-48 0,-36 C-12,-48 -28,-70 -36,-105Z", e.mid);
+          e.limb([[-470, 440], [-160, 420], [180, 428], [470, 400]], 44, 26, e.ink);
+          e.both(function () { [58, 92, 126].forEach(function (x) { e.oval(x, 408, 15, 34, e.mid); }); });
+          e.fill("M330,395 C350,330 420,320 450,330 C440,375 400,405 330,395Z M-350,445 C-390,400 -460,395 -480,410 C-460,450 -410,470 -350,445Z", e.ink);
+        },
+        "early-bird": function (e) {
+          e.inside("M-520,-520H520V390H-520Z", function () {
+            e.oval(0, 390, 370, 370, e.tint);
+            for (let i = 1; i < 18; i += 1) {
+              const a = Math.PI + i / 18 * Math.PI, r1 = 405, r2 = i % 2 ? 470 : 530;
+              e.line("M" + Math.cos(a) * r1 + "," + (390 + Math.sin(a) * r1) + " L" + Math.cos(a) * r2 + "," + (390 + Math.sin(a) * r2), 12, e.ink);
+            }
+          });
+          e.line("M-480,396H480", 16, e.ink);
+          e.line("M-300,432H330 M-140,466H190", 12, e.ink);
+          e.line("M-20,230 L-40,390 M60,230 L70,390", 17, e.ink);
+          e.line("M-100,392 L-40,372 L10,392 M20,392 L70,372 L125,392", 15, e.ink);
+          e.fill("M235,-215 C215,-330 70,-365 -5,-270 C-50,-205 -130,-130 -235,-50 L-455,70 C-462,100 -440,125 -410,128 L-235,120 C-165,250 30,315 160,215 C265,130 275,0 245,-95Z", e.ink);
+          e.fill("M245,-95 C275,0 265,130 160,215 C100,255 45,262 -10,255 C130,190 170,40 130,-110 C165,-85 205,-80 245,-95Z", e.mid);
+          e.fill("M-150,-50 C-30,-80 75,-25 70,65 C20,150 -120,160 -285,115 C-200,85 -160,25 -150,-50Z", e.tint);
+          e.line("M-112,-10 C-40,-25 20,10 32,52 M-135,40 C-70,30 -20,55 -5,90 M-170,85 C-120,80 -80,90 -60,118", 11, e.ink);
+          e.oval(128, -232, 34, 34, e.tint);
+          e.oval(134, -232, 18, 18, e.ink);
+          e.fill("M226,-240 C280,-230 330,-200 352,-176 L238,-160Z M236,-148 L330,-146 C300,-115 265,-108 240,-112Z", e.ink);
+          e.line("M286,-160 C360,-130 320,-70 372,-52 C430,-32 400,40 448,48", 40, e.ink);
+          e.line("M286,-160 C360,-130 320,-70 372,-52 C430,-32 400,40 448,48", 26, e.foil);
+        },
+        "multi-agent-conductor": function (e) {
+          e.oval(0, -60, 430, 430, e.tint);
+          const arms = [
+            [[150, 0], [270, 10], [330, -90], [318, -230], [352, -300]],
+            [[150, 50], [320, 90], [430, 30], [425, -90], [370, -105], [372, -50]],
+            [[120, 90], [260, 200], [400, 210], [440, 110], [385, 80], [360, 125]],
+            [[60, 110], [130, 290], [270, 380], [400, 330], [390, 265], [335, 275]],
+          ];
+          e.line("M318,-246 L476,-470", 24, e.ink);
+          e.line("M318,-246 L476,-470", 12, e.foil);
+          [1, -1].forEach(function (side) {
+            e.ctx.save();
+            e.ctx.scale(side, 1);
+            arms.forEach(function (a, k) {
+              const s = e.limb(a, 92, 24, e.ink);
+              s.forEach(function (p, i) {
+                if (i < 12 || i % 6 !== 0 || i > s.length - 6) return;
+                const n = s[i + 1], len = Math.hypot(n[0] - p[0], n[1] - p[1]) || 1, w = 34 * (1 - i / s.length) ;
+                const r = 12 * (1 - i / s.length) + 4;
+                e.oval(p[0] - (n[1] - p[1]) / len * -w * 0.55, p[1] + (n[0] - p[0]) / len * -w * 0.55, r, r, e.tint);
+              });
+            });
+            e.ctx.restore();
+          });
+          e.fill("M0,-445 C195,-445 270,-290 240,-140 C225,-65 190,-20 185,60 C150,160 70,180 0,180 C-70,180 -150,160 -185,60 C-190,-20 -225,-65 -240,-140 C-270,-290 -195,-445 0,-445Z", e.ink);
+          e.line("M-150,-330 C-120,-380 -70,-400 -30,-405", 13, e.tint);
+          e.oval(-165, -270, 11, 11, e.tint);
+          e.both(function () {
+            e.oval(98, -95, 62, 62, e.tint);
+            e.fill("M56,-110 H140 V-80 H56Z", e.ink);
+            e.line("M40,-182 C80,-205 125,-200 160,-170", 13, e.tint);
+            e.fill("M0,62 L118,10 L118,132 L0,82Z", e.tint);
+            e.line("M44,64 L92,48 M44,80 L92,96", 8, e.ink);
+          });
+          e.fill("M-26,42 H26 V102 H-26Z", e.mid);
+        },
+        "relentless-shipper": function (e) {
+          e.line("M-480,400H480", 16, e.ink);
+          e.line("M-400,436H-120 M-60,436H60 M130,436H420 M-260,470H-40 M30,470H300", 12, e.ink);
+          const t = e.ctx;
+          t.save();
+          t.translate(-30, -205);
+          t.rotate(-0.07);
+          e.fill("M-290,-215H290V195H-290Z", e.ink);
+          e.fill("M-270,-195H270V175H-270Z", e.tint);
+          e.fill("M-270,-70H270V-56H-270Z M-270,50H270V64H-270Z", e.ink);
+          e.line("M-240,-165h60 M-150,-130h90 M110,-160h110 M-230,-20h70 M140,10h80 M-210,100h80 M-90,135h50 M120,110h100 M170,145h50", 8, e.mid);
+          e.fill("M-52,-215H52V195H-52Z", e.ink);
+          e.fill("M-38,-215H38V195H-38Z", e.foil);
+          e.fill("M150,-30 l45,-55 l45,55 h-28 v60 h-34 v-60Z", e.ink);
+          t.restore();
+          [[[-60, 110], [-170, 60], [-250, 250], [-330, 395]], [[-20, 120], [-70, 210], [-60, 300], [-130, 395]], [[30, 120], [90, 220], [60, 300], [120, 395]],
+            [[70, 100], [170, 190], [190, 300], [270, 395]], [[-30, 110], [-130, 160], [-160, 280], [-230, 395]], [[50, 110], [120, 170], [140, 290], [200, 395]]].forEach(function (l) { e.limb(l, 30, 15, e.ink); });
+          e.oval(-255, 105, 165, 108, e.ink, 0.28);
+          e.line("M-345,18 C-300,60 -300,140 -345,185 M-275,15 C-225,70 -225,160 -270,212 M-205,40 C-165,90 -165,160 -198,205", 11, e.tint);
+          e.oval(-95, 100, 34, 30, e.ink);
+          e.oval(10, 85, 105, 66, e.ink, -0.1);
+          e.oval(195, 70, 108, 88, e.ink, 0.2);
+          e.oval(232, 45, 28, 28, e.tint);
+          e.oval(238, 47, 14, 14, e.ink);
+          e.line("M180,118 C205,128 235,122 255,108", 9, e.tint);
+          e.limb([[285, 105], [335, 130], [325, 175]], 26, 10, e.ink);
+          e.limb([[235, 0], [300, -90], [390, -80], [450, -20]], 20, 12, e.ink);
+          e.limb([[200, -10], [290, -140], [390, -170], [470, -120]], 20, 12, e.ink);
+        },
+        "weekend-warrior": function (e) {
+          e.oval(0, -20, 400, 400, e.tint);
+          // Seven ridges a horn, one per weekday; the weekend pair is struck in foil.
+          e.both(function () {
+            e.fill("M90,-150 C170,-185 260,-150 300,-85 C230,-70 150,-70 95,-95Z", e.ink);
+            e.line("M140,-130 C185,-140 230,-125 260,-100", 9, e.mid);
+            const cx = 268, cy = -70, at = function (u, k) {
+              const a = (-150 + u * 350) * Math.PI / 180, r = 220 - u * 100, w = 72 * (1 - u * 0.72);
+              return (cx + Math.cos(a) * (r + k * w) * 0.95) + "," + (cy + Math.sin(a) * (r + k * w));
+            };
+            for (let i = 0; i < 7; i += 1) {
+              const u0 = i / 7, u1 = (i + 1) / 7, pad = 0.008;
+              [[-1.18, 0, e.ink], [-0.8, pad, i >= 5 ? e.foil : e.ink]].forEach(function (layer) {
+                const outer = [], inner = [];
+                for (let k = 0; k <= 8; k += 1) {
+                  const u = u0 + layer[1] + (u1 - u0 - 2 * layer[1]) * k / 8;
+                  outer.push(at(u, -layer[0]));
+                  inner.unshift(at(u, layer[0]));
+                }
+                e.fill("M" + outer.concat(inner).join("L") + "Z", layer[2]);
+              });
+              if (i < 5) e.line("M" + at(u1, -0.95) + "L" + at(u1, 0.95), 10, e.tint);
+              if (i < 5) e.line("M" + at((u0 + u1) / 2, -0.5) + "L" + at((u0 + u1) / 2, 0.5), 7, e.tint);
+            }
+          });
+          e.fill("M-125,-215 C-70,-260 70,-260 125,-215 C150,-110 115,20 100,150 C112,215 92,300 60,335 C30,362 -30,362 -60,335 C-92,300 -112,215 -100,150 C-115,20 -150,-110 -125,-215Z", e.ink);
+          [[-95, -235, 50], [95, -235, 50], [-45, -275, 56], [45, -275, 56], [0, -215, 60], [-60, -190, 44], [60, -190, 44]].forEach(function (c) {
+            e.oval(c[0], c[1], c[2], c[2], e.ink);
+            e.ctx.lineWidth = 11; e.ctx.strokeStyle = e.tint; e.ctx.beginPath(); e.ctx.arc(c[0], c[1], c[2] * 0.55, 0.4, 5); e.ctx.stroke();
+          });
+          e.both(function () {
+            e.fill("M42,-70 C62,-105 100,-108 122,-88 C112,-52 72,-40 42,-70Z", e.tint);
+            e.fill("M62,-84 H106 V-66 H62Z", e.ink);
+            e.line("M44,-20 C56,60 58,120 52,190", 10, e.tint);
+            e.line("M14,268 C30,240 52,232 72,240", 12, e.tint);
+          });
+          e.line("M0,275 V312 M-34,318 C-15,330 15,330 34,318", 10, e.tint);
+          e.fill("M-34,352 C-26,400 -10,440 0,470 C10,440 26,400 34,352Z", e.ink);
+        },
+        "marathoner": function (e) {
+          e.inside("M-520,-520H520V330H-520Z", function () { e.oval(-20, -40, 415, 415, e.tint); });
+          e.line("M-480,330H480", 16, e.ink);
+          e.line("M-420,366H-260 M-200,366H40 M110,366H200 M260,366H420 M-300,400H-80 M0,400H260", 12, e.ink);
+          e.limb([[-320, 150], [-400, 190], [-450, 180]], 46, 10, e.ink);
+          [[-235, 160], [185, 160]].forEach(function (p) {
+            e.fill("M" + (p[0] - 75) + "," + p[1] + " h150 c5,70 20,110 35,168 h-175 c-5,-50 -10,-110 -10,-168Z", e.ink);
+            [0, 34, 68].forEach(function (d) { e.line("M" + (p[0] + 28 + d) + ",326 v-24", 9, e.tint); });
+            e.line("M" + (p[0] - 35) + ",215 h20 M" + (p[0] + 15) + ",235 h22 M" + (p[0] - 15) + ",262 h20", 9, e.tint);
+          });
+          e.limb([[250, 140], [350, 90], [395, -20]], 130, 92, e.ink);
+          e.fill("M335,-60 C340,-140 440,-160 490,-95 C515,-55 500,-20 460,-10 C420,10 350,10 335,-60Z", e.ink);
+          e.oval(432, -84, 22, 22, e.tint);
+          e.oval(437, -84, 11, 11, e.ink);
+          e.line("M500,-52 C470,-42 450,-42 428,-50 M318,60 C345,75 370,72 392,55 M300,100 C330,118 362,115 385,96", 9, e.tint);
+          const shell = "M-375,165 C-390,-290 270,-330 318,165Z";
+          e.fill(shell, e.ink);
+          const scute = function (pts, color, inner) {
+            e.fill("M" + pts.join("L") + "Z", color);
+            if (inner) {
+              const c = [0, 1].map(function (j) { return pts.reduce(function (s, p) { return s + p[j]; }, 0) / pts.length; });
+              [0.66, 0.36].forEach(function (k) {
+                e.line("M" + pts.map(function (p) { return [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k]; }).join("L") + "Z", 8, e.ink);
+              });
+            }
+          };
+          e.inside("M-352,108 C-345,-262 235,-300 292,108Z", function () {
+            scute([[-115, -165], [50, -165], [110, -45], [50, 70], [-115, 70], [-175, -45]], e.foil, true);
+            scute([[-400, -50], [-195, -50], [-135, 70], [-170, 130], [-400, 130]], e.tint, true);
+            scute([[130, -50], [400, -50], [400, 130], [105, 130], [70, 70]], e.tint, true);
+            scute([[-400, -70], [-192, -66], [-130, -180], [-190, -290], [-400, -290]], e.mid, true);
+            scute([[127, -66], [400, -70], [400, -290], [120, -290], [66, -180]], e.mid, true);
+            scute([[-115, -185], [50, -185], [110, -300], [-175, -300]], e.tint, false);
+            scute([[-118, 90], [52, 90], [80, 140], [-150, 140]], e.mid, false);
+          });
+          e.fill("M-400,120 H345 C352,150 340,182 315,190 H-370 C-398,182 -408,150 -400,120Z", e.ink);
+          for (let x = -365; x < 310; x += 76) e.fill("M" + x + ",138 h58 l-8,34 h-58Z", e.tint);
+        },
+        "sprinter": function (e) {
+          e.fill("M-500,-190H-120L-140,-168H-500Z M-500,-110H-250L-270,-88H-500Z M-500,-30H-340L-355,-8H-500Z", e.foil);
+          e.line("M-480,330H-200 M-130,330H300 M360,330H480 M-380,366H-60 M20,366H250", 13, e.ink);
+          e.limb([[-200, 60], [-310, 150], [-390, 130], [-490, 210]], 70, 26, e.mid);
+          e.limb([[180, 0], [290, 90], [390, 80], [480, 130]], 60, 24, e.mid);
+          e.fill("M300,-190 C290,-290 190,-420 85,-440 C60,-400 140,-240 245,-165Z", e.mid);
+          e.fill("M-330,30 C-320,-110 -190,-160 -60,-130 C30,-110 110,-120 190,-180 C225,-240 320,-265 375,-215 C415,-195 438,-160 432,-125 C425,-90 395,-72 350,-75 C320,-70 290,-40 270,10 C245,80 180,110 90,90 C0,75 -60,80 -120,130 C-200,180 -320,150 -330,30Z", e.ink);
+          e.limb([[-220, 80], [-280, 190], [-380, 190], [-490, 290]], 120, 28, e.ink);
+          e.limb([[190, 30], [260, 130], [370, 150], [475, 220]], 80, 24, e.ink);
+          e.fill("M305,-215 C250,-300 80,-365 -40,-325 C-50,-285 90,-185 250,-145Z", e.ink);
+          e.fill("M235,-222 C170,-280 60,-315 -5,-304 C20,-270 120,-215 225,-195Z", e.tint);
+          e.oval(-350, -20, 44, 38, e.tint);
+          e.oval(345, -160, 26, 26, e.tint);
+          e.oval(351, -158, 14, 14, e.ink);
+          e.line("M-265,-10 C-250,-75 -170,-95 -110,-60 C-60,-25 -70,50 -130,90 M60,-85 C20,-50 10,10 35,50 M120,-95 C80,-60 70,10 95,55", 11, e.tint);
+          e.oval(428, -158, 13, 11, e.tint);
+          e.line("M385,-98 C400,-95 412,-98 422,-108", 8, e.tint);
+        },
+        "loyalist": function (e) {
+          e.oval(20, -60, 430, 430, e.tint);
+          e.limb([[-210, 390], [-380, 380], [-440, 270], [-390, 170]], 70, 22, e.ink);
+          e.fill("M-30,-400 C50,-450 150,-430 195,-355 C240,-335 300,-325 345,-310 C375,-298 375,-235 340,-218 C300,-200 240,-195 205,-190 C175,-165 170,-130 180,-80 C205,20 200,110 192,200 L196,375 C225,385 255,395 255,425 C255,440 245,444 225,444 H95 L88,240 C70,320 45,350 42,392 C70,396 90,412 86,432 C84,442 76,444 60,444 H-200 C-330,430 -345,280 -275,160 C-215,65 -130,-20 -112,-130 C-108,-230 -110,-345 -30,-400Z", e.ink);
+          e.line("M42,385 C-20,370 -40,290 10,220 C40,175 80,170 92,240", 12, e.tint);
+          e.line("M-190,130 C-120,90 -40,100 0,150 M130,40 V190", 10, e.tint);
+          e.fill("M-20,-385 C-105,-375 -165,-250 -140,-110 C-70,-85 20,-170 55,-310 C45,-350 15,-380 -20,-385Z", e.mid);
+          e.line("M-20,-385 C-105,-375 -165,-250 -140,-110 C-70,-85 20,-170 55,-310", 11, e.tint);
+          e.oval(145, -322, 24, 24, e.tint);
+          e.oval(151, -320, 13, 13, e.ink);
+          e.oval(352, -290, 34, 28, e.ink);
+          e.line("M340,-235 C300,-225 270,-228 235,-245", 10, e.tint);
+          e.limb([[-112, -70], [30, -40], [182, -105]], 44, 44, e.tint);
+          e.limb([[-112, -70], [30, -40], [182, -105]], 20, 20, e.mid);
+          e.oval(95, 2, 58, 58, e.ink);
+          e.oval(95, 2, 47, 47, e.foil);
+          e.line("M-480,448H480", 16, e.ink);
+        },
+        "daily-builder": function (e) {
+          const hex = function (q, r, k) {
+            const R = 120, x = R * Math.sqrt(3) * (q + r / 2), y = R * 1.5 * r, p = [];
+            for (let i = 0; i < 6; i += 1) { const a = Math.PI / 3 * i - Math.PI / 2; p.push([x + Math.cos(a) * R * k, y + Math.sin(a) * R * k]); }
+            return "M" + p.join("L") + "Z";
+          };
+          const cells = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1], [2, 0], [-2, 0], [2, -1], [-2, 1], [1, 1], [-1, -1], [2, -2], [-2, 2], [0, 2], [0, -2], [1, -2], [-1, 2]];
+          cells.forEach(function (c) { e.fill(hex(c[0], c[1], 1.03), e.ink); });
+          cells.forEach(function (c, i) { e.fill(hex(c[0], c[1], 0.9), [7, 13, 14].indexOf(i) >= 0 ? e.foil : [8, 16, 15].indexOf(i) >= 0 ? e.mid : e.tint); });
+          e.both(function () {
+            e.limb([[60, -60], [170, -130], [200, -250]], 24, 12, e.ink);
+            e.limb([[70, -20], [220, 30], [280, 130]], 24, 12, e.ink);
+            e.limb([[60, 20], [170, 130], [190, 290]], 26, 12, e.ink);
+            e.limb([[35, -290], [70, -370], [140, -410]], 18, 12, e.ink);
+            [[200, -90, 215, 84, -0.35], [165, 35, 150, 58, 0.45]].forEach(function (w) {
+              e.oval(w[0], w[1], w[2], w[3], e.ink, w[4]);
+              e.oval(w[0], w[1], w[2] - 14, w[3] - 14, e.tint, w[4]);
+            });
+            e.line("M60,-60 C170,-130 270,-160 370,-150 M80,-50 C190,-80 290,-100 380,-130 M60,0 C130,40 200,80 270,95", 8, e.ink);
+          });
+          const ab = "M0,-60 C130,-60 165,90 130,220 C100,320 45,385 0,420 C-45,385 -100,320 -130,220 C-165,90 -130,-60 0,-60Z";
+          e.fill(ab, e.ink);
+          e.inside(ab, function () { [50, 135, 220, 300].forEach(function (y) { e.line("M-170," + (y - 14) + " Q0," + (y + 42) + " 170," + (y - 14), 32, e.mid); }); });
+          e.oval(0, -120, 118, 112, e.ink);
+          e.line("M-60,-170 l14,22 M-20,-190 l8,26 M25,-190 l-4,26 M64,-168 l-12,22 M-72,-110 l20,12 M72,-110 l-20,12 M-30,-130 l8,22 M34,-130 l-8,22 M0,-95 v24", 8, e.mid);
+          e.oval(0, -255, 88, 62, e.ink);
+          e.both(function () { e.oval(56, -262, 22, 34, e.tint, -0.3); });
+        },
+      };
+      // A persona without its own animal yet.
+      const UNHATCHED_EMBLEM = function (e) {
+        e.oval(0, -40, 430, 430, e.mid);
+        const egg = "M0,-400 C170,-400 290,-130 290,90 C290,290 160,400 0,400 C-160,400 -290,290 -290,90 C-290,-130 -170,-400 0,-400Z";
+        e.fill(egg, e.tint);
+        e.line(egg, 22, e.ink);
+        [[-150, -120, 18], [-60, -260, 13], [90, -200, 20], [160, 20, 14], [-190, 120, 22], [-40, 250, 16], [120, 230, 24], [30, 330, 11], [-120, 10, 10], [60, -300, 9], [-110, 300, 12], [200, 150, 10]].forEach(function (s) { e.oval(s[0], s[1], s[2], s[2] * 1.25, e.ink, 0.4); });
+        e.line("M-275,10 L-170,70 L-110,-10 L-20,80 L60,-20 L130,60 L195,-10 L280,40", 34, e.ink);
+        e.line("M-275,10 L-170,70 L-110,-10 L-20,80 L60,-20 L130,60 L195,-10 L280,40", 16, e.foil);
+        e.line("M-480,406H480", 16, e.ink);
+      };
+
+      // The accent is the card stock; everything else is mixed from it, so each persona is its own colourway.
+      function tradingInks(ctx, card) {
+        const a = card.persona.accent;
+        return { stock: a, ink: mix(a, "#17130f", 0.1), tint: mix(a, "#ffffff", 0.16), mid: mix(a, "#3a2418", 0.68), foil: foilPattern(ctx, receiptSeed(card)) };
+      }
+
+      // Hot-stamped foil: diagonal bands that tile without a seam, under a fine diffraction hatch.
+      const FOIL_BANDS = ["#fdfcf7", "#c3c8ca", "#ffffff", "#d6c3ea", "#f8e6ae", "#aadfe2", "#ffffff", "#bcc2c6", "#f7cdd6", "#fdfcf7"];
+      function foilPattern(ctx, seed) {
+        const size = 480;
+        const sheet = document.createElement("canvas");
+        sheet.width = size;
+        sheet.height = size;
+        const c = sheet.getContext("2d");
+        const rand = seededRandom(seed);
+        const stops = FOIL_BANDS.map(function (_, i) {
+          return i === 0 || i === FOIL_BANDS.length - 1 ? i / (FOIL_BANDS.length - 1) : (i + (rand() - 0.5) * 0.7) / (FOIL_BANDS.length - 1);
+        });
+        const bands = c.createLinearGradient(0, 0, size, size);
+        [0, 0.5].forEach(function (half) {
+          FOIL_BANDS.forEach(function (color, i) { bands.addColorStop(half + stops[i] / 2, color); });
+        });
+        c.fillStyle = bands;
+        c.fillRect(0, 0, size, size);
+        c.strokeStyle = "rgba(255,255,255,0.5)";
+        c.lineWidth = 1.5;
+        for (let d = -size; d < size; d += 8) {
+          c.beginPath();
+          c.moveTo(d, size);
+          c.lineTo(d + size, 0);
+          c.stroke();
+        }
+        return ctx.createPattern(sheet, "repeat");
+      }
+
+      // Uncoated stock: flecks of fibre in the paper, and pinholes where the ink did not take.
+      function drawFlecks(ctx, rand, x, y, w, h, perFleck, color, maxAlpha) {
+        const n = Math.round((w * h) / perFleck);
+        for (let i = 0; i < n; i += 1) {
+          ctx.globalAlpha = maxAlpha * (0.3 + 0.7 * rand());
+          ctx.fillStyle = color;
+          ctx.fillRect(x + rand() * w, y + rand() * h, 1 + rand() * 1.6, 1 + rand() * 1.6);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function drawEmblem(ctx, card, inks, cx, cy, size) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(size / 1040, size / 1040);
+        (TRADING_EMBLEMS[card.persona.id] || UNHATCHED_EMBLEM)(blockPrint(ctx, inks));
+        ctx.restore();
+      }
+
+      // The largest size, down to minSize, at which `str` wraps into maxLines of o.maxWidth. Past that the
+      // last line takes the rest and draw() ellipsizes it.
+      function fitLines(ctx, str, o, maxLines, minSize) {
+        for (let size = o.size; ; size -= 0.5) {
+          const fitted = Object.assign({}, o, { size: size, lineHeight: size * 1.28 });
+          const lines = wrap(ctx, str, o.maxWidth, fitted);
+          const fits = lines.length <= maxLines && lines.every(function (l) { return width(ctx, l, fitted) <= o.maxWidth; });
+          if (fits) return { o: fitted, lines: wrapBalanced(ctx, str, o.maxWidth, fitted) };
+          if (size <= minSize) return { o: fitted, lines: lines.slice(0, maxLines - 1).concat(lines.slice(maxLines - 1).join(" ")) };
+        }
+      }
+      function drawLines(ctx, block, x, top) {
+        block.lines.forEach(function (l, i) { draw(ctx, l, x, top + i * block.o.lineHeight, block.o); });
+        return block.lines.length * block.o.lineHeight;
+      }
+
+      // The numbers this theme prints: a row of four and the top model under it.
+      const TRADING_STATS = ["Sessions", "Active days", "Best streak"];
+      function tradingStats(card) {
+        return {
+          row: [["Output tokens", card.hero]].concat(card.activityStats.filter(function (s) { return TRADING_STATS.indexOf(s[0]) >= 0; })),
+          topModel: card.activityStats.find(function (s) { return s[0] === "Top model"; }),
+        };
+      }
+
+      // Everything under the character's name, laid out upward from box.bottom. Returns where it starts.
+      function drawTradingPanel(ctx, card, inks, box, s) {
+        const X = box.x, R = box.r, w = R - X;
+        const small = { size: s.small, weight: 500, color: inks.ink, lineHeight: s.small * 1.3 };
+        const bold = Object.assign({}, small, { weight: 600 });
+        const stats = tradingStats(card);
+
+        let y = box.bottom - small.lineHeight;
+        const left = draw(ctx, "npx agentyear", X, y, bold);
+        const right = draw(ctx, card.span, R, y, Object.assign({}, small, { align: "right" }));
+        if (card.footnote) draw(ctx, card.footnote, (X + left + R - right) / 2, y, Object.assign({}, small, { align: "center" }));
+
+        const model = { size: s.model, weight: 500, color: inks.ink, lineHeight: s.model * 1.3 };
+        y -= s.gap * 0.7 + model.lineHeight;
+        const labelW = draw(ctx, stats.topModel[0], X, y, model) + s.model;
+        const nameO = Object.assign({}, model, { weight: 600, align: "right", maxWidth: w - labelW });
+        draw(ctx, stats.topModel[1], R, y, fitLine(ctx, stats.topModel[1], nameO, s.model * 0.6));
+        y -= s.gap * 0.4;
+        ctx.fillStyle = inks.ink;
+        ctx.fillRect(X, y, w, s.rule);
+
+        // Four columns, set apart by equal gaps; the numerals shrink together when the year is too big.
+        const label = { size: s.label, weight: 500, color: inks.ink, lineHeight: s.label * 1.3 };
+        let value = { size: s.stat, weight: 900, family: "display", color: inks.ink };
+        let widths;
+        for (;;) {
+          widths = stats.row.map(function (st) { return Math.max(width(ctx, st[0], label), width(ctx, st[1].toUpperCase(), value)); });
+          if (widths.reduce(function (a, b) { return a + b; }, 0) + s.label * 3 <= w || value.size <= s.label) break;
+          value = Object.assign({}, value, { size: value.size - 1 });
+        }
+        const between = (w - widths.reduce(function (a, b) { return a + b; }, 0)) / (widths.length - 1);
+        y -= s.gap * 0.55 + label.lineHeight + s.stat * 0.96;
+        let cx = X;
+        stats.row.forEach(function (st, i) {
+          draw(ctx, st[1].toUpperCase(), cx, y, Object.assign({ lineHeight: s.stat * 0.96 }, value));
+          draw(ctx, st[0], cx, y + s.stat * 0.96, label);
+          cx += widths[i] + between;
+        });
+
+        // The ability is a band of solid ink that runs off the card's edge, with its number struck in foil.
+        if (card.ability) {
+          const head = { size: s.ability, weight: 900, family: "display", color: inks.tint };
+          const name = card.ability.name.toUpperCase(), power = card.ability.power.toUpperCase();
+          while (head.size > s.ability * 0.5 && width(ctx, name, head) + width(ctx, power, head) + s.label > w) head.size -= 1;
+          head.lineHeight = s.ability;
+          const note = fitLines(ctx, card.ability.line, { size: s.note, weight: 500, color: inks.tint, maxWidth: w }, 3, s.note * 0.75);
+          const kicker = Object.assign({}, label, { color: inks.stock });
+          const h = s.pad * 2 + kicker.lineHeight + head.lineHeight + s.pad * 0.45 + note.lines.length * note.o.lineHeight;
+          y -= s.gap * 0.6 + h;
+          ctx.fillStyle = inks.ink;
+          ctx.fillRect(box.bandX, y, box.bandR - box.bandX, h);
+          let by = y + s.pad;
+          draw(ctx, "Special ability", X, by, kicker);
+          by += kicker.lineHeight + s.pad * 0.2;
+          draw(ctx, name, X, by, head);
+          draw(ctx, power, R, by, Object.assign({}, head, { color: inks.foil, align: "right" }));
+          drawLines(ctx, note, X, by + head.lineHeight + s.pad * 0.25);
+        }
+        return y;
+      }
+
+      // The name fills the measure, or as much of it as `maxH` leaves once the line under it has its room.
+      // A card without an ability has space to spare, so its name may break over two lines to run larger.
+      function layoutTradingName(ctx, card, inks, x, w, maxH, s) {
+        const line = fitLines(ctx, card.persona.line, { size: s.line, weight: 500, color: inks.ink, maxWidth: w }, 2, s.line * 0.75);
+        const below = s.line * 0.3 + line.lines.length * line.o.lineHeight;
+        const title = card.persona.title.toUpperCase();
+        const words = title.split(" ");
+        const o = { size: s.title, weight: 900, family: "display", color: inks.ink, maxWidth: w };
+        const name = [[title]].concat(card.ability || words.length < 2 ? [] : [[words.slice(0, -1).join(" "), words[words.length - 1]]])
+          .map(function (lines) {
+            const widest = lines.reduce(function (a, b) { return width(ctx, a, o) >= width(ctx, b, o) ? a : b; });
+            const size = Math.min(fitLine(ctx, widest, o, s.title * 0.35).size, (maxH - below) / lines.length / 0.94);
+            return { lines: lines, o: Object.assign({}, o, { size: size, lineHeight: size * 0.94 }) };
+          })
+          .reduce(function (a, b) { return b.o.size > a.o.size ? b : a; });
+        const nameH = name.lines.length * name.o.lineHeight;
+        return {
+          h: nameH + below,
+          draw: function (top) {
+            drawLines(ctx, name, x, top);
+            drawLines(ctx, line, x, top + nameH + s.line * 0.3);
+          },
+        };
+      }
+
+      // The blank card: desk, stock and the line along its top. The quiz score hangs from the top edge as a tab.
+      function drawTradingStock(ctx, card, inks, box, s) {
+        ctx.fillStyle = R_INK.desk;
+        ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.beginPath();
+        ctx.roundRect(box.x, box.y, box.w, box.h, s.corner);
+        ctx.clip();
+        ctx.fillStyle = inks.stock;
+        ctx.fillRect(box.x, box.y, box.w, box.h);
+        const rand = seededRandom(receiptSeed(card));
+        drawFlecks(ctx, rand, box.x, box.y, box.w, box.h, 700, inks.ink, 0.12);
+        drawFlecks(ctx, rand, box.x, box.y, box.w, box.h, 900, inks.tint, 0.4);
+        const head = { size: s.small, weight: 600, color: inks.ink, lineHeight: s.small * 1.3 };
+        const top = box.y + s.margin;
+        draw(ctx, "agentyear", box.x + s.side, top, head);
+        draw(ctx, card.year + " edition", box.x + box.w - s.side, top, Object.assign({}, head, { align: "right" }));
+        if (card.quiz) {
+          const cx = s.tabX, tw = width(ctx, card.quiz, head) + s.small * 1.6;
+          ctx.fillStyle = inks.ink;
+          ctx.fillRect(cx - tw / 2, box.y, tw, s.margin + head.lineHeight + s.small * 0.45);
+          draw(ctx, card.quiz, cx, top, Object.assign({}, head, { color: inks.tint, align: "center" }));
+        }
+        return top + head.lineHeight;
+      }
+
+      function drawTradingStory(ctx, card) {
+        const s = {
+          small: 31, label: 29, model: 35, stat: 92, ability: 96, note: 37, line: 38, title: 196,
+          gap: 52, pad: 34, rule: 4, margin: 48, side: 60, corner: 46, tabX: 540,
+        };
+        const inks = tradingInks(ctx, card);
+        const box = { x: 50, y: 60, w: 980, h: 1800 };
+        ctx.save();
+        const top = drawTradingStock(ctx, card, inks, box, s);
+        const X = box.x + s.side, R = box.x + box.w - s.side;
+        const panelTop = drawTradingPanel(ctx, card, inks, { x: X, r: R, bandX: box.x, bandR: box.x + box.w, bottom: box.y + box.h - s.margin }, s);
+        const name = layoutTradingName(ctx, card, inks, X, R - X, 480, s);
+        const nameTop = panelTop - s.gap * 0.8 - name.h;
+        name.draw(nameTop);
+        const size = Math.min(R - X, nameTop - top - 20);
+        drawEmblem(ctx, card, inks, box.x + box.w / 2, (top + nameTop) / 2 + 4, size);
+        ctx.restore();
+      }
+
+      function drawTradingHorizontal(ctx, card) {
+        const s = {
+          small: 20, label: 20, model: 23, stat: 60, ability: 58, note: 24, line: 25, title: 116,
+          gap: 28, pad: 17, rule: 3, margin: 24, side: 34, corner: 30, tabX: 370,
+        };
+        const inks = tradingInks(ctx, card);
+        const box = { x: 20, y: 20, w: 1160, h: 635 };
+        ctx.save();
+        const top = drawTradingStock(ctx, card, inks, box, s);
+        const X = 592, R = box.x + box.w - s.side;
+        const panelTop = drawTradingPanel(ctx, card, inks, { x: X, r: R, bandX: X - 26, bandR: box.x + box.w, bottom: box.y + box.h - s.margin }, s);
+        const room = panelTop - top;
+        const name = layoutTradingName(ctx, card, inks, X, R - X, room - s.gap * 0.8, s);
+        name.draw(top + (room - name.h) / 2);
+        drawEmblem(ctx, card, inks, 294, (top + box.y + box.h) / 2 - 8, 512);
+        ctx.restore();
+      }
+
       // The legend has room for four rows. Past that, the smallest agents fold into one
       // "N others" row so the donut always closes at 100% and matches the agent count.
       const MIX_ROWS = 4;
@@ -2337,6 +2905,12 @@ const CardRenderer = (function () {
           file: "-receipt",
           type: TYPE_THEMES.poster,
           views: { persona: { horizontal: drawReceiptHorizontal, story: drawReceiptStory } },
+        },
+        "trading-card": {
+          label: "Trading card",
+          file: "-trading-card",
+          type: TYPE_THEMES.poster,
+          views: { persona: { horizontal: drawTradingHorizontal, story: drawTradingStory } },
         },
         "boring-v0": {
           label: "Boring v0",
@@ -2386,6 +2960,7 @@ const CardRenderer = (function () {
     visibleNotes,
     evidenceTitle,
     receiptEvidenceText,
+    tradingStats,
     showsTopModels,
     planCatalog,
   };
