@@ -1,68 +1,81 @@
-// Assembles the landing page into _site/ for GitHub Pages: the page itself,
-// the demo card, and self-hosted fonts from the same @fontsource packages
-// the studio embeds.
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// Assembles the landing page into _site/ for GitHub Pages: the page, the card
+// images, the studio's fonts, its card renderer and the sample years it draws.
+//
+//   node scripts/build-site.mjs                        builds the package first
+//   node scripts/build-site.mjs --from-dist --out DIR  reads the dist/ already there
 import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 import providerPalette from "../src/studio/provider-palette.json" with { type: "json" };
 
+const { values: args } = parseArgs({
+  options: { "from-dist": { type: "boolean", default: false }, out: { type: "string", default: "_site" } },
+});
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const out = path.join(root, "_site");
-const fonts = path.join(root, "node_modules", "@fontsource");
+const out = path.resolve(root, args.out);
+const fromRoot = (file) => import(pathToFileURL(path.join(root, file)));
 
-// The site shares the built aggregation code and the one studio card renderer.
-execFileSync(process.execPath, [path.join(root, "scripts/build.mjs")], { cwd: root, stdio: "inherit" });
+if (!args["from-dist"]) {
+  execFileSync(process.execPath, [path.join(root, "scripts/build.mjs")], { cwd: root, stdio: "inherit" });
+}
+const { STUDIO_FONTS } = await fromRoot("dist/studio/fonts.js");
+const { assembleCardRendererScript } = await fromRoot("dist/studio/card-renderer-script.js");
+const { formatActiveDuration } = await fromRoot("dist/domain/duration.js");
+const quiz = await fromRoot("dist/domain/quiz.js");
+const { createPersonaSamples } = await fromRoot("scripts/site-samples.mjs");
 
-const files = [
-  ["docs/assets/card.png", "card.png"],
-  ["docs/assets/card-numbers.png", "card-numbers.png"],
-  ["docs/assets/card-alternate.png", "card-alternate.png"],
-  ["docs/assets/card-receipt.png", "card-receipt.png"],
-  ["docs/assets/card-boring-v0.png", "card-boring-v0.png"],
-  ["docs/assets/card-trading-card.png", "card-trading-card.png"],
-  [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-400-normal.woff2"), "fonts/schibsted-grotesk-400.woff2"],
-  [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-500-normal.woff2"), "fonts/schibsted-grotesk-500.woff2"],
-  [path.join(fonts, "schibsted-grotesk/files/schibsted-grotesk-latin-600-normal.woff2"), "fonts/schibsted-grotesk-600.woff2"],
-  [path.join(fonts, "martian-mono/files/martian-mono-latin-400-normal.woff2"), "fonts/martian-mono-400.woff2"],
-  [path.join(fonts, "martian-mono/files/martian-mono-latin-500-normal.woff2"), "fonts/martian-mono-500.woff2"],
-  [path.join(fonts, "big-shoulders-display/files/big-shoulders-display-latin-800-normal.woff2"), "fonts/big-shoulders-display-800.woff2"],
-  [path.join(fonts, "big-shoulders-display/files/big-shoulders-display-latin-900-normal.woff2"), "fonts/big-shoulders-display-900.woff2"],
-  [path.join(fonts, "geist-sans/files/geist-sans-latin-400-normal.woff2"), "fonts/geist-sans-400.woff2"],
-  [path.join(fonts, "geist-mono/files/geist-mono-latin-400-normal.woff2"), "fonts/geist-mono-400.woff2"],
-  [path.join(fonts, "instrument-serif/files/instrument-serif-latin-400-normal.woff2"), "fonts/instrument-serif-400.woff2"],
-];
+const rendererScript = assembleCardRendererScript(
+  readFileSync(path.join(root, "src/studio/card-renderer.js"), "utf8"),
+  formatActiveDuration.toString(),
+  JSON.stringify(providerPalette),
+);
+const CardRenderer = new Function(`${rendererScript}\nreturn CardRenderer;`)();
+// render-demo-card.mjs saves one image per theme under the theme's own file suffix.
+const themeImages = CardRenderer.themesFor("persona").map((id) => {
+  const { label, file } = CardRenderer.THEMES[id];
+  return { label, file: `card${file}.png` };
+});
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(path.join(out, "fonts"), { recursive: true });
-for (const [from, to] of files) {
-  copyFileSync(path.resolve(root, from), path.join(out, to));
+for (const file of ["card-numbers.png", "card-alternate.png", ...themeImages.map((image) => image.file)]) {
+  copyFileSync(path.join(root, "docs/assets", file), path.join(out, file));
 }
-const landing = readFileSync(path.join(root, "site/index.html"), "utf8");
-const { createDemoReport } = await import(pathToFileURL(path.join(root, "test/fixtures/demo-history.mjs")));
-const { QUIZ_PROMPTS, TIME_OF_DAY_CHOICES, MODEL_FAMILY_CHOICES, AGENT_CHOICES } = await import(pathToFileURL(path.join(root, "dist/domain/quiz.js")));
-const { PERSONA_IDS } = await import(pathToFileURL(path.join(root, "dist/domain/types.js")));
-const { assembleCardRendererScript } = await import(pathToFileURL(path.join(root, "dist/studio/card-renderer-script.js")));
-const { formatActiveDuration } = await import(pathToFileURL(path.join(root, "dist/domain/duration.js")));
-const renderer = readFileSync(path.join(root, "src/studio/card-renderer.js"), "utf8");
-const quiz = { questions: [
-  { id: "time", prompt: QUIZ_PROMPTS.time, choices: TIME_OF_DAY_CHOICES },
-  { id: "model", prompt: QUIZ_PROMPTS.model, choices: MODEL_FAMILY_CHOICES },
-  { id: "agent", prompt: QUIZ_PROMPTS.agent, choices: AGENT_CHOICES },
-] };
-const report = createDemoReport();
-writeFileSync(path.join(out, "demo-report.json"), JSON.stringify({ report, personas: PERSONA_IDS }));
-writeFileSync(path.join(out, "quiz-data.json"), JSON.stringify(quiz));
-const swatchesMarker = "<!-- @provider-swatches -->";
-if (!landing.includes(swatchesMarker)) {
-  throw new Error("site/index.html lost its provider swatches marker");
+for (const [, , file] of STUDIO_FONTS) {
+  copyFileSync(path.join(root, "node_modules/@fontsource", file), path.join(out, "fonts", path.basename(file)));
 }
-const swatches = Object.values(providerPalette).map(({ label, color, edge, split }) => {
-  const fill = split ? `linear-gradient(90deg, ${split} 50%, ${color} 50%)` : color;
-  const outline = edge ? `;--agent-edge:${edge}` : "";
-  return `<span style="--agent-fill:${fill}${outline}">${label}</span>`;
-}).join("\n              ");
-const rendererScript = assembleCardRendererScript(renderer, formatActiveDuration.toString(), JSON.stringify(providerPalette));
-const page = landing.replace(swatchesMarker, () => swatches).replace("/*@site-card-renderer*/", () => rendererScript);
+writeFileSync(path.join(out, "card-renderer.js"), rendererScript);
+writeFileSync(path.join(out, "card-samples.json"), JSON.stringify(createPersonaSamples(CardRenderer)));
+
+const escapeHtml = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const choices = {
+  time: quiz.TIME_OF_DAY_CHOICES,
+  model: quiz.MODEL_FAMILY_CHOICES,
+  agent: quiz.AGENT_CHOICES,
+};
+const fill = {
+  "/* @font-faces */": STUDIO_FONTS.map(([family, weight, file]) =>
+    `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url(fonts/${path.basename(file)}) format("woff2"); }`,
+  ).join("\n    "),
+  "<!-- @provider-swatches -->": Object.values(providerPalette).map(({ label, color, edge, split }) => {
+    const swatch = split ? `linear-gradient(90deg, ${split} 50%, ${color} 50%)` : color;
+    const outline = edge ? `;--agent-edge:${edge}` : "";
+    return `<span style="--agent-fill:${swatch}${outline}">${escapeHtml(label)}</span>`;
+  }).join("\n              "),
+  "<!-- @theme-images -->": themeImages
+    .map(({ label, file }) => `<a href="${file}">${escapeHtml(label)}</a>`)
+    .join("\n            "),
+  // `<` is escaped, so no choice or prompt can close the script element around this.
+  "/* @quiz */": JSON.stringify(
+    quiz.QUIZ_IDS.map((id) => ({ id, prompt: quiz.QUIZ_PROMPTS[id], choices: choices[id] })),
+  ).replace(/</g, "\\u003c"),
+};
+let page = readFileSync(path.join(root, "site/index.html"), "utf8");
+for (const [marker, content] of Object.entries(fill)) {
+  if (page.split(marker).length !== 2) throw new Error(`site/index.html must have one ${marker} marker`);
+  page = page.replace(marker, () => content);
+}
 writeFileSync(path.join(out, "index.html"), page);
-console.log(`Built ${files.length + 3} files into _site/`);
+console.log(`Built the site into ${out}`);
