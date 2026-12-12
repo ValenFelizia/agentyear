@@ -182,6 +182,7 @@ npx agentyear                   # summary + studio for the current year (previou
 npx agentyear --year 2026       # a specific year
 npx agentyear --json            # the full report as JSON
 npx agentyear --no-open         # terminal summary only
+npx agentyear --guess night,opus,claude  # bet on your time of day, model and agent before the reveal
 npx agentyear --hide-private-names  # replace model and tool names agentyear does not recognize with aliases
 
 npx agentyear keep              # hook + ledger (numbers only), retention untouched; prompts (requires a TTY)

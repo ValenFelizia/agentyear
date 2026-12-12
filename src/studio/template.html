@@ -135,6 +135,66 @@
     .plans-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .plans-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; font-size: 12px; color: var(--faint); border-top: 1px solid #1d1c20; padding-top: 8px; }
     .plans-foot strong { color: var(--text); font-weight: 500; }
+    #quiz-dialog[open] {
+      display: flex; flex-direction: column;
+      width: min(36rem, calc(100vw - 1.5rem));
+      max-height: calc(100dvh - 1.5rem);
+      margin: auto; padding: 0; overflow: hidden;
+      border: 1px solid var(--line); border-radius: 16px;
+      background: var(--panel); color: var(--text);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, .55);
+    }
+    /* Opaque: the card behind the questions shows the answers. */
+    #quiz-dialog::backdrop { background: var(--bg); }
+    .quiz-body { overflow: auto; padding: 1.75rem; display: flex; flex-direction: column; gap: .75rem; }
+    .quiz-kicker { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: #e3b25a; }
+    .quiz-guess, .quiz-detail { margin: 0; font-size: 1.05rem; color: var(--muted); }
+    #quiz-dialog h1 {
+      font-family: "Big Shoulders Display", Impact, sans-serif;
+      font-weight: 800; font-size: clamp(2.5rem, 10vw, 4.25rem);
+      line-height: .95; letter-spacing: .01em; margin: 0 0 .5rem; text-wrap: balance;
+    }
+    #quiz-dialog h1:focus { outline: none; }
+    .quiz-choices { display: flex; flex-direction: column; gap: .5rem; }
+    .quiz-choices button {
+      min-height: 3rem; padding: .85rem 1rem; font-size: 1.05rem;
+      text-align: start; border-radius: 12px; background: var(--bg);
+    }
+    .quiz-verdict {
+      margin: 0; font-family: "Big Shoulders Display", Impact, sans-serif;
+      font-weight: 800; font-size: 2rem; line-height: 1; letter-spacing: .04em; text-transform: uppercase;
+    }
+    .quiz-verdict.is-right { color: #e3b25a; }
+    .quiz-verdict.is-wrong { color: var(--text); }
+    .quiz-actions {
+      display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: .75rem;
+      padding: .85rem 1.75rem 1.15rem; border-top: 1px solid var(--line);
+    }
+    #quiz-next[hidden] + #quiz-skip { margin-inline-end: auto; }
+    .quiz-actions button { min-height: 2.75rem; padding: .55rem 1rem; font-size: .95rem; }
+    #quiz-dialog button:focus-visible { outline: 3px solid #e3b25a; outline-offset: 3px; }
+    .quiz-choices button:hover:not(:disabled),
+    .quiz-actions button:hover:not(:disabled) { border-color: #e3b25a; }
+    .quiz-choices[hidden], .quiz-guess[hidden], .quiz-detail[hidden], .quiz-verdict[hidden], #quiz-next[hidden], #quiz-skip[hidden] { display: none; }
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important;
+      width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important;
+      border: 0 !important; white-space: nowrap !important;
+    }
+    @media (max-width: 420px) {
+      .quiz-body { padding: 1.25rem 1.1rem; }
+      .quiz-actions { padding: .75rem 1.1rem 1rem; }
+    }
+    @media (pointer: coarse) {
+      .quiz-choices button { min-height: 3.25rem; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .quiz-body.is-entering { animation: quiz-in 160ms ease-out; }
+    }
+    @keyframes quiz-in {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: none; }
+    }
   </style>
 </head>
 <body>
@@ -190,6 +250,22 @@
       <span id="toast" role="status" aria-live="polite"></span>
     </footer>
   </div>
+
+  <dialog id="quiz-dialog" aria-labelledby="quiz-heading">
+    <div id="quiz-body" class="quiz-body">
+      <p id="quiz-kicker" class="quiz-kicker"></p>
+      <p id="quiz-guess" class="quiz-guess" hidden></p>
+      <h1 id="quiz-heading" tabindex="-1"></h1>
+      <p id="quiz-detail" class="quiz-detail" hidden></p>
+      <div id="quiz-choices" class="quiz-choices" role="group" aria-labelledby="quiz-heading"></div>
+      <p id="quiz-verdict" class="quiz-verdict" hidden aria-hidden="true"></p>
+    </div>
+    <p id="quiz-status" class="visually-hidden" role="status"></p>
+    <div class="quiz-actions">
+      <button id="quiz-next" class="primary" type="button" hidden>Next</button>
+      <button id="quiz-skip" type="button">Skip</button>
+    </div>
+  </dialog>
 
   <dialog id="privacy-dialog" closedby="any" aria-labelledby="privacy-title">
     <div class="dialog-head">
@@ -281,6 +357,7 @@
         // The plan editor's rows; only confirmed rows reach the card, through the saved subscriptionRoi.
         plansOpen: false,
         planRows: [],
+        quizScore: null,
       };
 
       function planCatalog() {
@@ -968,6 +1045,193 @@
         }
       }
 
+      const quizDialog = document.getElementById("quiz-dialog");
+      const quizBody = document.getElementById("quiz-body");
+      const quizKicker = document.getElementById("quiz-kicker");
+      const quizGuessLine = document.getElementById("quiz-guess");
+      const quizHeading = document.getElementById("quiz-heading");
+      const quizDetail = document.getElementById("quiz-detail");
+      const quizChoices = document.getElementById("quiz-choices");
+      const quizVerdict = document.getElementById("quiz-verdict");
+      const quizStatus = document.getElementById("quiz-status");
+      const quizNext = document.getElementById("quiz-next");
+      const quizSkip = document.getElementById("quiz-skip");
+      let quizRun = null;
+
+      function choiceLabel(question, id) {
+        for (let i = 0; i < question.choices.length; i += 1) {
+          if (question.choices[i].id === id) return question.choices[i].label;
+        }
+        return id;
+      }
+
+      function scoreWords(right, total) {
+        if (right === total) return "You know your year.";
+        return right === 0 ? "Your year surprised you." : "Your year had a surprise in it.";
+      }
+
+      function gradeRows(questions, guess) {
+        const rows = [];
+        questions.forEach(function (question) {
+          const choice = guess[question.id];
+          if (!choice || choice === "skip") return;
+          rows.push({ question: question, picked: choice, right: choice === question.answer });
+        });
+        if (rows.length === 0) return null;
+        let right = 0;
+        rows.forEach(function (row) { if (row.right) right += 1; });
+        return { right: right, total: rows.length, rows: rows };
+      }
+
+      function showQuizText(el, text) {
+        el.hidden = !text;
+        el.textContent = text || "";
+      }
+
+      function focusQuiz() {
+        quizHeading.focus();
+        quizBody.scrollTop = 0;
+      }
+
+      function renderQuiz() {
+        quizBody.className = "quiz-body";
+        if (typeof quizBody.offsetWidth === "number") void quizBody.offsetWidth;
+        quizBody.className = "quiz-body is-entering";
+        quizVerdict.hidden = true;
+        quizVerdict.textContent = "";
+        quizVerdict.className = "quiz-verdict";
+        quizStatus.textContent = "";
+        quizChoices.textContent = "";
+        quizChoices.hidden = true;
+        showQuizText(quizGuessLine, "");
+        showQuizText(quizDetail, "");
+        quizNext.hidden = true;
+        quizSkip.hidden = quizRun.mode === "score";
+
+        if (quizRun.mode === "ask") {
+          const question = quizRun.questions[quizRun.index];
+          quizKicker.textContent = "Question " + (quizRun.index + 1) + " of " + quizRun.questions.length;
+          quizHeading.textContent = question.prompt;
+          quizChoices.hidden = false;
+          question.choices.forEach(function (choice) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = choice.label;
+            button.addEventListener("click", function (event) { if (event.detail < 2) pickChoice(choice.id); });
+            quizChoices.append(button);
+          });
+          return;
+        }
+
+        if (quizRun.mode === "reveal") {
+          const row = quizRun.rows[quizRun.index];
+          const said = choiceLabel(row.question, row.picked);
+          const answer = choiceLabel(row.question, row.question.answer);
+          const verdict = row.right ? "You got it" : "Not this time";
+          quizKicker.textContent = "Result " + (quizRun.index + 1) + " of " + quizRun.rows.length;
+          showQuizText(quizGuessLine, "You said " + said);
+          quizHeading.textContent = answer;
+          showQuizText(quizDetail, row.question.detail);
+          quizVerdict.hidden = false;
+          quizVerdict.className = "quiz-verdict " + (row.right ? "is-right" : "is-wrong");
+          quizVerdict.textContent = verdict;
+          quizStatus.textContent = "You said " + said + ". " + answer + ", " + row.question.detail + ". " + verdict + ".";
+          quizNext.hidden = false;
+          quizNext.textContent = "Next";
+          return;
+        }
+
+        const line = scoreWords(quizRun.score.right, quizRun.score.total);
+        quizKicker.textContent = "Your score";
+        quizHeading.textContent = quizRun.score.right + " of " + quizRun.score.total;
+        showQuizText(quizDetail, line);
+        quizStatus.textContent = quizRun.score.right + " of " + quizRun.score.total + ". " + line;
+        quizNext.hidden = false;
+        quizNext.textContent = "See the card";
+      }
+
+      function pickChoice(id) {
+        const question = quizRun.questions[quizRun.index];
+        quizRun.answers[question.id] = id;
+        if (quizRun.index + 1 < quizRun.questions.length) {
+          quizRun.index += 1;
+          renderQuiz();
+          focusQuiz();
+          return;
+        }
+        const graded = gradeRows(quizRun.questions, quizRun.answers);
+        if (!graded) {
+          closeQuiz();
+          return;
+        }
+        state.quizScore = { right: graded.right, total: graded.total };
+        quizRun.rows = graded.rows;
+        quizRun.score = state.quizScore;
+        quizRun.index = 0;
+        quizRun.mode = "reveal";
+        renderQuiz();
+        focusQuiz();
+      }
+
+      function advanceQuiz() {
+        if (!quizRun) return;
+        if (quizRun.mode === "reveal") {
+          if (quizRun.index + 1 < quizRun.rows.length) {
+            quizRun.index += 1;
+            renderQuiz();
+            focusQuiz();
+            return;
+          }
+          quizRun.mode = "score";
+          renderQuiz();
+          focusQuiz();
+          return;
+        }
+        if (quizRun.mode === "score") closeQuiz();
+      }
+
+      function closeQuiz() {
+        if (quizDialog.open) quizDialog.close();
+      }
+
+      function openQuiz() {
+        const payload = state.report && state.report.studioQuiz;
+        if (!payload || !Array.isArray(payload.questions) || payload.questions.length === 0) return;
+        if (payload.guess) {
+          const graded = gradeRows(payload.questions, payload.guess);
+          if (!graded) return;
+          state.quizScore = { right: graded.right, total: graded.total };
+          quizRun = {
+            mode: "reveal",
+            questions: payload.questions,
+            answers: payload.guess,
+            rows: graded.rows,
+            score: state.quizScore,
+            index: 0,
+          };
+        } else {
+          quizRun = {
+            mode: "ask",
+            questions: payload.questions,
+            answers: {},
+            rows: [],
+            score: null,
+            index: 0,
+          };
+        }
+        renderQuiz();
+        if (!quizDialog.open) quizDialog.showModal();
+        focusQuiz();
+      }
+
+      quizSkip.addEventListener("click", closeQuiz);
+      // The second click of a double-click lands on the next step, so it must not count.
+      quizNext.addEventListener("click", function (event) { if (event.detail < 2) advanceQuiz(); });
+      quizDialog.addEventListener("close", function () {
+        render();
+        document.getElementById("btn-view-persona").focus();
+      });
+
       async function start() {
         const status = document.getElementById("status");
         try {
@@ -992,6 +1256,7 @@
             "Some agent logs were already pruned. Run npx agentyear keep to preserve future sessions in your local ledger.";
         }
         render();
+        openQuiz();
       }
 
       Object.keys(VIEWS).forEach(function (view) {

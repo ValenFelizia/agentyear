@@ -312,6 +312,7 @@ describe("studio loopback server E2E", () => {
         report,
         idleTimeoutMs: 400,
         templateHtml: "<!doctype html><title>detached-idle-test</title>",
+        guess: { time: "morning", model: "opus", agent: "skip" },
       });
 
       try {
@@ -321,7 +322,20 @@ describe("studio loopback server E2E", () => {
         const studioFetch = await openStudioSession(handle.url);
         const res = await studioFetch("/api/recap.json");
         expect(res.status).toBe(200);
-        expect((await res.json()) as RecapReport).toMatchObject(report);
+        const payload = (await res.json()) as RecapReport & {
+          studioQuiz: {
+            guess: { time: string; model: string; agent: string };
+            questions: { id: string; answer: string }[];
+          };
+        };
+        expect(payload).toMatchObject(report);
+        expect(payload.studioQuiz).toMatchObject({
+          guess: { time: "morning", model: "opus", agent: "skip" },
+          questions: [
+            { id: "time", answer: "afternoon" },
+            { id: "model", answer: "sonnet" },
+          ],
+        });
 
         const deadline = Date.now() + 5_000;
         let stopped = false;

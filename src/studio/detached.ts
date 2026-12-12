@@ -1,3 +1,4 @@
+import { isQuizGuess } from "../domain/quiz.js";
 import {
   startStudioServer,
   type DetachedStudioRequest,
@@ -30,7 +31,8 @@ function isValidRequest(value: unknown): value is DetachedStudioRequest {
     (candidate["templateHtml"] === undefined ||
       typeof candidate["templateHtml"] === "string") &&
     (candidate["launchDir"] === undefined || typeof candidate["launchDir"] === "string") &&
-    (candidate["plansFile"] === undefined || typeof candidate["plansFile"] === "string")
+    (candidate["plansFile"] === undefined || typeof candidate["plansFile"] === "string") &&
+    (candidate["guess"] === undefined || candidate["guess"] === null || isQuizGuess(candidate["guess"]))
   );
 }
 
@@ -68,6 +70,7 @@ if (typeof process.send !== "function") {
           templateHtml: raw.templateHtml,
           launchDir: raw.launchDir,
           plansFile: raw.plansFile,
+          guess: raw.guess,
           onClose: () => {
             process.off("SIGINT", shutdown);
             process.off("SIGTERM", shutdown);

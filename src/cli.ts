@@ -11,6 +11,7 @@ import { listCheckedAdapterLocations } from "./adapters/locations.js";
 import { scanAllAdapters, scanCodexQuota } from "./adapters/registry.js";
 import { startProgress } from "./terminal/progress.js";
 import { aggregateRecap } from "./domain/aggregate.js";
+import { parseGuess, type QuizGuess } from "./domain/quiz.js";
 import { buildQuotaReport } from "./domain/quota.js";
 import { hidePrivateNames } from "./domain/privateNames.js";
 import {
@@ -79,6 +80,12 @@ const USAGE_TEXT = [
   "  -y, --year <YYYY>  Target recap year (defaults to previous year in January)",
   "      --json         Print RecapReport JSON to stdout and exit",
   "      --no-open      Print terminal summary without starting browser studio",
+  "      --guess <time,model,agent>",
+  "                     Bet before the reveal. Three comma-separated values:",
+  "                     time (morning, afternoon, evening, night), model (opus,",
+  "                     sonnet, haiku, fable, gpt, gemini, grok, other), agent",
+  "                     (claude, codex, opencode, antigravity, grok-build, grok-bot).",
+  "                     skip is allowed in any position. Example: --guess night,opus,claude",
   "      --hide-private-names",
   "                     Replace model and tool names agentyear does not recognize",
   "                     with aliases like \"Custom model 1\" in all output",
@@ -162,6 +169,8 @@ export interface ParsedCliArgs {
   readonly theme: StudioTheme;
   readonly hideUsd: boolean;
   readonly out: string | undefined;
+  /** Parsed `--guess`, or null when the flag was not passed. */
+  readonly guess: QuizGuess | null;
 }
 
 function parseChoice<T extends string>(flag: string, raw: unknown, choices: readonly T[], fallback: T): T {
@@ -288,6 +297,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           json: { type: "boolean", default: false },
           "no-open": { type: "boolean", default: false },
           "hide-private-names": { type: "boolean", default: false },
+          guess: { type: "string" },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -300,6 +310,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
   const rawYear = parsed.values["year"];
   const year = typeof rawYear === "string" ? parseYearOption(rawYear) : undefined;
+  const rawGuess = parsed.values["guess"];
+  const guess = typeof rawGuess === "string" ? parseGuess(rawGuess) : null;
 
   return {
     command,
@@ -321,6 +333,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     theme: parseChoice("theme", parsed.values["theme"], STUDIO_THEMES, "poster"),
     hideUsd: Boolean(parsed.values["hide-usd"]),
     out: typeof parsed.values["out"] === "string" ? parsed.values["out"] : undefined,
+    guess,
   };
 }
 
@@ -766,6 +779,7 @@ async function runCommand(
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         launchDir: studioLaunchDir(agentyearHome),
         plansFile,
+        guess: parsed.guess,
       });
       const idleMinutes = Math.round(DEFAULT_IDLE_TIMEOUT_MS / 60_000);
       stdout(
@@ -784,6 +798,7 @@ async function runCommand(
         namesHidden: parsed.hidePrivateNames,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         onClose: resolveServerClosed,
+        guess: parsed.guess,
         launchDir: studioLaunchDir(agentyearHome),
         plansFile,
       });
