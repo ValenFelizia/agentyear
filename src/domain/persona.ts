@@ -292,11 +292,12 @@ const PERSONA_RULES: readonly [PersonaPresentation, ...PersonaRule[]] = [
     measure: (s) => {
       const active = providersWithOutput(s);
       if (active.length === 0) return null;
-      if (active.length === 1) {
-        const topModel = topModelsForProvider(s, active[0]!)[0];
-        return topModel ? { value: topModel.share, threshold: 0.8, full: 1 } : null;
-      }
-      return { value: active[0]!.share, threshold: 0.85, full: 1 };
+      // The card lists the agent's models, so an agent whose logs name none has nothing to show.
+      const topModel = topModelsForProvider(s, active[0]!)[0];
+      if (topModel === undefined) return null;
+      return active.length === 1
+        ? { value: topModel.share, threshold: 0.8, full: 1 }
+        : { value: active[0]!.share, threshold: 0.85, full: 1 };
     },
     line: (s) => {
       const active = providersWithOutput(s);

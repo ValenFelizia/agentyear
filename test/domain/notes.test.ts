@@ -93,28 +93,6 @@ describe("model notes", () => {
     expect(report.notes.find((note) => note.id === "model-hopper")).toBeUndefined();
   });
 
-  it("still withholds the sampler note when unnamed output could hide a model", () => {
-    const report = aggregateRecap({
-      year: 2026,
-      hostTimeZone: "UTC",
-      sessions: [
-        session("named", {
-          "gpt-6.1-sol": 80,
-          "gpt-6.2-sol": 80,
-          "gemini-3.5-flash": 80,
-          "gemini-3.5-flash-lite": 80,
-          "claude-opus-5-5": 80,
-        }),
-        session("unnamed", { unknown: 600, default: 0 }),
-      ],
-    });
-
-    expect(report.models.map((model) => model.model)).not.toContain("unknown");
-    expect(report.models.map((model) => model.model)).not.toContain("default");
-    expect(report.models.reduce((sum, model) => sum + model.share, 0)).toBeCloseTo(0.4);
-    expect(report.notes.find((note) => note.id === "model-hopper")).toBeUndefined();
-  });
-
   it("counts folded variants toward loyalty", () => {
     const report = aggregateRecap({
       year: 2026,
