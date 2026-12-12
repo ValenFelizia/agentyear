@@ -1,7 +1,13 @@
 {
-  "pricingVersion": "litellm-2026-12-09",
-  "updatedAt": "2026-12-09",
+  "pricingVersion": "litellm-2026-12-12",
+  "updatedAt": "2026-12-12",
   "models": {
+    "muse-ember-1.1": {
+      "inputPerMillion": 0.07,
+      "cachedInputPerMillion": 0.002,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 0.35
+    },
     "claude-opus-4-5": {
       "inputPerMillion": 5,
       "cachedInputPerMillion": 0.5,
@@ -14,11 +20,29 @@
       "cacheCreationPerMillion": 6.25,
       "outputPerMillion": 25
     },
-    "claude-opus-5-5": {
+    "claude-opus-4-7": {
       "inputPerMillion": 5,
       "cachedInputPerMillion": 0.5,
       "cacheCreationPerMillion": 6.25,
       "outputPerMillion": 25
+    },
+    "claude-opus-4-8": {
+      "inputPerMillion": 5,
+      "cachedInputPerMillion": 0.5,
+      "cacheCreationPerMillion": 6.25,
+      "outputPerMillion": 25
+    },
+    "claude-opus-5": {
+      "inputPerMillion": 5,
+      "cachedInputPerMillion": 0.5,
+      "cacheCreationPerMillion": 6.25,
+      "outputPerMillion": 25
+    },
+    "claude-opus-5-5": {
+      "inputPerMillion": 4,
+      "cachedInputPerMillion": 0.2,
+      "cacheCreationPerMillion": 5,
+      "outputPerMillion": 20
     },
     "claude-sonnet-4-5": {
       "inputPerMillion": 3,
@@ -32,11 +56,17 @@
       "cacheCreationPerMillion": 3.75,
       "outputPerMillion": 15
     },
+    "claude-sonnet-5": {
+      "inputPerMillion": 2,
+      "cachedInputPerMillion": 0.2,
+      "cacheCreationPerMillion": 2.5,
+      "outputPerMillion": 10
+    },
     "claude-sonnet-5-5": {
-      "inputPerMillion": 3,
-      "cachedInputPerMillion": 0.3,
-      "cacheCreationPerMillion": 3.75,
-      "outputPerMillion": 15
+      "inputPerMillion": 2,
+      "cachedInputPerMillion": 0.1,
+      "cacheCreationPerMillion": 2.5,
+      "outputPerMillion": 10
     },
     "claude-haiku-4-5": {
       "inputPerMillion": 1,
@@ -45,16 +75,28 @@
       "outputPerMillion": 5
     },
     "claude-haiku-5-5": {
-      "inputPerMillion": 1,
-      "cachedInputPerMillion": 0.1,
-      "cacheCreationPerMillion": 1.25,
-      "outputPerMillion": 5
+      "inputPerMillion": 0.1,
+      "cachedInputPerMillion": 0.01,
+      "cacheCreationPerMillion": 0.125,
+      "outputPerMillion": 0.5
+    },
+    "claude-fable-5": {
+      "inputPerMillion": 10,
+      "cachedInputPerMillion": 1,
+      "cacheCreationPerMillion": 12.5,
+      "outputPerMillion": 50
+    },
+    "claude-fable-5-1": {
+      "inputPerMillion": 10,
+      "cachedInputPerMillion": 0.25,
+      "cacheCreationPerMillion": 12.5,
+      "outputPerMillion": 50
     },
     "claude-fable-5-2": {
-      "inputPerMillion": 3,
-      "cachedInputPerMillion": 0.3,
-      "cacheCreationPerMillion": 3.75,
-      "outputPerMillion": 15
+      "inputPerMillion": 8,
+      "cachedInputPerMillion": 0.2,
+      "cacheCreationPerMillion": 10,
+      "outputPerMillion": 40
     },
     "gpt-4.1": {
       "inputPerMillion": 2,
@@ -86,6 +128,36 @@
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 10
     },
+    "gpt-5.1": {
+      "inputPerMillion": 1.25,
+      "cachedInputPerMillion": 0.125,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 10
+    },
+    "gpt-5.1-codex": {
+      "inputPerMillion": 1.25,
+      "cachedInputPerMillion": 0.125,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 10
+    },
+    "gpt-5.1-codex-max": {
+      "inputPerMillion": 1.25,
+      "cachedInputPerMillion": 0.125,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 10
+    },
+    "gpt-5.1-codex-mini": {
+      "inputPerMillion": 0.25,
+      "cachedInputPerMillion": 0.025,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 2
+    },
+    "gpt-5.2": {
+      "inputPerMillion": 1.75,
+      "cachedInputPerMillion": 0.175,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 14
+    },
     "gpt-5.2-codex": {
       "inputPerMillion": 1.75,
       "cachedInputPerMillion": 0.175,
@@ -98,64 +170,88 @@
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 14
     },
-    "gpt-5.6-luna": {
-      "inputPerMillion": 2,
-      "cachedInputPerMillion": 0.2,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 12
-    },
-    "gpt-5.6-sol": {
+    "gpt-5.4": {
       "inputPerMillion": 2.5,
       "cachedInputPerMillion": 0.25,
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 15
     },
-    "gpt-5.6-terra": {
+    "gpt-5.4-mini": {
+      "inputPerMillion": 0.75,
+      "cachedInputPerMillion": 0.075,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 4.5
+    },
+    "gpt-5.5": {
       "inputPerMillion": 5,
       "cachedInputPerMillion": 0.5,
       "cacheCreationPerMillion": 0,
-      "outputPerMillion": 25
+      "outputPerMillion": 30
+    },
+    "gpt-5.6-luna": {
+      "inputPerMillion": 0.2,
+      "cachedInputPerMillion": 0.02,
+      "cacheCreationPerMillion": 0.25,
+      "outputPerMillion": 1.2
+    },
+    "gpt-5.6-sol": {
+      "inputPerMillion": 5,
+      "cachedInputPerMillion": 0.5,
+      "cacheCreationPerMillion": 6.25,
+      "outputPerMillion": 30
+    },
+    "gpt-5.6-terra": {
+      "inputPerMillion": 2,
+      "cachedInputPerMillion": 0.2,
+      "cacheCreationPerMillion": 2.5,
+      "outputPerMillion": 12
     },
     "gpt-6-luna": {
-      "inputPerMillion": 2.5,
-      "cachedInputPerMillion": 0.25,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 15
+      "inputPerMillion": 0.1,
+      "cachedInputPerMillion": 0.01,
+      "cacheCreationPerMillion": 0.125,
+      "outputPerMillion": 0.5
     },
     "gpt-6-sol": {
-      "inputPerMillion": 3,
-      "cachedInputPerMillion": 0.3,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 18
+      "inputPerMillion": 2,
+      "cachedInputPerMillion": 0.2,
+      "cacheCreationPerMillion": 2.5,
+      "outputPerMillion": 10
     },
     "gpt-6-astra": {
       "inputPerMillion": 10,
       "cachedInputPerMillion": 1,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 40
+      "cacheCreationPerMillion": 12.5,
+      "outputPerMillion": 50
     },
     "gpt-6.1-sol": {
-      "inputPerMillion": 3,
-      "cachedInputPerMillion": 0.3,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 18
+      "inputPerMillion": 2,
+      "cachedInputPerMillion": 0.1,
+      "cacheCreationPerMillion": 2.5,
+      "outputPerMillion": 10
     },
     "gpt-6.1-terra": {
-      "inputPerMillion": 6,
-      "cachedInputPerMillion": 0.6,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 30
+      "inputPerMillion": 1,
+      "cachedInputPerMillion": 0.05,
+      "cacheCreationPerMillion": 1.25,
+      "outputPerMillion": 5
     },
     "gpt-6.2-sol": {
-      "inputPerMillion": 3,
-      "cachedInputPerMillion": 0.3,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 18
+      "inputPerMillion": 2,
+      "cachedInputPerMillion": 0.1,
+      "cacheCreationPerMillion": 2.5,
+      "outputPerMillion": 10
     },
     "gpt-6.2-astra": {
-      "inputPerMillion": 10,
-      "cachedInputPerMillion": 1,
-      "cacheCreationPerMillion": 0,
+      "inputPerMillion": 8,
+      "cachedInputPerMillion": 0.4,
+      "cacheCreationPerMillion": 10,
+      "outputPerMillion": 40
+    },
+    "gpt-6.3-astra": {
+      "inputPerMillion": 8,
+      "cachedInputPerMillion": 0.4,
+      "cacheCreationPerMillion": 10,
       "outputPerMillion": 40
     },
     "o3": {
@@ -172,21 +268,15 @@
     },
     "gemini-2.5-pro": {
       "inputPerMillion": 1.25,
-      "cachedInputPerMillion": 0.3125,
+      "cachedInputPerMillion": 0.125,
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 10
     },
     "gemini-2.5-flash": {
       "inputPerMillion": 0.3,
-      "cachedInputPerMillion": 0.075,
+      "cachedInputPerMillion": 0.03,
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 2.5
-    },
-    "gemini-3-pro": {
-      "inputPerMillion": 2,
-      "cachedInputPerMillion": 0.2,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 12
     },
     "gemini-3-flash": {
       "inputPerMillion": 0.5,
@@ -194,29 +284,71 @@
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 3
     },
-    "gemini-4-neon": {
+    "gemini-3.1-pro": {
       "inputPerMillion": 2,
       "cachedInputPerMillion": 0.2,
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 12
+    },
+    "gemini-3.5-flash": {
+      "inputPerMillion": 1.5,
+      "cachedInputPerMillion": 0.15,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 9
+    },
+    "gemini-3.5-flash-lite": {
+      "inputPerMillion": 0.3,
+      "cachedInputPerMillion": 0.03,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 2.5
+    },
+    "gemini-3.6-flash": {
+      "inputPerMillion": 0.75,
+      "cachedInputPerMillion": 0.075,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 3.75
+    },
+    "gemini-3.7-flash": {
+      "inputPerMillion": 0.75,
+      "cachedInputPerMillion": 0.075,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 3.75
+    },
+    "gemini-3.8-flash": {
+      "inputPerMillion": 0.75,
+      "cachedInputPerMillion": 0.075,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 3.75
+    },
+    "gemini-4-neon": {
+      "inputPerMillion": 3,
+      "cachedInputPerMillion": 0.15,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 15
     },
     "gemini-4-argon": {
-      "inputPerMillion": 0.5,
-      "cachedInputPerMillion": 0.05,
+      "inputPerMillion": 4,
+      "cachedInputPerMillion": 0.2,
       "cacheCreationPerMillion": 0,
-      "outputPerMillion": 3
+      "outputPerMillion": 20
     },
     "gemini-4-hydrogen": {
+      "inputPerMillion": 1.5,
+      "cachedInputPerMillion": 0.075,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 7.5
+    },
+    "gemini-4-carbon": {
+      "inputPerMillion": 4,
+      "cachedInputPerMillion": 0.2,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 20
+    },
+    "gemini-3-pro": {
       "inputPerMillion": 2,
       "cachedInputPerMillion": 0.2,
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 12
-    },
-    "gemini-4-carbon": {
-      "inputPerMillion": 1.25,
-      "cachedInputPerMillion": 0.125,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 10
     },
     "deepseek-chat": {
       "inputPerMillion": 0.28,
@@ -225,22 +357,40 @@
       "outputPerMillion": 0.42
     },
     "deepseek-reasoner": {
-      "inputPerMillion": 0.55,
-      "cachedInputPerMillion": 0.14,
+      "inputPerMillion": 0.28,
+      "cachedInputPerMillion": 0.028,
       "cacheCreationPerMillion": 0,
-      "outputPerMillion": 2.19
+      "outputPerMillion": 0.42
     },
     "deepseek-v4.1-flash": {
-      "inputPerMillion": 0.14,
-      "cachedInputPerMillion": 0.014,
+      "inputPerMillion": 0.3,
+      "cachedInputPerMillion": 0.006,
       "cacheCreationPerMillion": 0,
-      "outputPerMillion": 0.28
+      "outputPerMillion": 1.2
+    },
+    "deepseek-v4-pro": {
+      "inputPerMillion": 1.32,
+      "cachedInputPerMillion": 0.044,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 3.96
+    },
+    "deepseek-v4-flash": {
+      "inputPerMillion": 0.3,
+      "cachedInputPerMillion": 0.006,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 1.2
+    },
+    "grok-4.6": {
+      "inputPerMillion": 2,
+      "cachedInputPerMillion": 0.5,
+      "cacheCreationPerMillion": 0,
+      "outputPerMillion": 6
     },
     "grok-4.7": {
-      "inputPerMillion": 3,
-      "cachedInputPerMillion": 0.75,
+      "inputPerMillion": 2,
+      "cachedInputPerMillion": 0.5,
       "cacheCreationPerMillion": 0,
-      "outputPerMillion": 15
+      "outputPerMillion": 6
     },
     "muse-spark-1.1": {
       "inputPerMillion": 1.25,
@@ -277,12 +427,6 @@
       "cachedInputPerMillion": 0.004,
       "cacheCreationPerMillion": 0,
       "outputPerMillion": 0.5
-    },
-    "muse-ember-1.1": {
-      "inputPerMillion": 0.07,
-      "cachedInputPerMillion": 0.002,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 0.35
     },
     "muse-wonder-1.0": {
       "inputPerMillion": 4,
@@ -385,18 +529,6 @@
       "cachedInputPerMillion": 0.075,
       "cacheCreationPerMillion": 1.875,
       "outputPerMillion": 4.5
-    },
-    "deepseek-v4-pro": {
-      "inputPerMillion": 1.32,
-      "cachedInputPerMillion": 0.044,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 3.96
-    },
-    "deepseek-v4-flash": {
-      "inputPerMillion": 0.3,
-      "cachedInputPerMillion": 0.006,
-      "cacheCreationPerMillion": 0,
-      "outputPerMillion": 1.2
     },
     "mimo-v2.6-pro": {
       "inputPerMillion": 0.435,

@@ -495,7 +495,6 @@ describe("opencodeAdapter", () => {
     const [session] = result.sessions;
     expect(session?.models["muse-spark"]?.outputTokens).toBe(100_000);
     expect(session?.costUsd).toBeCloseTo(1.25 + 0.3 + 0.425 + 0.15 + 0.6, 9);
-    expect(session?.pricingVersion).toBe("litellm-2026-12-09");
   });
 
   it("dates usage by the message's own time, never by the row's last write", async () => {

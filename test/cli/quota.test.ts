@@ -22,7 +22,7 @@ interface Turn {
   readonly usedPercent: number;
 }
 
-// Every turn spends 1M uncached input tokens, $3 on gpt-6.1-sol.
+// Every turn spends 1M uncached input tokens, $2 on gpt-6.1-sol.
 async function writeRollout(
   dir: string,
   session: { id: string; model: string; planType: string | null; turns: readonly Turn[] },
@@ -115,14 +115,14 @@ it("values a full week from the spend and meter rise between nearby turns", asyn
     unpricedTurns: 1,
     topModel: { model: "gpt-6.1-sol", share: 1 },
   });
-  expect(report.weeks[0]!.apiValueUsd).toBeCloseTo(9);
-  expect(report.weeks[0]!.fullWeekUsd).toBeCloseTo(30);
+  expect(report.weeks[0]!.apiValueUsd).toBeCloseTo(6);
+  expect(report.weeks[0]!.fullWeekUsd).toBeCloseTo(20);
   expect(report.byModel).toHaveLength(1);
   expect(stdout).not.toContain("secret-quota-repo");
   expect(stdout).not.toContain("rollout-");
 
   const text = (await runQuota()).stdout;
-  expect(text).toMatch(/2026-10-06\s+plus\s+30%\s+20%\s+\$30\+\s+gpt-6\.1-sol 100%/);
+  expect(text).toMatch(/2026-10-06\s+plus\s+30%\s+20%\s+\$20\+\s+gpt-6\.1-sol 100%/);
   expect(text).not.toContain("too low");
 });
 
