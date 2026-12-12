@@ -31,11 +31,6 @@ export interface QuizGuess {
   readonly agent: ProviderId | "skip";
 }
 
-export interface QuizScore {
-  readonly right: number;
-  readonly total: number;
-}
-
 export interface QuizReport {
   readonly peakActivityHour: number | null;
   readonly topModel: { readonly model: string; readonly share: number } | null;
@@ -151,10 +146,6 @@ function formatShare(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
-function picked(guess: QuizGuess, id: QuizId): string {
-  return guess[id];
-}
-
 /** Questions the history can answer, in time, model, agent order. */
 export function quizQuestions(report: QuizReport): QuizQuestion[] {
   const questions: QuizQuestion[] = [];
@@ -176,7 +167,7 @@ export function quizQuestions(report: QuizReport): QuizQuestion[] {
       prompt: QUIZ_PROMPTS.model,
       choices: MODEL_FAMILY_CHOICES,
       answer: modelFamily(modelName),
-      detail: modelName,
+      detail: `${modelName}, ${formatShare(report.topModel.share)} of your output`,
     });
   }
   const withOutput = report.providers.filter((provider) => provider.tokens.outputTokens > 0);
@@ -191,22 +182,6 @@ export function quizQuestions(report: QuizReport): QuizQuestion[] {
     });
   }
   return questions;
-}
-
-/**
- * Right/total over questions that were both answered and answerable.
- * A skip, or a guess for a dropped question, is not scored. Null when nothing is.
- */
-export function gradeQuiz(report: QuizReport, guess: QuizGuess): QuizScore | null {
-  let right = 0;
-  let total = 0;
-  for (const question of quizQuestions(report)) {
-    const choice = picked(guess, question.id);
-    if (choice === "skip") continue;
-    total += 1;
-    if (choice === question.answer) right += 1;
-  }
-  return total === 0 ? null : { right, total };
 }
 
 export function buildStudioQuiz(report: QuizReport, guess: QuizGuess | null): StudioQuiz {

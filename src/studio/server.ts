@@ -88,7 +88,6 @@ export interface DetachedStudioOptions {
   readonly launchDir?: string | undefined;
   readonly plansFile?: string | undefined;
   readonly guess?: QuizGuess | undefined;
-  readonly skipQuiz?: boolean | undefined;
 }
 
 export interface DetachedStudioHandle {
@@ -106,7 +105,6 @@ export interface DetachedStudioRequest {
   readonly launchDir?: string | undefined;
   readonly plansFile?: string | undefined;
   readonly guess?: QuizGuess | undefined;
-  readonly skipQuiz?: boolean | undefined;
 }
 
 export type DetachedStudioResponse =
@@ -698,7 +696,6 @@ export async function startDetachedStudioServer(
       launchDir: options.launchDir,
       plansFile: options.plansFile,
       ...(options.guess === undefined ? {} : { guess: options.guess }),
-      ...(options.skipQuiz === undefined ? {} : { skipQuiz: options.skipQuiz }),
     };
     try {
       child.send(request, (error) => {

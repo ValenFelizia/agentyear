@@ -25,25 +25,29 @@ describe.skipIf(browser === null)("studio quiz browser flow", () => {
       await page.goto(studio.url);
       await page.locator("#quiz-dialog[open]").waitFor();
       expect(await visible("#quiz-dialog")).toBe(true);
+      // A see-through backdrop would show the answers on the card behind the questions.
+      expect(await page.evaluate('getComputedStyle(document.getElementById("quiz-dialog"), "::backdrop").backgroundColor')).toMatch(/^rgb\(/);
       expect(await visible("#quiz-guess")).toBe(true);
       expect(await page.locator("#quiz-guess").textContent()).toBe("You said Morning");
       expect(await page.locator("#quiz-heading").textContent()).toBe("Night");
       expect(await page.locator("#quiz-detail").textContent()).toBe("22:00");
-      expect(await page.locator("#quiz-verdict").textContent()).toBe("Wrong");
+      expect(await page.locator("#quiz-verdict").textContent()).toBe("Not this time");
 
       await page.getByRole("button", { name: "Next" }).click();
       expect(await page.locator("#quiz-guess").textContent()).toBe("You said Opus");
       expect(await page.locator("#quiz-heading").textContent()).toBe("Opus");
-      expect(await page.locator("#quiz-verdict").textContent()).toBe("Right");
+      expect(await page.locator("#quiz-verdict").textContent()).toBe("You got it");
 
       await page.getByRole("button", { name: "Next" }).click();
       expect(await page.locator("#quiz-guess").textContent()).toBe("You said Codex");
       expect(await page.locator("#quiz-heading").textContent()).toBe("Claude Code");
-      expect(await page.locator("#quiz-verdict").textContent()).toBe("Wrong");
+      expect(await page.locator("#quiz-verdict").textContent()).toBe("Not this time");
 
       await page.getByRole("button", { name: "Next" }).click();
       expect(await page.locator("#quiz-heading").textContent()).toBe("1 of 3");
       expect(await visible("#quiz-next")).toBe(true);
+      await page.getByRole("button", { name: "See the card" }).click();
+      expect(await visible("#quiz-dialog")).toBe(false);
 
       await page.reload();
       await page.locator("#quiz-dialog[open]").waitFor();

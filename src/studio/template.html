@@ -144,17 +144,17 @@
       background: var(--panel); color: var(--text);
       box-shadow: 0 24px 80px rgba(0, 0, 0, .55);
     }
-    #quiz-dialog::backdrop { background: rgba(6, 6, 7, .78); }
-    .quiz-body { overflow: auto; padding: 1.75rem 1.75rem .5rem; display: flex; flex-direction: column; gap: .75rem; }
+    /* Opaque: the card behind the questions shows the answers. */
+    #quiz-dialog::backdrop { background: var(--bg); }
+    .quiz-body { overflow: auto; padding: 1.75rem; display: flex; flex-direction: column; gap: .75rem; }
     .quiz-kicker { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: #e3b25a; }
     .quiz-guess, .quiz-detail { margin: 0; font-size: 1.05rem; color: var(--muted); }
     #quiz-dialog h1 {
       font-family: "Big Shoulders Display", Impact, sans-serif;
       font-weight: 800; font-size: clamp(2.5rem, 10vw, 4.25rem);
-      line-height: .9; letter-spacing: .01em; margin: 0; text-wrap: balance;
+      line-height: .95; letter-spacing: .01em; margin: 0 0 .5rem; text-wrap: balance;
     }
     #quiz-dialog h1:focus { outline: none; }
-    #quiz-dialog h1:focus-visible { outline: 3px solid #e3b25a; outline-offset: 4px; }
     .quiz-choices { display: flex; flex-direction: column; gap: .5rem; }
     .quiz-choices button {
       min-height: 3rem; padding: .85rem 1rem; font-size: 1.05rem;
@@ -174,14 +174,14 @@
     #quiz-dialog button:focus-visible { outline: 3px solid #e3b25a; outline-offset: 3px; }
     .quiz-choices button:hover:not(:disabled),
     .quiz-actions button:hover:not(:disabled) { border-color: #e3b25a; }
-    .quiz-choices[hidden], .quiz-guess[hidden], .quiz-detail[hidden], .quiz-verdict[hidden], #quiz-next[hidden] { display: none; }
+    .quiz-choices[hidden], .quiz-guess[hidden], .quiz-detail[hidden], .quiz-verdict[hidden], #quiz-next[hidden], #quiz-skip[hidden] { display: none; }
     .visually-hidden:where(:not(:focus-within, :active)) {
       position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important;
       width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important;
       border: 0 !important; white-space: nowrap !important;
     }
     @media (max-width: 420px) {
-      .quiz-body { padding: 1.25rem 1.1rem .35rem; }
+      .quiz-body { padding: 1.25rem 1.1rem; }
       .quiz-actions { padding: .75rem 1.1rem 1rem; }
     }
     @media (pointer: coarse) {
@@ -1044,40 +1044,40 @@
         }
       }
 
-      var quizDialog = document.getElementById("quiz-dialog");
-      var quizBody = document.getElementById("quiz-body");
-      var quizKicker = document.getElementById("quiz-kicker");
-      var quizGuessLine = document.getElementById("quiz-guess");
-      var quizHeading = document.getElementById("quiz-heading");
-      var quizDetail = document.getElementById("quiz-detail");
-      var quizChoices = document.getElementById("quiz-choices");
-      var quizVerdict = document.getElementById("quiz-verdict");
-      var quizStatus = document.getElementById("quiz-status");
-      var quizNext = document.getElementById("quiz-next");
-      var quizRun = null;
+      const quizDialog = document.getElementById("quiz-dialog");
+      const quizBody = document.getElementById("quiz-body");
+      const quizKicker = document.getElementById("quiz-kicker");
+      const quizGuessLine = document.getElementById("quiz-guess");
+      const quizHeading = document.getElementById("quiz-heading");
+      const quizDetail = document.getElementById("quiz-detail");
+      const quizChoices = document.getElementById("quiz-choices");
+      const quizVerdict = document.getElementById("quiz-verdict");
+      const quizStatus = document.getElementById("quiz-status");
+      const quizNext = document.getElementById("quiz-next");
+      const quizSkip = document.getElementById("quiz-skip");
+      let quizRun = null;
 
       function choiceLabel(question, id) {
-        for (var i = 0; i < question.choices.length; i += 1) {
+        for (let i = 0; i < question.choices.length; i += 1) {
           if (question.choices[i].id === id) return question.choices[i].label;
         }
         return id;
       }
 
       function scoreWords(right, total) {
-        if (right === total) return total === 1 ? "You called it." : "You called every one.";
-        var words = ["None", "One", "Two", "Three", "Four", "Five", "Six"];
-        return (words[right] || String(right)) + " of them.";
+        if (right === total) return "You know your year.";
+        return right === 0 ? "Your year surprised you." : "Your year had a surprise in it.";
       }
 
       function gradeRows(questions, guess) {
-        var rows = [];
+        const rows = [];
         questions.forEach(function (question) {
-          var choice = guess[question.id];
+          const choice = guess[question.id];
           if (!choice || choice === "skip") return;
           rows.push({ question: question, picked: choice, right: choice === question.answer });
         });
         if (rows.length === 0) return null;
-        var right = 0;
+        let right = 0;
         rows.forEach(function (row) { if (row.right) right += 1; });
         return { right: right, total: rows.length, rows: rows };
       }
@@ -1104,14 +1104,15 @@
         showQuizText(quizGuessLine, "");
         showQuizText(quizDetail, "");
         quizNext.hidden = true;
+        quizSkip.hidden = quizRun.mode === "score";
 
         if (quizRun.mode === "ask") {
-          var question = quizRun.questions[quizRun.index];
+          const question = quizRun.questions[quizRun.index];
           quizKicker.textContent = "Question " + (quizRun.index + 1) + " of " + quizRun.questions.length;
           quizHeading.textContent = question.prompt;
           quizChoices.hidden = false;
           question.choices.forEach(function (choice) {
-            var button = document.createElement("button");
+            const button = document.createElement("button");
             button.type = "button";
             button.textContent = choice.label;
             button.addEventListener("click", function () { pickChoice(choice.id); });
@@ -1121,10 +1122,10 @@
         }
 
         if (quizRun.mode === "reveal") {
-          var row = quizRun.rows[quizRun.index];
-          var said = choiceLabel(row.question, row.picked);
-          var answer = choiceLabel(row.question, row.question.answer);
-          var verdict = row.right ? "Right" : "Wrong";
+          const row = quizRun.rows[quizRun.index];
+          const said = choiceLabel(row.question, row.picked);
+          const answer = choiceLabel(row.question, row.question.answer);
+          const verdict = row.right ? "You got it" : "Not this time";
           quizKicker.textContent = "Result " + (quizRun.index + 1) + " of " + quizRun.rows.length;
           showQuizText(quizGuessLine, "You said " + said);
           quizHeading.textContent = answer;
@@ -1138,7 +1139,7 @@
           return;
         }
 
-        var line = scoreWords(quizRun.score.right, quizRun.score.total);
+        const line = scoreWords(quizRun.score.right, quizRun.score.total);
         quizKicker.textContent = "Your score";
         quizHeading.textContent = quizRun.score.right + " of " + quizRun.score.total;
         showQuizText(quizDetail, line);
@@ -1148,7 +1149,7 @@
       }
 
       function pickChoice(id) {
-        var question = quizRun.questions[quizRun.index];
+        const question = quizRun.questions[quizRun.index];
         quizRun.answers[question.id] = id;
         if (quizRun.index + 1 < quizRun.questions.length) {
           quizRun.index += 1;
@@ -1156,7 +1157,7 @@
           focusQuiz();
           return;
         }
-        var graded = gradeRows(quizRun.questions, quizRun.answers);
+        const graded = gradeRows(quizRun.questions, quizRun.answers);
         if (!graded) {
           closeQuiz();
           return;
@@ -1192,10 +1193,10 @@
       }
 
       function openQuiz() {
-        var payload = state.report && state.report.studioQuiz;
+        const payload = state.report && state.report.studioQuiz;
         if (!payload || !Array.isArray(payload.questions) || payload.questions.length === 0) return;
         if (payload.guess) {
-          var graded = gradeRows(payload.questions, payload.guess);
+          const graded = gradeRows(payload.questions, payload.guess);
           if (!graded) return;
           state.quizScore = { right: graded.right, total: graded.total };
           quizRun = {
@@ -1221,7 +1222,7 @@
         focusQuiz();
       }
 
-      document.getElementById("quiz-skip").addEventListener("click", closeQuiz);
+      quizSkip.addEventListener("click", closeQuiz);
       quizNext.addEventListener("click", advanceQuiz);
       quizDialog.addEventListener("close", function () {
         document.getElementById("btn-view-persona").focus();
