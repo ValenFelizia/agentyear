@@ -24,8 +24,7 @@ function makeTokens(
 
 describe("DEFAULT_PRICING_SNAPSHOT integrity", () => {
   it("contains expected metadata and all required v0.1 canonical models", () => {
-    expect(DEFAULT_PRICING_SNAPSHOT.pricingVersion).toBe("litellm-2026-12-09");
-    expect(DEFAULT_PRICING_SNAPSHOT.updatedAt).toBe("2026-12-09");
+    expect(DEFAULT_PRICING_SNAPSHOT.pricingVersion).toBe(`litellm-${DEFAULT_PRICING_SNAPSHOT.updatedAt}`);
 
     const requiredModels = [
       // Claude
@@ -47,6 +46,7 @@ describe("DEFAULT_PRICING_SNAPSHOT integrity", () => {
       "gpt-5.3-codex",
       "gpt-6-luna",
       "gpt-6.2-sol",
+      "gpt-6.3-astra",
       "o3",
       "o4-mini",
       // Antigravity / Google
@@ -284,7 +284,7 @@ describe("calculateTokenCost", () => {
     const estimate = calculateTokenCost(tokens, "claude-sonnet-4-5");
     expect(estimate).not.toBeNull();
     expect(estimate?.canonicalModel).toBe("claude-sonnet-4-5");
-    expect(estimate?.pricingVersion).toBe("litellm-2026-12-09");
+    expect(estimate?.pricingVersion).toBe(DEFAULT_PRICING_SNAPSHOT.pricingVersion);
     expect(estimate?.costUsd).toBeCloseTo(3.9, 10);
     expect(estimate?.cacheSavingsUsd).toBeCloseTo(2.7, 10);
   });
@@ -307,11 +307,11 @@ describe("calculateTokenCost", () => {
 
     expect(costWithout).not.toBeNull();
     expect(costWith).toEqual(costWithout);
-    // gpt-6.2-sol: input=3, cached=0.3, output=18
-    // 0.5*3 + 0.25*0.3 + 0.2*18 = 1.5 + 0.075 + 3.6 = 5.175
-    expect(costWith?.costUsd).toBeCloseTo(5.175, 10);
-    // savings: 0.25 * (3 - 0.3) = 0.675
-    expect(costWith?.cacheSavingsUsd).toBeCloseTo(0.675, 10);
+    // gpt-6.2-sol: input=2, cached=0.1, output=10
+    // 0.5*2 + 0.25*0.1 + 0.2*10 = 1 + 0.025 + 2 = 3.025
+    expect(costWith?.costUsd).toBeCloseTo(3.025, 10);
+    // savings: 0.25 * (2 - 0.1) = 0.475
+    expect(costWith?.cacheSavingsUsd).toBeCloseTo(0.475, 10);
   });
 
   it("clamps cacheSavingsUsd to zero if a custom snapshot has cached rate > input rate", () => {
@@ -360,7 +360,7 @@ describe("priceSessionModels", () => {
     expect(result.costUsd).toBeCloseTo(6.5, 10);
     expect(result.cacheSavingsUsd).toBeCloseTo(1.5, 10);
     expect(result.unpricedModels).toEqual([]);
-    expect(result.pricingVersion).toBe("litellm-2026-12-09");
+    expect(result.pricingVersion).toBe(DEFAULT_PRICING_SNAPSHOT.pricingVersion);
   });
 
   it("aggregates costs and cache savings across multiple models", () => {
@@ -371,15 +371,15 @@ describe("priceSessionModels", () => {
         outputTokens: 1_000_000, // $5.00
       }),
       "google/gemini-4-neon": makeTokens({
-        uncachedInputTokens: 500_000, // $1.00
-        cachedInputTokens: 1_000_000, // $0.20 (savings $1.80)
-        outputTokens: 250_000, // $3.00
+        uncachedInputTokens: 500_000, // $1.50
+        cachedInputTokens: 1_000_000, // $0.15 (savings $2.85)
+        outputTokens: 250_000, // $3.75
       }),
     });
 
-    // Total cost = 6.10 + 4.20 = 10.30; total savings = 0.90 + 1.80 = 2.70
-    expect(result.costUsd).toBeCloseTo(10.3, 10);
-    expect(result.cacheSavingsUsd).toBeCloseTo(2.7, 10);
+    // Total cost = 6.10 + 5.40 = 11.50; total savings = 0.90 + 2.85 = 3.75
+    expect(result.costUsd).toBeCloseTo(11.5, 10);
+    expect(result.cacheSavingsUsd).toBeCloseTo(3.75, 10);
     expect(result.unpricedModels).toEqual([]);
   });
 
@@ -408,7 +408,7 @@ describe("priceSessionModels", () => {
     expect(allUnpriced.costUsd).toBeNull();
     expect(allUnpriced.cacheSavingsUsd).toBeNull();
     expect(allUnpriced.unpricedModels).toEqual(["mystery-a", "mystery-b"]);
-    expect(allUnpriced.pricingVersion).toBe("litellm-2026-12-09");
+    expect(allUnpriced.pricingVersion).toBe(DEFAULT_PRICING_SNAPSHOT.pricingVersion);
 
     const empty = priceSessionModels({});
     expect(empty.costUsd).toBeNull();
