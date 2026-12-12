@@ -105,7 +105,7 @@ const LAUNCH_URL_PATTERN = /^http:\/\/127\.0\.0\.1:(\d+)\/\?token=[A-Za-z0-9_-]{
 describe("studio loopback server E2E", () => {
   it.skipIf(!existsSync(builtTemplate))("ships a self-contained studio with valid scripts and embedded fonts", async () => {
     const html = await readFile(builtTemplate, "utf8");
-    expect(html).not.toMatch(/\/\*@(fonts|duration|providers)\*\//);
+    expect(html).not.toMatch(/\/\*@(fonts|duration|providers|card-renderer)\*\//);
     const externalUrls = [...html.matchAll(/https?:\/\/[^\s"'<>]+/gi)].map(([url]) => url);
     expect(externalUrls.sort()).toEqual([
       "https://github.com/ValenFelizia/agentyear",

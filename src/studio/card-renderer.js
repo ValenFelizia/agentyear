@@ -70,6 +70,13 @@ const CardRenderer = (function () {
 
       // ---------- formatting ----------
 
+      function fmtTokens(n) {
+        const v = typeof n === "number" && Number.isFinite(n) ? n : 0;
+        if (v >= 1e9) return (v / 1e9).toFixed(2) + "B";
+        if (v >= 1e6) return (v / 1e6).toFixed(v >= 100e6 ? 0 : 1) + "M";
+        if (v >= 1e3) return (v / 1e3).toFixed(v >= 100e3 ? 0 : 1) + "K";
+        return Math.round(v).toLocaleString("en-US");
+      }
       function num(n) {
         return typeof n === "number" && Number.isFinite(n) ? n : 0;
       }
@@ -2369,6 +2376,7 @@ const CardRenderer = (function () {
     buildNumbersCard,
     buildApiCostCard,
     num,
+    fmtTokens,
     fmtUsd,
     fmtPct,
     fmtMonths,
