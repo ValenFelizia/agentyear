@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
 // The studio runs offline under a strict CSP, so the card fonts ship inside the template.
-const STUDIO_FONTS = [
+export const STUDIO_FONTS = [
   ["Schibsted Grotesk", 400, "schibsted-grotesk/files/schibsted-grotesk-latin-400-normal.woff2"],
   ["Schibsted Grotesk", 500, "schibsted-grotesk/files/schibsted-grotesk-latin-500-normal.woff2"],
   ["Schibsted Grotesk", 600, "schibsted-grotesk/files/schibsted-grotesk-latin-600-normal.woff2"],

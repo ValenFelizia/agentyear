@@ -11,14 +11,9 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0b0b0c">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0b0c'/%3E%3Ccircle cx='22' cy='22' r='4' fill='%23e3b25a'/%3E%3C/svg%3E">
+  <script>document.documentElement.classList.add("js");</script>
   <style>
-    @font-face { font-family: "Schibsted Grotesk"; font-weight: 400; font-display: swap; src: url(fonts/schibsted-grotesk-400.woff2) format("woff2"); }
-    @font-face { font-family: "Schibsted Grotesk"; font-weight: 500; font-display: swap; src: url(fonts/schibsted-grotesk-500.woff2) format("woff2"); }
-    @font-face { font-family: "Schibsted Grotesk"; font-weight: 600; font-display: swap; src: url(fonts/schibsted-grotesk-600.woff2) format("woff2"); }
-    @font-face { font-family: "Martian Mono"; font-weight: 400; font-display: swap; src: url(fonts/martian-mono-400.woff2) format("woff2"); }
-    @font-face { font-family: "Martian Mono"; font-weight: 500; font-display: swap; src: url(fonts/martian-mono-500.woff2) format("woff2"); }
-    @font-face { font-family: "Big Shoulders Display"; font-weight: 800; font-display: swap; src: url(fonts/big-shoulders-display-800.woff2) format("woff2"); }
-    @font-face { font-family: "Big Shoulders Display"; font-weight: 900; font-display: swap; src: url(fonts/big-shoulders-display-900.woff2) format("woff2"); }
+    /* @font-faces */
 
     :root {
       --bg: #0b0b0c;
@@ -148,19 +143,76 @@
     .persona p { margin: 0; color: var(--muted); font-size: 14.5px; max-width: 32ch; }
     .note { margin: 22px 0 0; font-size: 14px; color: var(--faint); }
 
-    .looks { display: grid; grid-template-columns: 1fr 1.35fr; gap: 60px; align-items: center; }
-    .looks h2 { margin-bottom: 22px; }
-    .looks p { color: var(--muted); max-width: 38ch; margin: 0 0 28px; }
-    .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
-    .tabs button {
-      font: 400 13px/1 var(--mono); color: var(--muted); background: none; border: 0; border-radius: 7px;
-      padding: 9px 14px; cursor: pointer; transition: background .2s ease, color .2s ease;
+    /* ---------- play with a card ---------- */
+    .js .no-js, html:not(.js) .needs-js, [hidden] { display: none !important; }
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
     }
-    .tabs button:hover { color: var(--text); }
-    .tabs button[aria-selected="true"] { background: var(--text); color: var(--bg); }
-    .tabs button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-    .look-frame { height: clamp(320px, 40vw, 540px); display: flex; align-items: center; justify-content: center; }
-    .look-frame img { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 10px; box-shadow: 0 30px 80px rgba(0,0,0,.55); }
+    .play {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); grid-template-rows: auto 1fr;
+      gap: 0 60px;
+    }
+    .play h2, .guess h2 { margin-bottom: 18px; }
+    .play-lede, .guess-lede { color: var(--muted); max-width: 40ch; margin: 0; }
+    .play-stage { grid-column: 2; grid-row: 1 / 3; margin: 0; min-width: 0; }
+    /* A fixed height: neither the first draw nor a change of format may move the page. */
+    .play-frame {
+      height: clamp(560px, 54vw, 660px); padding: 14px; display: flex; align-items: center; justify-content: center;
+      border: 1px solid var(--line); border-radius: 16px;
+      background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--accent, var(--gold)) 16%, var(--panel)), var(--panel) 72%);
+    }
+    .play-frame img, .play-frame canvas {
+      display: block; max-width: 100%; max-height: 100%; width: auto; height: auto;
+      border-radius: 10px; box-shadow: 0 24px 60px rgba(0,0,0,.5);
+    }
+    /* Holds its place before it loads. */
+    .play-frame img { height: 100%; object-fit: contain; }
+    .play-stage figcaption { margin-top: 12px; text-align: center; font-size: 14px; color: var(--muted); }
+    .play-panel { margin-top: 30px; min-width: 0; }
+    .play-images { margin: 0; color: var(--muted); font-size: 15px; }
+    .play-images a { display: inline-block; padding: 10px 0; margin-right: 18px; color: var(--text); text-underline-offset: 4px; }
+    .pick { border: 0; margin: 0 0 22px; padding: 0; min-width: 0; }
+    .pick legend { padding: 0; margin-bottom: 10px; font: 500 12px/1 var(--mono); color: var(--muted); }
+    .pick-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      position: relative; display: inline-flex; flex: none; align-items: center; gap: 9px; min-height: 44px; padding: 0 15px;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+      font-size: 15px; white-space: nowrap; cursor: pointer;
+    }
+    .chip input { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); margin: 0; opacity: 0; cursor: pointer; }
+    .chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+    .chip:has(:checked) { background: var(--c, var(--text)); border-color: var(--c, var(--text)); color: var(--bg); font-weight: 500; }
+    .chip:has(:checked) i { background: var(--bg); }
+    .chip:has(:focus-visible) { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+    /* ---------- the questions, as the studio asks them ---------- */
+    .guess { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 28px 60px; align-items: start; }
+    .guess[id] { padding-top: 84px; }
+    .quiz { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); overflow: hidden; }
+    .quiz-body { display: flex; flex-direction: column; gap: 12px; min-height: 452px; padding: 28px; }
+    html:not(.js) .quiz-body { min-height: 0; }
+    .quiz-kicker { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--gold); }
+    .quiz h3 { font: 800 clamp(40px, 4.6vw, 60px)/.95 var(--display); letter-spacing: .01em; margin: 0 0 8px; text-wrap: balance; }
+    .quiz h3:focus { outline: none; }
+    .quiz-detail { margin: 0 0 8px; color: var(--muted); font-size: 17px; }
+    .quiz-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    /* Four choices stack, so every question takes about the same height. */
+    .quiz-choices:not(:has(:nth-child(5))) { grid-template-columns: 1fr; }
+    .quiz-choices button, .quiz-foot button {
+      font: 400 17px/1.2 var(--sans); color: var(--text); text-align: start; cursor: pointer;
+      min-height: 52px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+    }
+    .quiz-foot { display: flex; padding: 14px 28px 18px; border-top: 1px solid var(--line); }
+    .quiz-foot button { min-height: 44px; font-size: 15px; border-radius: 10px; background: none; }
+    @media (hover: hover) {
+      .chip:hover { border-color: var(--c, var(--gold)); }
+      .quiz-choices button:hover, .quiz-foot button:hover { border-color: var(--gold); }
+    }
+    .quiz .cmd { width: 100%; justify-content: space-between; text-align: left; line-height: 1.5; overflow-wrap: anywhere; }
+    .quiz .cmd .copy { flex: none; }
+    .quiz-guesses { display: inline-block; }
+    .quiz-plain { margin: 0; font: 500 16px/1.5 var(--mono); }
 
     .privacy { display: grid; grid-template-columns: 1.1fr 1fr; gap: 60px; align-items: start; }
     .privacy h2 { margin-bottom: 0; }
@@ -185,8 +237,20 @@
       .steps, .personas { grid-template-columns: 1fr; }
       .step, .step + .step { padding: 24px 0; border-left: 0; border-bottom: 1px solid var(--line); }
       .persona, .persona:not(:nth-child(3n+1)) { padding: 22px 0; border-left: 0; }
-      .privacy, .looks { grid-template-columns: 1fr; gap: 36px; }
-      .look-frame { height: 440px; }
+      .privacy { grid-template-columns: 1fr; gap: 36px; }
+      .play, .guess { grid-template-columns: minmax(0, 1fr); }
+      .play-stage { grid-column: 1; grid-row: auto; margin-top: 26px; }
+      /* Short enough that the card and its controls share a phone screen. */
+      .play-frame { height: clamp(380px, 62svh, 620px); padding: 10px; }
+      .play-panel { margin-top: 22px; }
+      .js .play-panel { min-height: 262px; }
+      .pick { margin-bottom: 14px; }
+      .pick-row { flex-wrap: nowrap; overflow-x: auto; margin: -5px -24px; padding: 5px 24px; scrollbar-width: none; }
+      .quiz-body { min-height: 442px; padding: 22px 18px; }
+      html:not(.js) .quiz-body { min-height: 0; }
+      .quiz-choices button { padding: 8px 12px; }
+      .quiz-foot { padding: 12px 18px 16px; }
+      .quiz .cmd { flex-direction: column; align-items: stretch; font-size: 14px; }
       .facts li { grid-template-columns: 1fr; gap: 4px; }
       .top nav a.hide-sm { display: none; }
       pre.screen { font-size: 12px; min-height: 260px; }
@@ -204,7 +268,7 @@
       <nav>
         <a class="hide-sm" href="#how">How it works</a>
         <a class="hide-sm" href="#personas">Personas</a>
-        <a class="hide-sm" href="#themes">Themes</a>
+        <a class="hide-sm" href="#themes">Try a card</a>
         <a class="gh" href="https://github.com/ValenFelizia/agentyear" aria-label="agentyear on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
       </nav>
     </header>
@@ -268,18 +332,47 @@
         <p class="note">Each persona needs a minimum amount of data before it can show up, so a quiet month can't make you a Night Owl.</p>
       </section>
 
-      <section class="block looks" id="themes">
+      <section class="block play" id="themes" aria-labelledby="play-title">
         <div>
-          <h2>Pick a <em>look.</em></h2>
-          <p>Same numbers, three ways to print them. Switch themes in the studio before you download.</p>
-          <div class="tabs" role="tablist" aria-label="Card themes">
-            <button type="button" role="tab" aria-selected="true" aria-controls="look-img" data-src="card.png" data-w="1200" data-h="675" data-alt="The Poster theme: a bold recap card for the Multi-Agent Conductor persona.">Poster</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="look-img" data-src="card-receipt.png" data-w="1080" data-h="1920" data-alt="The Receipt theme: per-agent line items, a cache discount, the total, and a Multi-Agent Conductor stamp.">Receipt</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="look-img" data-src="card-boring-v0.png" data-w="1200" data-h="675" data-alt="The Boring v0 theme: the original, quieter layout of the same recap.">Boring v0</button>
-          </div>
+          <h2 id="play-title">Try one <em>on.</em></h2>
+          <p class="play-lede needs-js" id="play-lede">This is the real card, drawn on this page. Change who it belongs to and how it looks.</p>
+          <p class="play-lede no-js" id="play-lede-images">This is what the command gives you. It comes in several themes.</p>
         </div>
-        <div class="look-frame" role="tabpanel">
-          <img id="look-img" src="card.png" width="1200" height="675" loading="lazy" alt="The Poster theme: a bold recap card for the Multi-Agent Conductor persona.">
+        <figure class="play-stage">
+          <div class="play-frame" id="play-frame">
+            <img id="play-image" src="card-trading-card.png" width="1080" height="1920" loading="lazy"
+              data-theme="trading-card" data-persona="multi-agent-conductor" data-format="story"
+              alt="Sample card in the Trading card theme: the Multi-Agent Conductor as an octopus in a bow tie, with the special ability Sampler and four numbers.">
+            <canvas id="play-card" role="img" hidden></canvas>
+          </div>
+          <figcaption>Sample data. These sessions are made up.</figcaption>
+        </figure>
+        <div class="play-panel" id="play-panel">
+          <p class="play-images" id="play-images">See the sample as an image:<br>
+            <!-- @theme-images -->
+          </p>
+          <form id="play-controls" hidden></form>
+        </div>
+      </section>
+
+      <section class="block guess" id="guess" aria-labelledby="guess-title">
+        <div>
+          <h2 id="guess-title">Now, <em>yours.</em></h2>
+          <p class="guess-lede needs-js">Three questions about your own year. This page cannot see your history, so it has no answers. Your guesses go into the command you copy and nowhere else.</p>
+          <p class="guess-lede no-js">This page cannot see your history. The command reads it on your machine.</p>
+        </div>
+        <div class="quiz">
+          <div class="quiz-body" id="quiz-body">
+            <p class="quiz-kicker" id="quiz-kicker">Your command</p>
+            <h3 id="quiz-heading" tabindex="-1" aria-describedby="quiz-kicker quiz-detail">Run it to see your year.</h3>
+            <p class="quiz-detail" id="quiz-detail" hidden></p>
+            <div class="quiz-choices" id="quiz-choices" role="group" aria-labelledby="quiz-heading" hidden></div>
+            <button class="cmd needs-js" type="button" id="quiz-command" data-copy="npx agentyear" data-uncounted hidden>
+              <span><span class="dollar">$</span> <span id="quiz-command-text"></span></span><span class="copy">Copy</span>
+            </button>
+            <p class="quiz-plain no-js">npx agentyear</p>
+          </div>
+          <div class="quiz-foot needs-js"><button type="button" id="quiz-skip">Skip</button></div>
         </div>
       </section>
 
@@ -315,22 +408,242 @@
     </footer>
   </div>
 
+  <p class="visually-hidden" id="copy-status" role="status"></p>
+
+  <script type="application/json" id="quiz-data">/* @quiz */</script>
+  <script>
+    // ---------- the questions ----------
+    (function () {
+      "use strict";
+      const el = (id) => document.getElementById("quiz-" + id);
+      const heading = el("heading");
+      const questions = JSON.parse(el("data").textContent);
+      let guesses = [];
+      let counted = false;
+
+      function show({ kicker, title, detail = "", choices = [], command = "" }) {
+        const asking = choices.length > 0;
+        el("kicker").textContent = kicker;
+        heading.textContent = title;
+        el("detail").textContent = detail;
+        el("detail").hidden = !detail;
+        el("choices").hidden = !asking;
+        el("choices").replaceChildren(...choices.map(({ id, label }) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          onSingleClick(button, () => { guesses.push(id); next(); });
+          return button;
+        }));
+        el("command").hidden = asking;
+        el("command").dataset.copy = command;
+        el("command").setAttribute("aria-label", "Copy command: " + command);
+        // A long command breaks before the guesses, then after a comma, never inside one.
+        const [start, guessed = ""] = command.split(/(?<=--guess )/);
+        const list = document.createElement("span");
+        list.className = "quiz-guesses";
+        list.append(...guessed.split(/(?<=,)/).flatMap((part) => [part, document.createElement("wbr")]));
+        el("command-text").replaceChildren(start, list);
+        el("skip").textContent = asking ? "Skip" : "Start over";
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          el("body").animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 160, easing: "ease-out" });
+        }
+      }
+
+      function ask() {
+        const { prompt, choices } = questions[guesses.length];
+        show({ kicker: "Question " + (guesses.length + 1) + " of " + questions.length, title: prompt, choices });
+      }
+
+      function next() {
+        if (guesses.length < questions.length) {
+          ask();
+        } else {
+          show({
+            kicker: "Your command",
+            title: "Your guesses are in.",
+            detail: "Run it to find out.",
+            command: "npx agentyear --guess " + guesses.join(","),
+          });
+          // Counts that someone finished, once and never with what they answered.
+          if (!counted && window.goatcounter && window.goatcounter.count) {
+            counted = true;
+            window.goatcounter.count({ path: "quiz-finished", title: "Quiz finished", event: true });
+          }
+        }
+        heading.focus();
+      }
+
+      // The second click of a double-click lands on the next step, so it must not count there
+      // or take the focus off the new question.
+      el("body").parentElement.addEventListener("mousedown", (event) => { if (event.detail > 1) event.preventDefault(); });
+      function onSingleClick(button, act) {
+        button.addEventListener("click", (event) => { if (event.detail < 2) act(); });
+      }
+
+      onSingleClick(el("skip"), () => {
+        const asking = !el("choices").hidden;
+        guesses = [];
+        if (asking) show({ kicker: "Your command", title: "Straight to the card.", detail: "Run it to see your year.", command: "npx agentyear" });
+        else ask();
+        heading.focus();
+      });
+      ask();
+    })();
+  </script>
+  <script>
+    // ---------- the playable card ----------
+    (function () {
+      "use strict";
+      const frame = document.getElementById("play-frame");
+      const image = document.getElementById("play-image");
+      const canvas = document.getElementById("play-card");
+      const controls = document.getElementById("play-controls");
+      // Starts as the card in the image, so the drawing takes its place unnoticed.
+      const picked = { persona: image.dataset.persona, theme: image.dataset.theme, format: image.dataset.format };
+      let samples = [];
+
+      function loadRenderer() {
+        return new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "card-renderer.js";
+          script.onload = resolve;
+          script.onerror = () => reject(new Error("card-renderer.js did not load"));
+          document.head.append(script);
+        });
+      }
+
+      async function loadSamples() {
+        const response = await fetch("card-samples.json");
+        if (!response.ok) throw new Error("card-samples.json: HTTP " + response.status);
+        return response.json();
+      }
+
+      // Every weight the page has of the theme's families. A canvas does not wait for fonts by itself.
+      function loadFonts(theme) {
+        const families = Object.values(CardRenderer.THEMES[theme].type.families).map((stack) => stack.split('"')[1]);
+        const faces = [...document.fonts].filter((face) => families.includes(face.family.replaceAll('"', "")));
+        return Promise.all(faces.map((face) => face.load()));
+      }
+
+      function draw() {
+        const report = samples.find((sample) => sample.persona.id === picked.persona);
+        const { persona } = report;
+        const card = CardRenderer.buildCard(report, persona, false, picked.format, null);
+        CardRenderer.renderCard(canvas, card, "persona", picked.format, picked.theme);
+        frame.style.setProperty("--accent", persona.accent);
+        const stats = card.activityStats.map(([name, value]) => name + " " + value).join(", ");
+        canvas.setAttribute("aria-label", "Sample card, " + CardRenderer.THEMES[picked.theme].label + " theme, " + picked.format +
+          " format. " + persona.title + ". " + persona.line + " Output tokens " + card.hero + ", " + stats + ".");
+      }
+
+      const formatsOf = (theme) => Object.keys(CardRenderer.THEMES[theme].views.persona);
+
+      async function pick(change) {
+        const choice = Object.assign(picked, change);
+        if (!formatsOf(choice.theme).includes(choice.format)) choice.format = formatsOf(choice.theme)[0];
+        if (change.theme) renderFormats();
+        const { theme } = choice;
+        // A font that fails leaves the card on its system fallback, as in the studio.
+        await loadFonts(theme).catch(() => {});
+        if (theme === picked.theme) draw();
+      }
+
+      // A row of radio buttons: one tab stop, and the arrow keys move the choice.
+      function row(key, legend, options) {
+        const set = document.createElement("fieldset");
+        set.className = "pick";
+        const title = document.createElement("legend");
+        title.textContent = legend;
+        const list = document.createElement("div");
+        list.className = "pick-row";
+        options.forEach(({ value, label, accent }) => {
+          const chip = document.createElement("label");
+          chip.className = "chip";
+          const input = document.createElement("input");
+          input.type = "radio";
+          input.name = key;
+          input.value = value;
+          input.checked = picked[key] === value;
+          input.addEventListener("change", () => {
+            list.scrollTo({
+              left: chip.offsetLeft - list.offsetLeft - (list.clientWidth - chip.offsetWidth) / 2,
+              behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+            });
+            pick({ [key]: value });
+          });
+          chip.append(input);
+          if (accent) {
+            chip.style.setProperty("--c", accent);
+            chip.append(document.createElement("i"));
+          }
+          chip.append(label);
+          list.append(chip);
+        });
+        set.append(title, list);
+        return set;
+      }
+
+      const formatSlot = document.createElement("div");
+      function renderFormats() {
+        formatSlot.replaceChildren(row("format", "Format", formatsOf(picked.theme).map((id) =>
+          ({ value: id, label: id[0].toUpperCase() + id.slice(1) }))));
+      }
+
+      async function start() {
+        [samples] = await Promise.all([loadSamples(), loadRenderer()]);
+        await loadFonts(picked.theme);
+        draw();
+        renderFormats();
+        controls.replaceChildren(
+          row("persona", "Persona", samples.map(({ persona }) => ({ value: persona.id, label: persona.title, accent: persona.accent }))),
+          row("theme", "Theme", CardRenderer.themesFor("persona").map((id) => ({ value: id, label: CardRenderer.THEMES[id].label }))),
+          formatSlot,
+        );
+        controls.hidden = false;
+        document.getElementById("play-images").hidden = true;
+        image.hidden = true;
+        canvas.hidden = false;
+      }
+
+      new IntersectionObserver((entries, observer) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        // The image and its links stay when anything here fails.
+        start().catch((error) => {
+          console.warn("The playable card did not start.", error);
+          document.getElementById("play-lede").hidden = true;
+          document.getElementById("play-lede-images").classList.remove("no-js");
+          document.getElementById("play-panel").style.minHeight = "0";
+        });
+      }, { rootMargin: "600px" }).observe(frame);
+    })();
+  </script>
   <script>
     (function () {
       "use strict";
 
       // ---------- copy buttons ----------
+      var copyStatus = document.getElementById("copy-status");
       document.querySelectorAll("[data-copy]").forEach(function (btn) {
+        var timer = 0;
         btn.addEventListener("click", function () {
-          if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: "copy-npx", title: "Copy npx agentyear", event: true });
+          // The quiz command carries the visitor's guesses, so copying it counts nothing.
+          if (btn.dataset.uncounted === undefined && window.goatcounter && window.goatcounter.count) {
+            window.goatcounter.count({ path: "copy-npx", title: "Copy npx agentyear", event: true });
+          }
           var label = btn.querySelector(".copy");
-          var done = function () {
-            btn.setAttribute("data-copied", "");
-            label.textContent = "Copied";
-            setTimeout(function () { btn.removeAttribute("data-copied"); label.textContent = "Copy"; }, 1600);
+          var show = function (text, copied) {
+            clearTimeout(timer);
+            btn.toggleAttribute("data-copied", copied);
+            label.textContent = text;
+            copyStatus.textContent = copied ? "Command copied." : "Could not copy. Type the command instead.";
+            timer = setTimeout(function () {
+              btn.removeAttribute("data-copied"); label.textContent = "Copy"; copyStatus.textContent = "";
+            }, 1600);
           };
-          if (navigator.clipboard) navigator.clipboard.writeText(btn.dataset.copy).then(done, done);
-          else done();
+          var written = navigator.clipboard ? navigator.clipboard.writeText(btn.dataset.copy) : Promise.reject();
+          written.then(function () { show("Copied", true); }, function () { show("No access", false); });
         });
       });
 
@@ -405,18 +718,6 @@
       finalState(); // readable before JS timing kicks in or if it never does
       screen.innerHTML = PROMPT + '<span class="caret">&nbsp;</span>';
       card.classList.remove("show"); back.classList.remove("show");
-
-      // ---------- theme tabs ----------
-      var lookImg = document.getElementById("look-img");
-      var tabs = document.querySelectorAll(".tabs button");
-      tabs.forEach(function (tab) {
-        new Image().src = tab.dataset.src; // preload so switching doesn't flash
-        tab.addEventListener("click", function () {
-          tabs.forEach(function (t) { t.setAttribute("aria-selected", String(t === tab)); });
-          lookImg.src = tab.dataset.src; lookImg.alt = tab.dataset.alt;
-          lookImg.width = +tab.dataset.w; lookImg.height = +tab.dataset.h;
-        });
-      });
     })();
   </script>
   <script data-goatcounter="https://agentyear.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>

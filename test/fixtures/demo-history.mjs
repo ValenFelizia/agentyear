@@ -15,14 +15,49 @@ const FIFTH_AGENT = { provider: "grok-build", models: ["grok-build-1", "grok-bui
 const NIGHT_HOURS = [22, 22, 22, 23, 23, 0, 1, 2, 3];
 const DAY_HOURS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 18, 19, 19, 20, 20, 21, 21, 21];
 
+export function seededRandom(seed) {
+  return (max) => {
+    seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
+    return Math.floor(seed / 2 ** 32 * max);
+  };
+}
+
+/** One priced sample session. Its whole usage counts on the day it started. */
+export function demoSession({ id, provider, model, start, duration, totals }) {
+  const startedAt = new Date(start);
+  const localDay = startedAt.toISOString().slice(0, 10);
+  const models = { [model]: totals };
+  const { costUsd, cacheSavingsUsd, pricingVersion } = priceSessionModels(models);
+  return {
+    schemaVersion: 1,
+    hostId: "demo",
+    hostTimeZone: "UTC",
+    provider,
+    source: provider,
+    sessionId: `demo-${id}`,
+    workspaceHash: null,
+    startedAtUtc: startedAt.toISOString(),
+    endedAtUtc: new Date(start + duration).toISOString(),
+    localDay,
+    dailyTokens: {
+      [localDay]: totals.uncachedInputTokens + totals.cachedInputTokens + totals.cacheCreationTokens + totals.outputTokens,
+    },
+    activeDurationMs: duration,
+    primaryModel: model,
+    models,
+    totals,
+    tokenDefinitionApplied: provider === "codex" ? "openai-inclusive" : "anthropic-split",
+    costUsd,
+    cacheSavingsUsd,
+    pricingVersion,
+    behavior: { toolCalls: {}, peakLocalHour: startedAt.getUTCHours(), messageCount: 4, durationMs: duration },
+  };
+}
+
 // fifthAgent adds Grok Build with partial history, the longest coverage the cards must survive.
 export function createDemoReport({ claudeHistoryFrom, fifthAgent = false } = {}) {
   const agents = fifthAgent ? [...AGENTS, FIFTH_AGENT] : AGENTS;
-  let seed = 2026;
-  function random(max) {
-    seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
-    return Math.floor(seed / 2 ** 32 * max);
-  }
+  const random = seededRandom(2026);
 
   const sessions = [];
   for (let day = 0; day < 365; day += 1) {
@@ -31,7 +66,6 @@ export function createDemoReport({ claudeHistoryFrom, fifthAgent = false } = {})
     if (!yearBoundary && !streak && (day % 5 === 1 || day % 5 === 4)) continue;
 
     const date = new Date(Date.UTC(YEAR, 0, 1) + day * DAY);
-    const localDay = date.toISOString().slice(0, 10);
     const month = date.getUTCMonth();
     const mixCutoffs = fifthAgent
       ? [45 - month, 70 - month, 88 - month, 96 - month, 100]
@@ -55,32 +89,7 @@ export function createDemoReport({ claudeHistoryFrom, fifthAgent = false } = {})
         outputTokens: 26_000 + random(8_000),
         reasoningTokens: 400,
       };
-      const models = { [model]: totals };
-      const { costUsd, cacheSavingsUsd, pricingVersion } = priceSessionModels(models);
-      sessions.push({
-        schemaVersion: 1,
-        hostId: "demo",
-        hostTimeZone: "UTC",
-        provider,
-        source: provider,
-        sessionId: `demo-${sessions.length}`,
-        workspaceHash: null,
-        startedAtUtc: new Date(start).toISOString(),
-        endedAtUtc: new Date(start + duration).toISOString(),
-        localDay,
-        dailyTokens: {
-          [localDay]: totals.uncachedInputTokens + totals.cachedInputTokens + totals.cacheCreationTokens + totals.outputTokens,
-        },
-        activeDurationMs: duration,
-        primaryModel: model,
-        models,
-        totals,
-        tokenDefinitionApplied: provider === "codex" ? "openai-inclusive" : "anthropic-split",
-        costUsd,
-        cacheSavingsUsd,
-        pricingVersion,
-        behavior: { toolCalls: {}, peakLocalHour: hour, messageCount: 4, durationMs: duration },
-      });
+      sessions.push(demoSession({ id: sessions.length, provider, model, start, duration, totals }));
     }
   }
 
