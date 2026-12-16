@@ -4,6 +4,7 @@
 
 export const CARD_RENDERER_MARKER = "/*@card-renderer*/";
 export const WRAPPED_MARKER = "/*@wrapped*/";
+export const REEL_MARKER = "/*@reel*/";
 export const DURATION_MARKER = "/*@duration*/";
 export const PROVIDERS_MARKER = "/*@providers*/";
 

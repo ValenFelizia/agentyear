@@ -1013,6 +1013,7 @@
         <button id="btn-whats-on-card" type="button" disabled>What's on this card</button>
         <button id="btn-copy-png" type="button" disabled>Copy PNG</button>
         <button id="btn-share-x" type="button" disabled>Share on X</button>
+        <button id="btn-export-reel" type="button" disabled>Export Reel</button>
         <button id="btn-download-png" class="primary" type="button" disabled>Download PNG</button>
       </div>
     </header>
@@ -1109,6 +1110,7 @@
       return xIntentUrl(text);
     }
   </script>
+  <script>/*@reel*/</script>
   <script>
     (function () {
       "use strict";
@@ -2608,7 +2610,7 @@
         document.title = "agentyear " + state.report.year;
         status.hidden = true;
         canvas.hidden = false;
-        ["btn-replay-wrapped", "btn-whats-on-card", "btn-copy-png", "btn-share-x", "btn-download-png"].forEach(function (id) {
+        ["btn-replay-wrapped", "btn-whats-on-card", "btn-copy-png", "btn-share-x", "btn-export-reel", "btn-download-png"].forEach(function (id) {
           document.getElementById(id).disabled = false;
         });
         if (state.report.hasPartialCoverage) {
@@ -2681,6 +2683,62 @@
         downloadPng(function (name, size) {
           toast("Downloaded " + name + " (" + size + ")");
         });
+      });
+
+      function fmtBytes(bytes) {
+        if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+        if (bytes >= 1024) return Math.round(bytes / 1024) + " KB";
+        return bytes + " B";
+      }
+
+      const exportReelBtn = document.getElementById("btn-export-reel");
+      let exportingReel = false;
+      exportReelBtn.addEventListener("click", async function () {
+        if (!state.report || exportingReel) return;
+        exportingReel = true;
+        exportReelBtn.disabled = true;
+        exportReelBtn.setAttribute("aria-busy", "true");
+        exportReelBtn.textContent = "Rendering 0%…";
+        try {
+          const snapshot = {
+            report: state.report,
+            persona: currentPersona(),
+            view: state.view,
+            theme: activeTheme(),
+            format: state.format,
+            period: state.period,
+            hideUsd: state.hideUsd,
+            quizScore: state.quizScore || null,
+          };
+          const out = await ReelExporter.exportReel(snapshot, {
+            onProgress: function (info) {
+              if (!info) return;
+              const pct = Math.max(0, Math.min(99, Math.round((info.progress || 0) * 100)));
+              const label = info.phase === "encoding" || info.phase === "muxing" ? "Encoding" : "Rendering";
+              exportReelBtn.textContent = label + " " + pct + "%…";
+            },
+          });
+          if (!out || !out.blob) throw new Error("Empty reel output");
+          const url = URL.createObjectURL(out.blob);
+          const a = document.createElement("a");
+          a.download = out.filename;
+          a.href = url;
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          toast(
+            "Exported " + out.filename + " (" + out.format.toUpperCase() + " · " +
+            out.width + "×" + out.height + " · " + fmtBytes(out.bytes.byteLength) + ")",
+            5000,
+          );
+        } catch (err) {
+          const msg = err && err.message ? err.message : "unknown error";
+          toast("Reel export failed: " + msg, 5000);
+        } finally {
+          exportingReel = false;
+          exportReelBtn.disabled = !state.report;
+          exportReelBtn.removeAttribute("aria-busy");
+          exportReelBtn.textContent = "Export Reel";
+        }
       });
 
       document.getElementById("btn-share-x").addEventListener("click", function () {
