@@ -19,6 +19,7 @@ import {
 import type { CodexQuotaTurn } from "../domain/quota.js";
 import type { ProviderAdapter, ProviderScanOptions, ProviderScanResult } from "./interface.js";
 import { opencodeAdapter } from "./opencode.js";
+import { piAdapter } from "./pi.js";
 import { t3CacheAdapter } from "./t3Cache.js";
 
 export const DEFAULT_ADAPTERS: readonly ProviderAdapter[] = [
@@ -26,6 +27,7 @@ export const DEFAULT_ADAPTERS: readonly ProviderAdapter[] = [
   codexAdapter,
   opencodeAdapter,
   antigravityAdapter,
+  piAdapter,
   t3CacheAdapter,
 ];
 

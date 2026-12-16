@@ -33,6 +33,7 @@ const PROVIDER_LABELS: Readonly<Record<ProviderId, string>> = {
   codex: "Codex",
   opencode: "OpenCode",
   antigravity: "Antigravity",
+  pi: "Pi",
   "grok-build": "Grok Build",
   "grok-bot": "Grok Bot",
 };
