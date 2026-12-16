@@ -35,7 +35,8 @@ describe.skipIf(browser === null)("landing page", () => {
     // Reads the dist/ other tests are using instead of rebuilding it under them.
     execFileSync(process.execPath, [buildSite, "--from-dist", "--out", site]);
     server = createServer((request, response) => {
-      const name = request.url === "/" ? "/index.html" : request.url ?? "";
+      const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+      const name = pathname === "/" ? "/index.html" : pathname;
       readFile(path.join(site, name)).then(
         (body) => response.setHeader("content-type", CONTENT_TYPES[path.extname(name)] ?? "").end(body),
         () => response.writeHead(404).end(),

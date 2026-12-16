@@ -125,6 +125,9 @@
       transition: border-color .3s ease;
     }
     .js .deck[data-off] { display: none; }
+    html:not(.js) .deck { height: auto; }
+    html:not(.js) .deck + .deck { margin-top: 14px; }
+    html:not(.js) .deck-stack::before, html:not(.js) .deck-stack::after { display: none; }
     .progress { display: flex; gap: 5px; padding: 8px 18px 0; flex: none; }
     .seg { flex: 1 1 0; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; position: relative; }
     span.seg { cursor: default; }
@@ -537,8 +540,8 @@
   <p class="visually-hidden" id="wrapped-status" role="status"></p>
 
   <script type="application/json" id="quiz-data">/* @quiz */</script>
-  <script src="wrapped.js"></script>
-  <script src="card-renderer.js"></script>
+  <script src="wrapped.js?v=/* @wrapped-v */"></script>
+  <script src="card-renderer.js?v=/* @renderer-v */"></script>
   <script>
     // ---------- shared ----------
     "use strict";
@@ -582,7 +585,7 @@
 
     let samplesRequest = null;
     function loadSamples() {
-      samplesRequest ||= fetch("card-samples.json").then((response) => {
+      samplesRequest ||= fetch("card-samples.json?v=/* @samples-v */").then((response) => {
         if (!response.ok) throw new Error("card-samples.json: HTTP " + response.status);
         return response.json();
       });
@@ -789,7 +792,8 @@
         $("wrapped-counter").textContent = report.year + " Wrapped · " + (index + 1) + "/" + beats.length;
         [...$("wrapped-progress").children].forEach((segment, at) => {
           segment.dataset.state = at < index ? "done" : at === index ? "active" : "upcoming";
-          segment.toggleAttribute("aria-current", at === index);
+          if (at === index) segment.setAttribute("aria-current", "step");
+          else segment.removeAttribute("aria-current");
         });
         prev.disabled = index === 0;
         next.textContent = last ? "↻" : "›";
@@ -802,8 +806,10 @@
 
       // The button that had the focus may be gone or disabled after a turn.
       function step(target) {
+        const nextIndex = Math.max(0, Math.min(beats.length - 1, target));
+        if (nextIndex === index) return;
         const hadFocus = deck.contains(document.activeElement);
-        show(target);
+        show(nextIndex);
         if (hadFocus && (!deck.contains(document.activeElement) || document.activeElement.disabled)) next.focus();
       }
 
@@ -928,7 +934,7 @@
             ? WrappedFlow.searchModelCatalog(query, catalog, quickPicks, 6).map(({ id, label, provider }) => ({ id, label, note: provider }))
             : [];
           const typed = typedModel(query);
-          if (show && typed && !options.some((option) => option.id === typed)) {
+          if (show && typed && !options.some((option) => option.id === typed.toLowerCase())) {
             options.push({ id: typed, label: "Use “" + typed + "”", note: "as typed" });
           }
           list.replaceChildren(...options.map(({ id, label, note }, at) => {
@@ -1023,7 +1029,9 @@
       }
 
       // The second click of a double-click lands on the next question, so it must not take the focus there.
-      $("guess").addEventListener("mousedown", (event) => { if (event.detail > 1) event.preventDefault(); });
+      $("guess").addEventListener("mousedown", (event) => {
+        if (event.detail > 1 && !event.target.closest("input")) event.preventDefault();
+      });
       skip.addEventListener("click", (event) => {
         if (event.detail > 1) return;
         const asking = command.hidden;
