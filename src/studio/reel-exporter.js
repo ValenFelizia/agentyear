@@ -14,15 +14,31 @@ const ReelExporter = (function () {
   };
 
   const PALETTE = {
-    bg: "#0b0b0c",
-    panel: "#141418",
-    panelBorder: "rgba(236, 235, 230, 0.12)",
-    text: "#ecebe6",
+    bg: "#141417",
+    bone: "#ece5d5",
+    boneLight: "#f4eee2",
+    ink: "#141417",
+    navy: "#141722",
+    vermilion: "#b84532",
+    vermilionHot: "#c84b31",
+    rust: "#b84a32",
+    rustBand: "#c85a3a",
+    prussian: "#1b3252",
+    gold: "#e3b25a",
+    text: "#efe9dc",
     muted: "#9a978f",
     faint: "#64625d",
-    gold: "#e3b25a",
-    cyan: "#58c4dc",
-    track: "rgba(236, 235, 230, 0.1)",
+    dimBar: "rgba(239, 233, 220, 0.16)",
+  };
+
+  const PRESS_AGENT_TONES = {
+    claude: { bg: "#cf7a5a", fg: "#141417", dark: false },
+    codex: { bg: "#6c72b8", fg: "#f4efe4", dark: true },
+    pi: { bg: "#4e9fa8", fg: "#141417", dark: false },
+    opencode: { bg: "#27272c", fg: "#efe9dc", dark: true },
+    antigravity: { bg: "#3d8c65", fg: "#f4efe4", dark: true },
+    "grok-build": { bg: "#23242a", fg: "#efe9dc", dark: true },
+    "grok-bot": { bg: "#3c3d46", fg: "#f4efe4", dark: true },
   };
 
   const FONTS = {
@@ -75,6 +91,25 @@ const ReelExporter = (function () {
       return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + alpha + ")";
     }
     return "rgba(227,178,90," + alpha + ")";
+  }
+
+  function hexLuminance(hex) {
+    const clean = String(hex || "").trim();
+    if (!/^#[0-9a-f]{6}$/i.test(clean)) return 0.2;
+    const n = parseInt(clean.slice(1), 16);
+    const toLin = function (c) {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLin((n >> 16) & 255) + 0.7152 * toLin((n >> 8) & 255) + 0.0722 * toLin(n & 255);
+  }
+
+  function pressAgentTone(id, mark) {
+    if (id && PRESS_AGENT_TONES[id]) return PRESS_AGENT_TONES[id];
+    const raw = mark && mark.color ? String(mark.color).trim() : "#5b6578";
+    const bg = raw.toLowerCase() === "#000000" ? "#27272c" : raw;
+    const dark = hexLuminance(bg) < 0.34;
+    return { bg: bg, fg: dark ? "#f4eee2" : "#141417", dark: dark };
   }
 
   function readableAccent(mark, fallback) {
@@ -193,6 +228,7 @@ const ReelExporter = (function () {
     };
 
     const introBeat = findBeat("intro");
+    const timeBeat = findBeat("time");
     const modelBeat = findBeat("model");
     const agentBeat = findBeat("agent");
     const standoutBeat = findBeat("standout");
@@ -236,6 +272,12 @@ const ReelExporter = (function () {
       : (report.topModel ? CR.num(report.topModel.share) : (topProvider ? topProvider.share : 0));
 
     const outputTokens = CR.num(report.totals && report.totals.outputTokens);
+    const totalTokens = introBeat && typeof introBeat.totalTokens === "number" && introBeat.totalTokens > 0
+      ? introBeat.totalTokens
+      : (typeof report.totalTokens === "number" && Number.isFinite(report.totalTokens) && report.totalTokens > 0
+          ? report.totalTokens
+          : outputTokens);
+    const processedTokensText = (introBeat && introBeat.processedTokens) || CR.fmtTokens(totalTokens);
     const sessionCount = CR.num(report.sessionCount);
     const activeDays = CR.num(report.activeDays);
     const streakDays = CR.num(report.longestStreakDays);
@@ -253,12 +295,24 @@ const ReelExporter = (function () {
           kicker: standoutBeat.kicker || "Standout",
           hero: standoutBeat.hero || "",
           unit: standoutBeat.unit || "",
+          line: standoutBeat.line || "",
           noteId: standoutBeat.noteId || "",
           noteValue: CR.num(standoutBeat.noteValue),
           roi: !hideUsd ? (standoutBeat.roi || null) : null,
         };
       }
     }
+
+    const time = timeBeat
+      ? {
+          peakHour: timeBeat.peakHour,
+          peakHourText: timeBeat.peakHourText,
+          answer: timeBeat.answer,
+          answerLabel: timeBeat.answerLabel,
+          voice: timeBeat.voice || ("Peak output hit at " + timeBeat.peakHourText + "."),
+          hourlyCounts: Array.isArray(timeBeat.hourlyCounts) ? timeBeat.hourlyCounts.slice() : null,
+        }
+      : null;
 
     return {
       resolved: resolved,
@@ -267,16 +321,23 @@ const ReelExporter = (function () {
       accent: persona.accent || PALETTE.gold,
       persona: persona,
       volume: {
+        totalTokens: totalTokens,
+        processedTokens: processedTokensText,
         outputTokens: outputTokens,
+        voice: (introBeat && introBeat.voice) || ("You pushed " + processedTokensText + " tokens through your agents."),
         sessions: sessionCount,
         activeDays: activeDays,
         streakDays: streakDays,
         agentCount: normalizedMix.length,
       },
+      time: time,
       modelMix: {
         hasModel: Boolean(modelBeat || (report.topModel && report.topModel.model)),
         headline: topModelLabel,
         share: clamp01(topModelShare),
+        shareText: CR.fmtPct(clamp01(topModelShare)),
+        voice: (modelBeat && modelBeat.voice) || (topModelLabel + " wrote " + CR.fmtPct(clamp01(topModelShare)) + " of your year."),
+        topModels: modelBeat && Array.isArray(modelBeat.topModels) ? modelBeat.topModels.slice(0, 3) : [],
         accent: readableAccent(topProvider && topProvider.mark, persona.accent || PALETTE.gold),
         providers: normalizedMix,
       },
@@ -390,600 +451,561 @@ const ReelExporter = (function () {
     ctx.stroke();
   }
 
-  function drawBackdrop(ctx, w, h, accent, energy) {
-    ctx.fillStyle = PALETTE.bg;
-    ctx.fillRect(0, 0, w, h);
+  // ---------- Press Ink Risograph primitives ----------
 
-    // Primary spotlight bloom
-    const cx = w * 0.5;
-    const cy = h * 0.28;
-    const rad = Math.max(w, h) * 0.68;
-    const g1 = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    g1.addColorStop(0, hexToRgba(accent, 0.28 * energy));
-    g1.addColorStop(0.5, hexToRgba(accent, 0.08 * energy));
-    g1.addColorStop(1, "rgba(11, 11, 12, 0)");
-    ctx.fillStyle = g1;
-    ctx.fillRect(0, 0, w, h);
-
-    // Lower counter-glow
-    const g2 = ctx.createRadialGradient(cx, h * 0.96, 0, cx, h * 0.96, Math.max(w, h) * 0.52);
-    g2.addColorStop(0, hexToRgba(accent, 0.16 * energy));
-    g2.addColorStop(1, "rgba(11, 11, 12, 0)");
-    ctx.fillStyle = g2;
-    ctx.fillRect(0, 0, w, h);
+  function getHalftonePattern(ctx, color, step, cache) {
+    const key = color + ":" + step;
+    if (cache && cache.halftones && cache.halftones[key]) {
+      return cache.halftones[key];
+    }
+    const tile = createCanvas(step, step);
+    const tctx = tile.getContext("2d");
+    tctx.fillStyle = color;
+    tctx.beginPath();
+    tctx.arc(step / 2, step / 2, Math.max(0.8, step * 0.16), 0, Math.PI * 2);
+    tctx.fill();
+    const pattern = ctx.createPattern(tile, "repeat");
+    if (cache) {
+      if (!cache.halftones) cache.halftones = {};
+      cache.halftones[key] = pattern;
+    }
+    return pattern;
   }
 
-  function drawAccentSweep(ctx, w, h, accent, localT) {
-    // Diagonal kinetic light ribbon sweeping cleanly across the frame on beat entrance.
-    const u = subProgress(localT, 0, 0.42);
-    if (u <= 0 || u >= 1) return;
-    const alpha = Math.sin(u * Math.PI) * 0.22;
-    const sweepX = lerp(-w * 0.35, w * 1.35, easeInOutCubic(u));
-    const bandW = w * 0.24;
+  function drawPaperStock(ctx, w, h, bgColor, dotColor, isStory, cache) {
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, w, h);
+    const step = isStory ? 10 : 7;
+    const pat = getHalftonePattern(ctx, dotColor, step, cache);
+    if (pat) {
+      ctx.save();
+      ctx.globalAlpha = 0.085;
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+  }
+
+  function drawOffsetText(ctx, text, x, y, opts, shadowColor, dx, dy) {
+    drawCenteredText(ctx, text, x + dx, y + dy, Object.assign({}, opts, { color: shadowColor }));
+    drawCenteredText(ctx, text, x, y, opts);
+  }
+
+  function drawTickerBar(ctx, x, y, w, leftText, rightText, color, isStory) {
+    const lineH = isStory ? 3 : 2;
+    const barH = isStory ? 60 : 38;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, lineH);
+    ctx.fillRect(x, y + barH - lineH, w, lineH);
+    const opts = {
+      family: "mono",
+      weight: 700,
+      size: isStory ? 22 : 14,
+      spacing: isStory ? 2.4 : 1.6,
+      color: color,
+    };
+    const leftFit = fitText(ctx, String(leftText || "").toUpperCase(), opts, w * 0.62, isStory ? 14 : 10);
+    const rightFit = fitText(ctx, String(rightText || "").toUpperCase(), opts, w * 0.36, isStory ? 14 : 10);
+    drawCenteredText(ctx, leftFit.text, x, y + barH / 2 + 1, Object.assign({}, leftFit.opts, { align: "left" }));
+    drawCenteredText(ctx, rightFit.text, x + w, y + barH / 2 + 1, Object.assign({}, rightFit.opts, { align: "right" }));
+    return y + barH;
+  }
+
+  function drawSticker(ctx, x, y, text, style, isStory) {
+    const opts = {
+      family: "mono",
+      weight: 700,
+      size: style.fontSize || (isStory ? 22 : 14),
+      spacing: isStory ? 1.4 : 1.0,
+      color: style.fg || PALETTE.bone,
+    };
+    const maxW = style.maxW || (isStory ? 900 : 880);
+    const fit = fitText(ctx, String(text || "").toUpperCase(), opts, maxW - (isStory ? 44 : 30), isStory ? 14 : 10);
+    const padX = isStory ? 24 : 16;
+    const padY = isStory ? 15 : 10;
+    const tw = measureW(ctx, fit.text, fit.opts);
+    const boxW = tw + padX * 2;
+    const boxH = fit.opts.size + padY * 2;
+    const radius = isStory ? 10 : 7;
+    const off = isStory ? 6 : 4;
+    const borderW = isStory ? 3 : 2;
+    const rot = ((style.deg || 0) * Math.PI) / 180;
+
     ctx.save();
-    ctx.translate(sweepX, h * 0.5);
-    ctx.rotate(-0.28);
-    const grad = ctx.createLinearGradient(-bandW, 0, bandW, 0);
-    grad.addColorStop(0, "rgba(255,255,255,0)");
-    grad.addColorStop(0.5, hexToRgba(accent, alpha));
-    grad.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(-bandW, -h * 1.2, bandW * 2, h * 2.4);
+    ctx.translate(x + boxW / 2, y + boxH / 2);
+    ctx.rotate(rot);
+    // Hard Press Ink offset shadow
+    fillRoundRect(ctx, -boxW / 2 + off, -boxH / 2 + off, boxW, boxH, radius, "rgba(20, 20, 23, 0.88)");
+    fillRoundRect(ctx, -boxW / 2, -boxH / 2, boxW, boxH, radius, style.bg || PALETTE.ink);
+    strokeRoundRect(ctx, -boxW / 2, -boxH / 2, boxW, boxH, radius, style.border || PALETTE.ink, borderW);
+    drawCenteredText(ctx, fit.text, 0, 1, fit.opts);
     ctx.restore();
+    return { width: boxW, height: boxH };
   }
 
-  function drawStoryProgressBar(ctx, w, isStory, activeBeatIndex, beatProgress, accent, alpha) {
+  function drawStoryProgressBar(ctx, w, isStory, activeBeatIndex, beatProgress, isLightPaper, alpha) {
     if (alpha <= 0.005) return;
-    const padX = isStory ? 64 : 52;
-    const y = isStory ? 64 : 24;
-    const barH = isStory ? 7 : 5;
+    const padX = isStory ? 64 : 56;
+    const y = isStory ? 54 : 24;
+    const barH = isStory ? 8 : 5;
     const gap = isStory ? 12 : 8;
     const count = 4;
     const segW = (w - padX * 2 - gap * (count - 1)) / count;
+    const trackColor = isLightPaper ? "rgba(20, 20, 23, 0.18)" : "rgba(239, 233, 220, 0.2)";
+    const doneColor = isLightPaper ? "rgba(20, 20, 23, 0.72)" : "rgba(239, 233, 220, 0.74)";
+    const activeColor = isLightPaper ? PALETTE.vermilionHot : PALETTE.gold;
 
     ctx.save();
     ctx.globalAlpha = alpha;
     for (let i = 0; i < count; i += 1) {
       const sx = padX + i * (segW + gap);
-      fillRoundRect(ctx, sx, y, segW, barH, barH / 2, "rgba(236, 235, 230, 0.16)");
+      fillRoundRect(ctx, sx, y, segW, barH, barH / 2, trackColor);
       if (i < activeBeatIndex) {
-        fillRoundRect(ctx, sx, y, segW, barH, barH / 2, "rgba(236, 235, 230, 0.72)");
+        fillRoundRect(ctx, sx, y, segW, barH, barH / 2, doneColor);
       } else if (i === activeBeatIndex) {
         const fw = Math.max(barH, segW * clamp01(beatProgress));
-        fillRoundRect(ctx, sx, y, fw, barH, barH / 2, accent);
+        fillRoundRect(ctx, sx, y, fw, barH, barH / 2, activeColor);
       }
     }
     ctx.restore();
   }
 
-  function drawProviderBlock(ctx, mark, x, y, w, h, radius) {
-    if (w <= 0 || h <= 0) return;
-    const m = mark || { color: PALETTE.muted };
-    if (m.edge) {
-      const inset = Math.min(2, w / 5, h / 5);
-      fillRoundRect(ctx, x, y, w, h, radius, m.edge);
-      x += inset;
-      y += inset;
-      w -= inset * 2;
-      h -= inset * 2;
-      radius = Math.max(1, radius - inset);
-    }
-    if (m.split) {
-      const grad = ctx.createLinearGradient(x, y, x + w, y);
-      grad.addColorStop(0, m.split);
-      grad.addColorStop(0.5, m.split);
-      grad.addColorStop(0.5, m.color);
-      grad.addColorStop(1, m.color);
-      fillRoundRect(ctx, x, y, w, h, radius, grad);
-    } else {
-      fillRoundRect(ctx, x, y, w, h, radius, m.color);
-    }
-  }
+  // ---------- Beat 1: Volume (Press Ink Archival Bone) ----------
 
-  function drawFooterWordmark(ctx, w, h, isStory, alpha) {
-    ctx.save();
-    ctx.globalAlpha = alpha * 0.55;
-    drawCenteredText(ctx, "AGENTYEAR", w / 2, h - (isStory ? 96 : 36), {
-      family: "mono",
-      weight: 500,
-      size: isStory ? 20 : 12,
-      spacing: isStory ? 4 : 2.6,
-      color: PALETTE.faint,
-    });
-    ctx.restore();
-  }
-
-  // ---------- Beat 1: Volume Impact ----------
-
-  function drawBeatVolume(ctx, w, h, isStory, data, localT) {
+  function drawBeatVolume(ctx, w, h, isStory, data, localT, cache) {
     const CR = rendererHelpers();
-    const accent = PALETTE.gold;
     const enter = easeOutCubic(subProgress(localT, 0, 0.24));
     const exit = subProgress(localT, 0.88, 1);
     const beatAlpha = 1 - easeInOutCubic(exit) * 0.85;
-    const countU = easeOutExpo(subProgress(localT, 0.04, 0.72));
+    const countU = easeOutExpo(subProgress(localT, 0.04, 0.68));
+    const padX = isStory ? 64 : 60;
+    const innerW = w - padX * 2;
 
-    drawBackdrop(ctx, w, h, accent, 0.75 + 0.35 * enter);
-    drawAccentSweep(ctx, w, h, accent, localT);
-
-    // Monumental background year watermark
-    ctx.save();
-    const wmScale = lerp(1.09, 1.0, enter);
-    ctx.translate(w / 2, isStory ? h * 0.37 : h * 0.42);
-    ctx.scale(wmScale, wmScale);
-    ctx.globalAlpha = 0.055 * enter * beatAlpha;
-    drawCenteredText(ctx, String(data.year), 0, 0, {
-      family: "display",
-      weight: 900,
-      size: isStory ? 560 : 410,
-      color: accent,
-    });
-    ctx.restore();
+    drawPaperStock(ctx, w, h, PALETTE.bone, PALETTE.ink, isStory, cache);
 
     ctx.save();
     ctx.globalAlpha = beatAlpha;
-    const shiftY = lerp(isStory ? 40 : 24, 0, enter) - easeInOutCubic(exit) * (isStory ? 30 : 16);
+    const shiftY = lerp(isStory ? 34 : 20, 0, enter);
     ctx.translate(0, shiftY);
 
-    // Top pill badge
-    const pillText = (data.year + " WRAPPED" + (data.span ? " · " + data.span : "")).toUpperCase();
-    const pillOpts = {
-      family: "mono",
-      weight: 500,
-      size: isStory ? 21 : 13,
-      spacing: isStory ? 2.4 : 1.8,
-      color: accent,
-    };
-    const pillFit = fitText(ctx, pillText, pillOpts, w - (isStory ? 160 : 200), isStory ? 15 : 10);
-    const pillPadX = isStory ? 34 : 22;
-    const pillH = isStory ? 54 : 34;
-    const pillW = measureW(ctx, pillFit.text, pillFit.opts) + pillPadX * 2;
-    const pillY = isStory ? 168 : 66;
-    fillRoundRect(ctx, (w - pillW) / 2, pillY, pillW, pillH, pillH / 2, hexToRgba(accent, 0.12));
-    strokeRoundRect(ctx, (w - pillW) / 2, pillY, pillW, pillH, pillH / 2, hexToRgba(accent, 0.45), isStory ? 2 : 1.2);
-    drawCenteredText(ctx, pillFit.text, w / 2, pillY + pillH / 2 + 1, pillFit.opts);
+    drawTickerBar(
+      ctx,
+      padX,
+      isStory ? 110 : 54,
+      innerW,
+      data.year + " WRAPPED",
+      data.span || "LOCAL ONLY",
+      PALETTE.ink,
+      isStory,
+    );
 
-    // Counting numbers
-    const shownTokens = data.volume.outputTokens > 0
-      ? CR.fmtTokens(Math.max(1, Math.round(data.volume.outputTokens * countU)))
+    const shownTotal = data.volume.totalTokens > 0
+      ? (countU >= 0.995 ? data.volume.processedTokens : CR.fmtTokens(Math.max(1, Math.round(data.volume.totalTokens * countU))))
       : "0";
-    const shownSessions = CR.fmtCount(Math.round(data.volume.sessions * countU));
-    const shownDays = CR.fmtCount(Math.round(data.volume.activeDays * countU));
-    const thirdIsStreak = data.volume.streakDays > 0;
-    const shownThird = thirdIsStreak
-      ? CR.fmtCount(Math.round(data.volume.streakDays * countU)) + "D"
-      : CR.fmtCount(Math.round(data.volume.agentCount * countU));
-    const thirdLabel = thirdIsStreak ? "BEST STREAK" : "AGENTS";
+    const outputLabel = CR.fmtTokens(data.volume.outputTokens) + " WRITTEN BY AGENTS";
+    const secondLabel = CR.fmtCount(data.volume.sessions) + " SESSIONS · " + (
+      data.volume.streakDays >= 2
+        ? CR.fmtCount(data.volume.streakDays) + "D STREAK"
+        : CR.fmtCount(data.volume.activeDays) + " ACTIVE DAYS"
+    );
 
+    const off = isStory ? 10 : 6;
     if (isStory) {
-      // Giant year headline
-      drawCenteredText(ctx, String(data.year), w / 2, 390, {
+      const tokFit = fitText(ctx, shownTotal, {
         family: "display",
         weight: 900,
-        size: 250,
-        color: PALETTE.text,
-      });
+        size: 320,
+        color: PALETTE.ink,
+        align: "left",
+      }, innerW - off, 140);
+      drawOffsetText(ctx, tokFit.text, padX, 740, tokFit.opts, PALETTE.vermilionHot, off, off);
 
-      // Sweeping gold rule
-      const ruleW = 720 * easeOutCubic(subProgress(localT, 0.08, 0.44));
-      fillRoundRect(ctx, (w - ruleW) / 2, 548, ruleW, 5, 3, accent);
+      const voiceOpts = {
+        family: "sans",
+        weight: 700,
+        size: 46,
+        color: PALETTE.ink,
+        align: "left",
+      };
+      const voiceLines = wrapLines(ctx, data.volume.voice, voiceOpts, innerW, 2);
+      for (let i = 0; i < voiceLines.length; i += 1) {
+        drawCenteredText(ctx, voiceLines[i], padX, 956 + i * 58, voiceOpts);
+      }
 
-      // Output tokens monumental hero
-      const tokFit = fitText(ctx, shownTokens, {
-        family: "display",
-        weight: 900,
-        size: 278,
-        color: accent,
-      }, w - 120, 140);
+      const st1U = easeOutCubic(subProgress(localT, 0.12, 0.42));
+      const st2U = easeOutCubic(subProgress(localT, 0.2, 0.5));
       ctx.save();
-      ctx.shadowColor = hexToRgba(accent, 0.36);
-      ctx.shadowBlur = 36;
-      drawCenteredText(ctx, tokFit.text, w / 2, 745, tokFit.opts);
+      ctx.globalAlpha = beatAlpha * st1U;
+      drawSticker(ctx, padX, 1480 + lerp(28, 0, st1U), outputLabel, {
+        bg: PALETTE.ink,
+        fg: PALETTE.bone,
+        deg: -1.4,
+        fontSize: 26,
+        maxW: innerW,
+      }, true);
       ctx.restore();
 
-      drawCenteredText(ctx, "OUTPUT TOKENS", w / 2, 920, {
-        family: "mono",
-        weight: 500,
-        size: 26,
-        spacing: 5,
-        color: PALETTE.muted,
-      });
-
-      // 3 Stat Tiles
-      const tiles = [
-        { val: shownSessions, lbl: "SESSIONS" },
-        { val: shownDays, lbl: "ACTIVE DAYS" },
-        { val: shownThird, lbl: thirdLabel },
-      ];
-      const gap = 24;
-      const sidePad = 68;
-      const tileW = (w - sidePad * 2 - gap * 2) / 3;
-      const tileH = 264;
-      const tileY = 1090;
-      for (let i = 0; i < tiles.length; i += 1) {
-        const tileU = easeOutCubic(subProgress(localT, 0.14 + i * 0.08, 0.48 + i * 0.08));
-        const tx = sidePad + i * (tileW + gap);
-        const ty = tileY + lerp(36, 0, tileU);
-        ctx.save();
-        ctx.globalAlpha = beatAlpha * tileU;
-        fillRoundRect(ctx, tx, ty, tileW, tileH, 24, "rgba(255, 255, 255, 0.035)");
-        strokeRoundRect(ctx, tx, ty, tileW, tileH, 24, "rgba(255, 255, 255, 0.11)", 1.5);
-        const valFit = fitText(ctx, tiles[i].val, {
-          family: "display",
-          weight: 800,
-          size: 112,
-          color: PALETTE.text,
-        }, tileW - 28, 56);
-        drawCenteredText(ctx, valFit.text, tx + tileW / 2, ty + 114, valFit.opts);
-        drawCenteredText(ctx, tiles[i].lbl, tx + tileW / 2, ty + 206, {
-          family: "mono",
-          weight: 500,
-          size: 18,
-          spacing: 2.2,
-          color: PALETTE.muted,
-        });
-        ctx.restore();
-      }
+      ctx.save();
+      ctx.globalAlpha = beatAlpha * st2U;
+      drawSticker(ctx, padX, 1590 + lerp(28, 0, st2U), secondLabel, {
+        bg: PALETTE.vermilionHot,
+        fg: "#f5f0e4",
+        deg: 1.1,
+        fontSize: 26,
+        maxW: innerW,
+      }, true);
+      ctx.restore();
     } else {
-      // Horizontal (1200x675)
-      const tokFit = fitText(ctx, shownTokens, {
+      const tokFit = fitText(ctx, shownTotal, {
         family: "display",
         weight: 900,
-        size: 196,
-        color: accent,
-      }, w - 160, 110);
+        size: 218,
+        color: PALETTE.ink,
+        align: "left",
+      }, innerW - off, 112);
+      drawOffsetText(ctx, tokFit.text, padX, 246, tokFit.opts, PALETTE.vermilionHot, off, off);
+
+      const voiceOpts = {
+        family: "sans",
+        weight: 700,
+        size: 29,
+        color: PALETTE.ink,
+        align: "left",
+      };
+      const voiceLines = wrapLines(ctx, data.volume.voice, voiceOpts, innerW, 2);
+      for (let i = 0; i < voiceLines.length; i += 1) {
+        drawCenteredText(ctx, voiceLines[i], padX, 386 + i * 38, voiceOpts);
+      }
+
+      const st1U = easeOutCubic(subProgress(localT, 0.12, 0.42));
+      const st2U = easeOutCubic(subProgress(localT, 0.2, 0.5));
       ctx.save();
-      ctx.shadowColor = hexToRgba(accent, 0.34);
-      ctx.shadowBlur = 28;
-      drawCenteredText(ctx, tokFit.text, w / 2, 204, tokFit.opts);
+      ctx.globalAlpha = beatAlpha * st1U;
+      const m1 = drawSticker(ctx, padX, 526 + lerp(18, 0, st1U), outputLabel, {
+        bg: PALETTE.ink,
+        fg: PALETTE.bone,
+        deg: -1.4,
+        fontSize: 16,
+        maxW: innerW * 0.52,
+      }, false);
       ctx.restore();
 
-      drawCenteredText(ctx, "OUTPUT TOKENS", w / 2, 308, {
-        family: "mono",
-        weight: 500,
-        size: 16,
-        spacing: 3.4,
-        color: PALETTE.muted,
-      });
-
-      const ruleW = 640 * easeOutCubic(subProgress(localT, 0.08, 0.44));
-      fillRoundRect(ctx, (w - ruleW) / 2, 344, ruleW, 3, 2, accent);
-
-      const tiles = [
-        { val: shownSessions, lbl: "SESSIONS" },
-        { val: shownDays, lbl: "ACTIVE DAYS" },
-        { val: shownThird, lbl: thirdLabel },
-      ];
-      const gap = 24;
-      const tileW = 264;
-      const tileH = 148;
-      const startX = (w - (tileW * 3 + gap * 2)) / 2;
-      const tileY = 390;
-      for (let i = 0; i < tiles.length; i += 1) {
-        const tileU = easeOutCubic(subProgress(localT, 0.14 + i * 0.08, 0.48 + i * 0.08));
-        const tx = startX + i * (tileW + gap);
-        const ty = tileY + lerp(24, 0, tileU);
-        ctx.save();
-        ctx.globalAlpha = beatAlpha * tileU;
-        fillRoundRect(ctx, tx, ty, tileW, tileH, 18, "rgba(255, 255, 255, 0.035)");
-        strokeRoundRect(ctx, tx, ty, tileW, tileH, 18, "rgba(255, 255, 255, 0.11)", 1.2);
-        const valFit = fitText(ctx, tiles[i].val, {
-          family: "display",
-          weight: 800,
-          size: 78,
-          color: PALETTE.text,
-        }, tileW - 28, 42);
-        drawCenteredText(ctx, valFit.text, tx + tileW / 2, ty + 62, valFit.opts);
-        drawCenteredText(ctx, tiles[i].lbl, tx + tileW / 2, ty + 118, {
-          family: "mono",
-          weight: 500,
-          size: 12,
-          spacing: 1.8,
-          color: PALETTE.muted,
-        });
-        ctx.restore();
-      }
+      ctx.save();
+      ctx.globalAlpha = beatAlpha * st2U;
+      drawSticker(ctx, padX + m1.width + 24, 528 + lerp(18, 0, st2U), secondLabel, {
+        bg: PALETTE.vermilionHot,
+        fg: "#f5f0e4",
+        deg: 1.1,
+        fontSize: 16,
+        maxW: innerW - m1.width - 28,
+      }, false);
+      ctx.restore();
     }
 
     ctx.restore();
-    drawFooterWordmark(ctx, w, h, isStory, beatAlpha);
-    drawStoryProgressBar(ctx, w, isStory, 0, localT, accent, 1);
+    drawStoryProgressBar(ctx, w, isStory, 0, localT, true, 1);
   }
 
-  // ---------- Beat 2: Top Model & Agent Mix ----------
+  // ---------- Beat 2: Agents A-style Color Bands + Top Model ----------
 
-  function collapseLegendProviders(providers, maxItems) {
-    if (providers.length <= maxItems) return providers;
-    const head = providers.slice(0, maxItems - 1);
-    const tail = providers.slice(maxItems - 1);
+  function collapseBandProviders(providers, maxBands) {
+    if (providers.length <= maxBands) return providers;
+    const head = providers.slice(0, maxBands - 1);
+    const tail = providers.slice(maxBands - 1);
     const restShare = tail.reduce(function (sum, p) { return sum + p.share; }, 0);
     const CR = rendererHelpers();
     return head.concat([{
       id: "others",
       label: "+" + tail.length + " others",
-      mark: { color: PALETTE.muted },
+      mark: { color: "#4d4e58" },
       share: restShare,
       shareText: CR.fmtPct(restShare),
     }]);
   }
 
-  function drawBeatModelMix(ctx, w, h, isStory, data, localT) {
-    const CR = rendererHelpers();
+  function drawBeatModelMix(ctx, w, h, isStory, data, localT, cache) {
     const mm = data.modelMix;
-    const accent = mm.accent || PALETTE.gold;
+    const providers = mm.providers;
     const enter = easeOutCubic(subProgress(localT, 0, 0.24));
     const exit = subProgress(localT, 0.88, 1);
     const beatAlpha = 1 - easeInOutCubic(exit) * 0.85;
-    const barU = easeOutExpo(subProgress(localT, 0.12, 0.72));
-    const mixU = easeOutCubic(subProgress(localT, 0.24, 0.78));
 
-    drawBackdrop(ctx, w, h, accent, 0.78 + 0.3 * enter);
-    drawAccentSweep(ctx, w, h, accent, localT);
+    // Multi-agent year (>=2 providers): Full-bleed A-style proportional horizontal color bands adapted to Press Ink!
+    if (providers.length >= 2) {
+      const bands = collapseBandProviders(providers, isStory ? 6 : 5);
+      const padX = isStory ? 64 : 56;
+      const headH = isStory ? 210 : 122;
+      const footH = isStory ? 236 : 118;
+      const bandsTop = headH;
+      const bandsH = h - headH - footH;
+      const dividerH = isStory ? 4 : 3;
+
+      // Ink header background
+      ctx.fillStyle = PALETTE.ink;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.globalAlpha = beatAlpha;
+
+      // Header bar with rotated THE CREW sticker
+      drawSticker(
+        ctx,
+        padX,
+        isStory ? 104 : 54,
+        "THE CREW · " + providers.length + " AGENTS",
+        {
+          bg: PALETTE.ink,
+          fg: PALETTE.bone,
+          border: PALETTE.bone,
+          deg: -1.2,
+          fontSize: isStory ? 22 : 14,
+          maxW: w * 0.65,
+        },
+        isStory,
+      );
+
+      // Compute guaranteed legible heights proportional to share
+      const minBandH = isStory ? 132 : 66;
+      const totalDividers = Math.max(0, bands.length - 1) * dividerH;
+      const usableH = Math.max(minBandH * bands.length, bandsH - totalDividers);
+      const rawHeights = bands.map(function (b) { return Math.max(minBandH, usableH * b.share); });
+      const sumRaw = rawHeights.reduce(function (s, v) { return s + v; }, 0);
+      const scaleH = sumRaw > 0 ? (bandsH - totalDividers) / sumRaw : 1;
+
+      let cursorY = bandsTop;
+      const step = isStory ? 10 : 7;
+      for (let i = 0; i < bands.length; i += 1) {
+        const p = bands[i];
+        const isLast = i === bands.length - 1;
+        const bh = isLast ? Math.max(20, bandsTop + bandsH - cursorY) : Math.round(rawHeights[i] * scaleH);
+        const tone = pressAgentTone(p.id, p.mark);
+        const slideU = easeOutCubic(subProgress(localT, 0.04 + i * 0.06, 0.34 + i * 0.06));
+        const slideX = lerp(isStory ? -80 : -56, 0, slideU);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, cursorY, w, bh);
+        ctx.clip();
+
+        ctx.fillStyle = tone.bg;
+        ctx.fillRect(0, cursorY, w, bh);
+
+        const pat = getHalftonePattern(ctx, tone.fg, step, cache);
+        if (pat) {
+          ctx.save();
+          ctx.globalAlpha = beatAlpha * 0.08;
+          ctx.fillStyle = pat;
+          ctx.fillRect(0, cursorY, w, bh);
+          ctx.restore();
+        }
+
+        ctx.globalAlpha = beatAlpha * slideU;
+        const nameSize = Math.min(isStory ? 104 : 62, Math.max(isStory ? 54 : 36, Math.round(bh * 0.52)));
+        const nameFit = fitText(ctx, String(p.label).toUpperCase(), {
+          family: "display",
+          weight: 900,
+          size: nameSize,
+          color: tone.fg,
+          align: "left",
+        }, w - padX * 2 - (isStory ? 180 : 120), isStory ? 40 : 28);
+        drawOffsetText(
+          ctx,
+          nameFit.text,
+          padX + slideX,
+          cursorY + bh / 2 + (isStory ? 4 : 2),
+          nameFit.opts,
+          "rgba(20, 20, 23, 0.24)",
+          isStory ? 4 : 2.5,
+          isStory ? 4 : 2.5,
+        );
+
+        // Percentage pill on the right
+        const pctOpts = {
+          family: "mono",
+          weight: 700,
+          size: isStory ? 30 : 18,
+          color: tone.fg,
+        };
+        const pctW = measureW(ctx, p.shareText, pctOpts) + (isStory ? 34 : 22);
+        const pctH = isStory ? 54 : 34;
+        const pctX = w - padX - pctW + slideX * 0.4;
+        const pctY = cursorY + (bh - pctH) / 2;
+        fillRoundRect(
+          ctx,
+          pctX,
+          pctY,
+          pctW,
+          pctH,
+          isStory ? 10 : 6,
+          tone.dark ? "rgba(245, 240, 230, 0.18)" : "rgba(20, 20, 23, 0.16)",
+        );
+        drawCenteredText(ctx, p.shareText, pctX + pctW / 2, pctY + pctH / 2 + 1, pctOpts);
+        ctx.restore();
+
+        cursorY += bh;
+        if (!isLast) {
+          ctx.fillStyle = PALETTE.ink;
+          ctx.fillRect(0, cursorY, w, dividerH);
+          cursorY += dividerH;
+        }
+      }
+
+      // Archival bone footer bar highlighting #1 Model + share
+      const footY = h - footH;
+      ctx.fillStyle = PALETTE.bone;
+      ctx.fillRect(0, footY, w, footH);
+      const footPat = getHalftonePattern(ctx, PALETTE.ink, step, cache);
+      if (footPat) {
+        ctx.save();
+        ctx.globalAlpha = beatAlpha * 0.08;
+        ctx.fillStyle = footPat;
+        ctx.fillRect(0, footY, w, footH);
+        ctx.restore();
+      }
+      ctx.fillStyle = PALETTE.ink;
+      ctx.fillRect(0, footY, w, dividerH);
+
+      const footInnerW = w - padX * 2;
+      if (isStory) {
+        drawCenteredText(ctx, "#1 MODEL OF THE YEAR", padX, footY + 62, {
+          family: "mono",
+          weight: 700,
+          size: 22,
+          spacing: 2.2,
+          color: PALETTE.vermilionHot,
+          align: "left",
+        });
+        const modFit = fitText(ctx, String(mm.headline).toUpperCase() + " · " + mm.shareText, {
+          family: "display",
+          weight: 900,
+          size: 74,
+          color: PALETTE.ink,
+          align: "left",
+        }, footInnerW, 38);
+        drawCenteredText(ctx, modFit.text, padX, footY + 132, modFit.opts);
+        const voiceFit = fitText(ctx, mm.voice, {
+          family: "sans",
+          weight: 700,
+          size: 28,
+          color: PALETTE.ink,
+          align: "left",
+        }, footInnerW, 18);
+        drawCenteredText(ctx, voiceFit.text, padX, footY + 194, voiceFit.opts);
+      } else {
+        drawCenteredText(ctx, "#1 MODEL · " + mm.shareText + " SHARE", padX, footY + 34, {
+          family: "mono",
+          weight: 700,
+          size: 13,
+          spacing: 1.8,
+          color: PALETTE.vermilionHot,
+          align: "left",
+        });
+        const modFit = fitText(ctx, String(mm.headline).toUpperCase(), {
+          family: "display",
+          weight: 900,
+          size: 52,
+          color: PALETTE.ink,
+          align: "left",
+        }, footInnerW * 0.56, 30);
+        drawCenteredText(ctx, modFit.text, padX, footY + 78, modFit.opts);
+        const voiceFit = fitText(ctx, mm.voice, {
+          family: "sans",
+          weight: 700,
+          size: 19,
+          color: PALETTE.ink,
+          align: "right",
+        }, footInnerW * 0.42, 13);
+        drawCenteredText(ctx, voiceFit.text, w - padX, footY + 78, voiceFit.opts);
+      }
+
+      ctx.restore();
+      drawStoryProgressBar(ctx, w, isStory, 1, localT, false, 1);
+      return;
+    }
+
+    // Single-agent year (<2 providers): Muted vermilion #b84532 Top Model Press Ink poster
+    const padX = isStory ? 64 : 60;
+    const innerW = w - padX * 2;
+    drawPaperStock(ctx, w, h, PALETTE.vermilion, PALETTE.boneLight, isStory, cache);
 
     ctx.save();
     ctx.globalAlpha = beatAlpha;
-    const shiftY = lerp(isStory ? 38 : 22, 0, enter) - easeInOutCubic(exit) * (isStory ? 28 : 16);
-    ctx.translate(0, shiftY);
+    ctx.translate(0, lerp(isStory ? 30 : 18, 0, enter));
 
-    const kicker = mm.hasModel ? "#1 MODEL" : "TOP AGENT";
-    const pctDisplay = CR.fmtPct(mm.share * barU);
-    const providers = mm.providers;
+    drawTickerBar(
+      ctx,
+      padX,
+      isStory ? 110 : 54,
+      innerW,
+      "MODEL OF THE YEAR",
+      mm.shareText + " SHARE",
+      PALETTE.boneLight,
+      isStory,
+    );
 
+    const off = isStory ? 9 : 6;
     if (isStory) {
-      // Kicker
-      drawCenteredText(ctx, kicker, w / 2, 228, {
-        family: "mono",
-        weight: 500,
-        size: 26,
-        spacing: 5,
-        color: accent,
-      });
-
-      // Monumental model headline (1-2 lines fitted cleanly)
       const head = fitWrappedDisplay(ctx, mm.headline, {
         family: "display",
         weight: 900,
-        size: 160,
-        color: PALETTE.text,
-      }, w - 130, 2, 74);
-      const lineH = head.opts.size * 0.9;
-      const headCenterY = head.lines.length === 1 ? 378 : 386;
-      const startY = headCenterY - ((head.lines.length - 1) * lineH) / 2;
+        size: 184,
+        color: PALETTE.boneLight,
+        align: "left",
+      }, innerW - off, 2, 76);
+      const lineH = head.opts.size * 0.88;
       for (let i = 0; i < head.lines.length; i += 1) {
-        drawCenteredText(ctx, head.lines[i], w / 2, startY + i * lineH, head.opts);
+        drawOffsetText(ctx, head.lines[i], padX, 720 + i * lineH, head.opts, PALETTE.ink, off, off);
       }
-
-      // Animated output share percentage + bar
-      const shareY = 590;
-      drawCenteredText(ctx, pctDisplay, w / 2, shareY, {
-        family: "display",
-        weight: 900,
-        size: 148,
-        color: accent,
-      });
-      drawCenteredText(ctx, "OF OUTPUT", w / 2, shareY + 96, {
-        family: "mono",
-        weight: 500,
-        size: 22,
-        spacing: 4,
-        color: PALETTE.muted,
-      });
-
-      const trackX = 80;
-      const trackW = w - 160;
-      const trackY = 742;
-      const trackH = 38;
-      fillRoundRect(ctx, trackX, trackY, trackW, trackH, trackH / 2, PALETTE.track);
-      const fillW = Math.max(trackH, trackW * Math.max(0.03, mm.share * barU));
-      ctx.save();
-      ctx.shadowColor = hexToRgba(accent, 0.5);
-      ctx.shadowBlur = 22;
-      fillRoundRect(ctx, trackX + 4, trackY + 4, Math.max(trackH - 8, fillW - 8), trackH - 8, (trackH - 8) / 2, accent);
-      ctx.restore();
-
-      // Divider + Agent Mix
-      fillRoundRect(ctx, 80, 882, w - 160, 2, 1, "rgba(236, 235, 230, 0.1)");
-      drawCenteredText(ctx, "AGENT MIX", w / 2, 954, {
-        family: "mono",
-        weight: 500,
-        size: 24,
-        spacing: 4.5,
-        color: PALETTE.muted,
-      });
-
-      // Multi-agent color-block mix bar
-      const mixX = 80;
-      const mixW = w - 160;
-      const mixY = 1018;
-      const mixH = 82;
-      fillRoundRect(ctx, mixX, mixY, mixW, mixH, 22, "rgba(255, 255, 255, 0.045)");
-      strokeRoundRect(ctx, mixX, mixY, mixW, mixH, 22, "rgba(255, 255, 255, 0.1)", 1.5);
-
-      const innerPad = 8;
-      const segGap = 6;
-      const innerW = mixW - innerPad * 2;
-      const totalDrawW = innerW * mixU;
-      let cursorX = mixX + innerPad;
-      const totalGaps = Math.max(0, providers.length - 1) * segGap;
-      const usableW = Math.max(0, totalDrawW - totalGaps);
-      for (let i = 0; i < providers.length; i += 1) {
-        const p = providers[i];
-        const sw = Math.max(i === providers.length - 1 ? 0 : 12, usableW * p.share);
-        const clampedW = Math.min(sw, mixX + innerPad + totalDrawW - cursorX);
-        if (clampedW > 2) {
-          drawProviderBlock(ctx, p.mark, cursorX, mixY + innerPad, clampedW, mixH - innerPad * 2, 14);
-        }
-        cursorX += clampedW + segGap;
+      const voiceOpts = { family: "sans", weight: 700, size: 44, color: PALETTE.boneLight, align: "left" };
+      const vLines = wrapLines(ctx, mm.voice, voiceOpts, innerW, 2);
+      const vBase = 720 + head.lines.length * lineH + 54;
+      for (let i = 0; i < vLines.length; i += 1) {
+        drawCenteredText(ctx, vLines[i], padX, vBase + i * 56, voiceOpts);
       }
-
-      // Legend cards (up to 5 crisp rows)
-      const legendItems = collapseLegendProviders(providers, 5);
-      const rowStartY = 1152;
-      const rowH = 92;
-      const rowGap = 16;
-      for (let i = 0; i < legendItems.length; i += 1) {
-        const p = legendItems[i];
-        const rowU = easeOutCubic(subProgress(localT, 0.34 + i * 0.06, 0.66 + i * 0.06));
-        const ry = rowStartY + i * (rowH + rowGap) + lerp(24, 0, rowU);
-        ctx.save();
-        ctx.globalAlpha = beatAlpha * rowU;
-        fillRoundRect(ctx, mixX, ry, mixW, rowH, 18, "rgba(255, 255, 255, 0.035)");
-        strokeRoundRect(ctx, mixX, ry, mixW, rowH, 18, "rgba(255, 255, 255, 0.08)", 1.2);
-        drawProviderBlock(ctx, p.mark, mixX + 26, ry + (rowH - 26) / 2, 26, 26, 13);
-        const lblFit = fitText(ctx, p.label, {
-          family: "sans",
-          weight: 600,
-          size: 32,
-          color: PALETTE.text,
-        }, mixW - 220, 22);
-        drawCenteredText(ctx, lblFit.text, mixX + 72, ry + rowH / 2 + 1, Object.assign({}, lblFit.opts, { align: "left" }));
-        drawCenteredText(ctx, p.shareText, mixX + mixW - 28, ry + rowH / 2 + 1, {
-          family: "display",
-          weight: 800,
-          size: 50,
-          color: readableAccent(p.mark, PALETTE.text),
-          align: "right",
-        });
-        ctx.restore();
+      if (providers[0]) {
+        drawSticker(ctx, padX, 1540, providers[0].label + " · 100%", {
+          bg: PALETTE.ink,
+          fg: PALETTE.boneLight,
+          deg: -1.4,
+          fontSize: 26,
+          maxW: innerW,
+        }, true);
       }
     } else {
-      // Horizontal (1200x675)
-      drawCenteredText(ctx, kicker, w / 2, 78, {
-        family: "mono",
-        weight: 500,
-        size: 14,
-        spacing: 3.2,
-        color: accent,
-      });
-
-      const headFit = fitText(ctx, String(mm.headline || "").toUpperCase(), {
+      const head = fitWrappedDisplay(ctx, mm.headline, {
         family: "display",
         weight: 900,
-        size: 112,
-        color: PALETTE.text,
-      }, w - 140, 48);
-      drawCenteredText(ctx, headFit.text, w / 2, 158, headFit.opts);
-
-      // Share track + percentage readout side-by-side
-      const barX = 110;
-      const barW = 790;
-      const barY = 236;
-      const barH = 30;
-      fillRoundRect(ctx, barX, barY, barW, barH, barH / 2, PALETTE.track);
-      const fillW = Math.max(barH, barW * Math.max(0.03, mm.share * barU));
-      ctx.save();
-      ctx.shadowColor = hexToRgba(accent, 0.45);
-      ctx.shadowBlur = 18;
-      fillRoundRect(ctx, barX + 3, barY + 3, Math.max(barH - 6, fillW - 6), barH - 6, (barH - 6) / 2, accent);
-      ctx.restore();
-
-      const pctNumOpts = {
-        family: "display",
-        weight: 900,
-        size: 62,
-        color: accent,
+        size: 136,
+        color: PALETTE.boneLight,
         align: "left",
-      };
-      const pctX = barX + barW + 24;
-      drawCenteredText(ctx, pctDisplay, pctX, barY + barH / 2 + 2, pctNumOpts);
-      const pctW = measureW(ctx, pctDisplay, pctNumOpts);
-      drawCenteredText(ctx, "OUTPUT", pctX + pctW + 12, barY + barH / 2 + 2, {
-        family: "mono",
-        weight: 500,
-        size: 12,
-        spacing: 2,
-        color: PALETTE.muted,
+      }, innerW - off, 2, 58);
+      const lineH = head.opts.size * 0.88;
+      for (let i = 0; i < head.lines.length; i += 1) {
+        drawOffsetText(ctx, head.lines[i], padX, 232 + i * lineH, head.opts, PALETTE.ink, off, off);
+      }
+      drawCenteredText(ctx, mm.voice, padX, 232 + head.lines.length * lineH + 34, {
+        family: "sans",
+        weight: 700,
+        size: 27,
+        color: PALETTE.boneLight,
         align: "left",
       });
-
-      // Divider + Agent Mix
-      fillRoundRect(ctx, 110, 314, w - 220, 1, 0.5, "rgba(236, 235, 230, 0.1)");
-      drawCenteredText(ctx, "AGENT MIX", w / 2, 352, {
-        family: "mono",
-        weight: 500,
-        size: 13,
-        spacing: 3,
-        color: PALETTE.muted,
-      });
-
-      const mixX = 110;
-      const mixW = w - 220;
-      const mixY = 384;
-      const mixH = 54;
-      fillRoundRect(ctx, mixX, mixY, mixW, mixH, 16, "rgba(255, 255, 255, 0.045)");
-      strokeRoundRect(ctx, mixX, mixY, mixW, mixH, 16, "rgba(255, 255, 255, 0.1)", 1.2);
-
-      const innerPad = 6;
-      const segGap = 5;
-      const innerW = mixW - innerPad * 2;
-      const totalDrawW = innerW * mixU;
-      let cursorX = mixX + innerPad;
-      const totalGaps = Math.max(0, providers.length - 1) * segGap;
-      const usableW = Math.max(0, totalDrawW - totalGaps);
-      for (let i = 0; i < providers.length; i += 1) {
-        const p = providers[i];
-        const sw = Math.max(i === providers.length - 1 ? 0 : 10, usableW * p.share);
-        const clampedW = Math.min(sw, mixX + innerPad + totalDrawW - cursorX);
-        if (clampedW > 2) {
-          drawProviderBlock(ctx, p.mark, cursorX, mixY + innerPad, clampedW, mixH - innerPad * 2, 10);
-        }
-        cursorX += clampedW + segGap;
-      }
-
-      // Legend pills centered in up to 2 clean rows
-      const legendItems = collapseLegendProviders(providers, 6);
-      const pillOpts = { family: "sans", weight: 600, size: 16, color: PALETTE.text };
-      const pctOpts = { family: "mono", weight: 500, size: 14, color: PALETTE.muted };
-      const pillMetrics = legendItems.map(function (p) {
-        const wText = measureW(ctx, p.label, pillOpts) + 10 + measureW(ctx, p.shareText, pctOpts);
-        return { p: p, w: 16 + 14 + 10 + wText + 18 };
-      });
-      const maxRowW = mixW;
-      const rows = [[]];
-      let rowW = 0;
-      for (let i = 0; i < pillMetrics.length; i += 1) {
-        const item = pillMetrics[i];
-        const nextW = rowW === 0 ? item.w : rowW + 12 + item.w;
-        if (rowW > 0 && nextW > maxRowW && rows.length < 2) {
-          rows.push([item]);
-          rowW = item.w;
-        } else {
-          rows[rows.length - 1].push(item);
-          rowW = nextW;
-        }
-      }
-      const pillH = 38;
-      const startRowY = rows.length === 1 ? 482 : 464;
-      for (let r = 0; r < rows.length; r += 1) {
-        const row = rows[r];
-        const totalRowW = row.reduce(function (s, it, idx) { return s + it.w + (idx > 0 ? 12 : 0); }, 0);
-        let px = (w - totalRowW) / 2;
-        const py = startRowY + r * (pillH + 12);
-        for (let c = 0; c < row.length; c += 1) {
-          const item = row[c];
-          const p = item.p;
-          const chipU = easeOutCubic(subProgress(localT, 0.34 + (r * 3 + c) * 0.05, 0.64 + (r * 3 + c) * 0.05));
-          ctx.save();
-          ctx.globalAlpha = beatAlpha * chipU;
-          const cy = py + lerp(14, 0, chipU);
-          fillRoundRect(ctx, px, cy, item.w, pillH, pillH / 2, "rgba(255, 255, 255, 0.04)");
-          strokeRoundRect(ctx, px, cy, item.w, pillH, pillH / 2, "rgba(255, 255, 255, 0.1)", 1);
-          drawProviderBlock(ctx, p.mark, px + 14, cy + (pillH - 13) / 2, 13, 13, 6.5);
-          drawCenteredText(ctx, p.label, px + 36, cy + pillH / 2 + 0.5, Object.assign({}, pillOpts, { align: "left" }));
-          const lblW = measureW(ctx, p.label, pillOpts);
-          drawCenteredText(ctx, p.shareText, px + 36 + lblW + 10, cy + pillH / 2 + 0.5, Object.assign({}, pctOpts, { align: "left" }));
-          ctx.restore();
-          px += item.w + 12;
-        }
+      if (providers[0]) {
+        drawSticker(ctx, padX, 526, providers[0].label + " · 100%", {
+          bg: PALETTE.ink,
+          fg: PALETTE.boneLight,
+          deg: -1.4,
+          fontSize: 16,
+          maxW: innerW,
+        }, false);
       }
     }
 
     ctx.restore();
-    drawFooterWordmark(ctx, w, h, isStory, beatAlpha);
-    drawStoryProgressBar(ctx, w, isStory, 1, localT, accent, 1);
+    drawStoryProgressBar(ctx, w, isStory, 1, localT, false, 1);
   }
 
-  // ---------- Beat 3: Standout Moment / Persona Emblem Flash ----------
+  // ---------- Beat 3: Standout (Prussian Slate) or Peak Hour (Charcoal-Navy) ----------
 
   function formatAnimatedStandoutHero(standout, u) {
     const CR = rendererHelpers();
@@ -1021,22 +1043,25 @@ const ReelExporter = (function () {
     return c;
   }
 
-  function drawStandoutVisualMark(ctx, standout, x, y, w, h, accent, animU, isStory) {
+  function drawStandoutVisualMark(ctx, standout, x, y, w, h, animU, isStory) {
     const CR = rendererHelpers();
 
-    // Case 1: Subscription ROI comparison bars (only present when !hideUsd)
+    // Case 1: Ink-framed Subscription ROI comparison bars (only present when !hideUsd)
     if (standout.roi) {
       const paid = CR.num(standout.roi.paidUsd);
       const api = CR.num(standout.roi.apiValueUsd);
       const maxVal = Math.max(paid, api, 1);
       const rows = [
-        { label: "PAID FOR PLANS", amount: CR.fmtUsd(paid) || "$0", pct: paid / maxVal, color: PALETTE.text },
-        { label: "API LIST VALUE", amount: CR.fmtUsd(api) || "$0", pct: api / maxVal, color: accent },
+        { label: "PAID FOR PLANS", amount: CR.fmtUsd(paid) || "$0", pct: paid / maxVal, color: PALETTE.boneLight },
+        { label: "API LIST VALUE", amount: CR.fmtUsd(api) || "$0", pct: api / maxVal, color: PALETTE.gold },
       ];
-      fillRoundRect(ctx, x, y, w, h, isStory ? 24 : 18, "rgba(255, 255, 255, 0.035)");
-      strokeRoundRect(ctx, x, y, w, h, isStory ? 24 : 18, "rgba(255, 255, 255, 0.1)", isStory ? 1.5 : 1.2);
+      const rad = isStory ? 16 : 12;
+      const off = isStory ? 8 : 5;
+      fillRoundRect(ctx, x + off, y + off, w, h, rad, PALETTE.ink);
+      fillRoundRect(ctx, x, y, w, h, rad, PALETTE.navy);
+      strokeRoundRect(ctx, x, y, w, h, rad, PALETTE.ink, isStory ? 4 : 3);
       const padX = isStory ? 34 : 24;
-      const padY = isStory ? 32 : 20;
+      const padY = isStory ? 34 : 20;
       const innerW = w - padX * 2;
       const rowStep = (h - padY * 2) / 2;
       for (let i = 0; i < rows.length; i += 1) {
@@ -1044,269 +1069,322 @@ const ReelExporter = (function () {
         const ry = y + padY + i * rowStep;
         drawCenteredText(ctx, r.label, x + padX, ry + (isStory ? 18 : 10), {
           family: "mono",
-          weight: 500,
+          weight: 700,
           size: isStory ? 20 : 12,
-          spacing: isStory ? 2.4 : 1.6,
-          color: PALETTE.muted,
+          spacing: isStory ? 2.0 : 1.4,
+          color: "#c8c2b4",
           align: "left",
         });
         drawCenteredText(ctx, r.amount, x + w - padX, ry + (isStory ? 18 : 10), {
           family: "mono",
-          weight: 600,
-          size: isStory ? 24 : 14,
-          color: i === 1 ? accent : PALETTE.text,
+          weight: 700,
+          size: isStory ? 24 : 15,
+          color: i === 1 ? PALETTE.gold : PALETTE.boneLight,
           align: "right",
         });
-        const trackY = ry + (isStory ? 48 : 28);
-        const trackH = isStory ? 22 : 14;
-        fillRoundRect(ctx, x + padX, trackY, innerW, trackH, trackH / 2, PALETTE.track);
-        const fw = Math.max(trackH, innerW * Math.max(0.03, r.pct * animU));
-        fillRoundRect(ctx, x + padX, trackY, fw, trackH, trackH / 2, r.color);
+        const trackY = ry + (isStory ? 50 : 28);
+        const trackH = isStory ? 24 : 15;
+        fillRoundRect(ctx, x + padX, trackY, innerW, trackH, 4, "rgba(242, 236, 224, 0.14)");
+        strokeRoundRect(ctx, x + padX, trackY, innerW, trackH, 4, PALETTE.ink, 2);
+        const fw = Math.max(trackH, innerW * Math.max(0.04, r.pct * animU));
+        fillRoundRect(ctx, x + padX, trackY, fw, trackH, 4, r.color);
       }
       return;
     }
 
-    // Case 2: Model loyalty gauge bar
+    // Case 2: Model loyalty press gauge bar
     if (standout.noteId === "model-loyalty") {
       const share = clamp01(standout.noteValue / 100);
-      const trackH = isStory ? 36 : 22;
+      const trackH = isStory ? 44 : 28;
       const ty = y + (h - trackH) / 2;
-      fillRoundRect(ctx, x, ty, w, trackH, trackH / 2, PALETTE.track);
-      const fw = Math.max(trackH, w * Math.max(0.04, share * animU));
-      ctx.save();
-      ctx.shadowColor = hexToRgba(accent, 0.5);
-      ctx.shadowBlur = 18;
-      fillRoundRect(ctx, x, ty, fw, trackH, trackH / 2, accent);
-      ctx.restore();
+      const off = isStory ? 6 : 4;
+      fillRoundRect(ctx, x + off, ty + off, w, trackH, 6, PALETTE.ink);
+      fillRoundRect(ctx, x, ty, w, trackH, 6, PALETTE.navy);
+      const fw = Math.max(trackH, w * Math.max(0.05, share * animU));
+      fillRoundRect(ctx, x, ty, fw, trackH, 6, PALETTE.gold);
+      strokeRoundRect(ctx, x, ty, w, trackH, 6, PALETTE.ink, isStory ? 3 : 2);
       return;
     }
 
-    // Case 3: Peak-vs-typical spike bars
-    if (standout.noteId === "peak-vs-typical") {
-      const count = 15;
-      const peakIdx = 10;
-      const gap = isStory ? 14 : 10;
-      const bw = (w - gap * (count - 1)) / count;
-      const baseRatio = Math.max(0.12, Math.min(0.28, 1 / Math.max(2, Math.sqrt(standout.noteValue || 4))));
-      for (let i = 0; i < count; i += 1) {
-        const isPeak = i === peakIdx;
-        const targetH = isPeak
-          ? h * 0.96
-          : h * (baseRatio * (0.65 + 0.55 * Math.abs(Math.sin(i * 1.9 + 0.7))));
-        const bh = Math.max(isStory ? 12 : 8, targetH * animU);
-        const bx = x + i * (bw + gap);
-        const by = y + h - bh;
-        ctx.save();
-        if (isPeak) {
-          ctx.shadowColor = hexToRgba(accent, 0.55);
-          ctx.shadowBlur = 20;
-        }
-        fillRoundRect(ctx, bx, by, bw, bh, bw / 2, isPeak ? accent : "rgba(236, 235, 230, 0.16)");
-        ctx.restore();
-      }
-      return;
-    }
-
-    // Case 4: Multi-agent days / concentration / model-hopper kinetic pulse matrix
-    const cols = 12;
+    // Case 3: Press Ink spike / pulse bars (gold peak + rust active + muted dim)
+    const count = standout.noteId === "peak-vs-typical" ? 15 : 12;
+    const peakIdx = standout.noteId === "peak-vs-typical" ? 10 : -1;
     const gap = isStory ? 14 : 10;
-    const bw = (w - gap * (cols - 1)) / cols;
-    const activeCount = Math.max(2, Math.min(cols, Math.round(
+    const bw = (w - gap * (count - 1)) / count;
+    const activeCount = Math.max(2, Math.min(count, Math.round(
       standout.noteId === "concentration"
         ? Math.max(2, Math.min(6, Math.round((standout.noteValue || 5) / 4)))
-        : Math.min(cols, Math.max(3, Math.round(Math.sqrt(standout.noteValue || 9)))),
+        : Math.min(count, Math.max(3, Math.round(Math.sqrt(standout.noteValue || 9)))),
     )));
-    for (let i = 0; i < cols; i += 1) {
-      const lit = i < activeCount;
-      const wave = 0.42 + 0.52 * Math.abs(Math.sin(i * 0.9 + 0.5));
-      const bh = Math.max(isStory ? 18 : 12, h * (lit ? (0.55 + 0.4 * wave) : 0.25) * animU);
+    for (let i = 0; i < count; i += 1) {
+      const isPeak = i === peakIdx || (peakIdx < 0 && i === 0);
+      const isActive = peakIdx < 0 && i < activeCount;
+      const wave = 0.45 + 0.48 * Math.abs(Math.sin(i * 1.3 + 0.6));
+      const targetH = isPeak
+        ? h * 0.96
+        : isActive
+          ? h * (0.48 + 0.36 * wave)
+          : h * (0.18 + 0.18 * wave);
+      const bh = Math.max(isStory ? 14 : 10, targetH * animU);
       const bx = x + i * (bw + gap);
       const by = y + h - bh;
-      fillRoundRect(ctx, bx, by, bw, bh, bw / 2, lit ? accent : "rgba(236, 235, 230, 0.14)");
+      const color = isPeak ? PALETTE.gold : isActive ? PALETTE.rustBand : "rgba(242, 236, 224, 0.2)";
+      fillRoundRect(ctx, bx, by, bw, bh, 4, color);
     }
   }
 
-  function drawBeatStandout(ctx, w, h, isStory, data, localT, cache) {
-    const accent = data.accent || PALETTE.gold;
+  function drawBeatPeakHour(ctx, w, h, isStory, data, localT, cache) {
+    const t = data.time;
     const enter = easeOutCubic(subProgress(localT, 0, 0.24));
     const exit = subProgress(localT, 0.88, 1);
     const beatAlpha = 1 - easeInOutCubic(exit) * 0.85;
-    const countU = easeOutExpo(subProgress(localT, 0.06, 0.72));
-    const markU = easeOutCubic(subProgress(localT, 0.16, 0.78));
+    const padX = isStory ? 64 : 60;
+    const innerW = w - padX * 2;
 
-    drawBackdrop(ctx, w, h, accent, 0.85 + 0.35 * enter);
-    drawAccentSweep(ctx, w, h, accent, localT);
+    drawPaperStock(ctx, w, h, PALETTE.navy, PALETTE.text, isStory, cache);
 
     ctx.save();
     ctx.globalAlpha = beatAlpha;
-    const shiftY = lerp(isStory ? 38 : 22, 0, enter) - easeInOutCubic(exit) * (isStory ? 28 : 16);
-    ctx.translate(0, shiftY);
+    ctx.translate(0, lerp(isStory ? 30 : 18, 0, enter));
+
+    drawSticker(ctx, padX, isStory ? 114 : 56, String(t.answerLabel || "PEAK").toUpperCase() + " PEAK", {
+      bg: PALETTE.gold,
+      fg: PALETTE.ink,
+      deg: -1.6,
+      fontSize: isStory ? 24 : 15,
+      maxW: innerW,
+    }, isStory);
+
+    const off = isStory ? 10 : 6;
+    if (isStory) {
+      drawOffsetText(ctx, t.peakHourText, padX, 700, {
+        family: "display",
+        weight: 900,
+        size: 310,
+        color: PALETTE.gold,
+        align: "left",
+      }, PALETTE.rust, off, off);
+
+      const vOpts = { family: "sans", weight: 700, size: 46, color: PALETTE.text, align: "left" };
+      const vLines = wrapLines(ctx, t.voice, vOpts, innerW, 2);
+      for (let i = 0; i < vLines.length; i += 1) {
+        drawCenteredText(ctx, vLines[i], padX, 920 + i * 58, vOpts);
+      }
+    } else {
+      drawOffsetText(ctx, t.peakHourText, padX, 232, {
+        family: "display",
+        weight: 900,
+        size: 204,
+        color: PALETTE.gold,
+        align: "left",
+      }, PALETTE.rust, off, off);
+
+      drawCenteredText(ctx, t.voice, padX, 368, {
+        family: "sans",
+        weight: 700,
+        size: 28,
+        color: PALETTE.text,
+        align: "left",
+      });
+    }
+
+    // Animated 24-hour wave bars
+    const counts = t.hourlyCounts;
+    const maxCount = counts ? counts.reduce(function (m, v) { return Math.max(m, Number(v) || 0); }, 0) : 0;
+    const band = typeof WrappedFlow !== "undefined" && typeof WrappedFlow.timeBand === "function"
+      ? WrappedFlow.timeBand(t.answer)
+      : null;
+    const barGap = isStory ? 8 : 6;
+    const barW = (innerW - barGap * 23) / 24;
+    const chartBottom = isStory ? 1740 : 604;
+    const chartH = isStory ? 340 : 158;
+
+    for (let hour = 0; hour < 24; hour += 1) {
+      const inBand = band && band.hours.indexOf(hour) !== -1;
+      let ratio;
+      if (counts && maxCount > 0) {
+        ratio = Math.max(0.1, (Number(counts[hour]) || 0) / maxCount);
+      } else {
+        const dist = Math.min(Math.abs(hour - t.peakHour), 24 - Math.abs(hour - t.peakHour));
+        ratio = hour === t.peakHour ? 1 : inBand ? Math.max(0.32, 0.76 - dist * 0.12) : 0.16 + ((hour * 7) % 14) / 100;
+      }
+      if (hour === t.peakHour) ratio = Math.max(ratio, 0.96);
+      const barU = easeOutCubic(subProgress(localT, 0.08 + hour * 0.014, 0.42 + hour * 0.014));
+      const bh = Math.max(isStory ? 14 : 8, chartH * ratio * barU);
+      const bx = padX + hour * (barW + barGap);
+      const by = chartBottom - bh;
+      const color = hour === t.peakHour ? PALETTE.gold : inBand ? PALETTE.rustBand : PALETTE.dimBar;
+      fillRoundRect(ctx, bx, by, barW, bh, 3, color);
+    }
+
+    // Axis ticks
+    ctx.fillStyle = "rgba(239, 233, 220, 0.22)";
+    ctx.fillRect(padX, chartBottom + (isStory ? 10 : 6), innerW, isStory ? 2 : 1.5);
+    const ticks = ["00:00", "06:00", "12:00", "18:00", "23:00"];
+    for (let i = 0; i < ticks.length; i += 1) {
+      const tx = padX + (innerW * i) / (ticks.length - 1);
+      drawCenteredText(ctx, ticks[i], tx, chartBottom + (isStory ? 36 : 24), {
+        family: "mono",
+        weight: 500,
+        size: isStory ? 20 : 12,
+        color: "rgba(239, 233, 220, 0.64)",
+        align: i === 0 ? "left" : i === ticks.length - 1 ? "right" : "center",
+      });
+    }
+
+    ctx.restore();
+    drawStoryProgressBar(ctx, w, isStory, 2, localT, false, 1);
+  }
+
+  function drawBeatStandout(ctx, w, h, isStory, data, localT, cache) {
+    if (!data.standout && data.time) {
+      drawBeatPeakHour(ctx, w, h, isStory, data, localT, cache);
+      return;
+    }
+
+    const enter = easeOutCubic(subProgress(localT, 0, 0.24));
+    const exit = subProgress(localT, 0.88, 1);
+    const beatAlpha = 1 - easeInOutCubic(exit) * 0.85;
+    const countU = easeOutExpo(subProgress(localT, 0.06, 0.7));
+    const markU = easeOutCubic(subProgress(localT, 0.16, 0.78));
+    const padX = isStory ? 64 : 60;
+    const innerW = w - padX * 2;
 
     if (data.standout) {
       const st = data.standout;
       const heroStr = formatAnimatedStandoutHero(st, countU);
 
-      if (isStory) {
-        drawCenteredText(ctx, String(st.kicker || "STANDOUT").toUpperCase(), w / 2, 270, {
-          family: "mono",
-          weight: 500,
-          size: 28,
-          spacing: 5.5,
-          color: accent,
-        });
+      drawPaperStock(ctx, w, h, PALETTE.prussian, "#f2ece0", isStory, cache);
 
+      ctx.save();
+      ctx.globalAlpha = beatAlpha;
+      ctx.translate(0, lerp(isStory ? 30 : 18, 0, enter));
+
+      drawTickerBar(ctx, padX, isStory ? 110 : 54, innerW, st.kicker || "STANDOUT", "STANDOUT", "#f2ece0", isStory);
+
+      const off = isStory ? 10 : 6;
+      if (isStory) {
         const heroFit = fitText(ctx, heroStr, {
           family: "display",
           weight: 900,
-          size: 320,
-          color: accent,
-        }, w - 120, 140);
-        ctx.save();
-        ctx.shadowColor = hexToRgba(accent, 0.4);
-        ctx.shadowBlur = 42;
-        drawCenteredText(ctx, heroFit.text, w / 2, 530, heroFit.opts);
-        ctx.restore();
+          size: 310,
+          color: PALETTE.gold,
+          align: "left",
+        }, innerW - off, 140);
+        drawOffsetText(ctx, heroFit.text, padX, 520, heroFit.opts, PALETTE.ink, off, off);
 
         if (st.unit) {
-          drawCenteredText(ctx, st.unit.toUpperCase(), w / 2, 745, {
+          drawCenteredText(ctx, st.unit.toUpperCase(), padX, 706, {
             family: "mono",
-            weight: 500,
-            size: 28,
-            spacing: 4.5,
-            color: PALETTE.text,
+            weight: 700,
+            size: 26,
+            spacing: 3.2,
+            color: "#f2ece0",
+            align: "left",
           });
         }
 
-        drawStandoutVisualMark(ctx, st, 90, 880, w - 180, 290, accent, markU, true);
+        if (st.line) {
+          const lineOpts = { family: "sans", weight: 700, size: 40, color: "#f2ece0", align: "left" };
+          const lLines = wrapLines(ctx, st.line, lineOpts, innerW, 2);
+          for (let i = 0; i < lLines.length; i += 1) {
+            drawCenteredText(ctx, lLines[i], padX, 800 + i * 52, lineOpts);
+          }
+        }
 
-        // Persona tease badge at bottom
+        drawStandoutVisualMark(ctx, st, padX, 1020, innerW, 310, markU, true);
+
+        // Press Ink Persona badge at bottom
         const teaseU = easeOutBack(subProgress(localT, 0.42, 0.78));
         if (teaseU > 0.01) {
-          const badgeY = 1360;
-          const badgeS = 148 * teaseU;
           const emb = getEmblemCanvas(data.persona, data.year, cache);
+          const boxS = 140 * clamp01(teaseU);
           ctx.save();
           ctx.globalAlpha = beatAlpha * clamp01(teaseU);
-          ctx.shadowColor = hexToRgba(accent, 0.4);
-          ctx.shadowBlur = 32;
-          fillRoundRect(ctx, (w - badgeS - 14) / 2, badgeY - (badgeS + 14) / 2, badgeS + 14, badgeS + 14, 30, accent);
-          ctx.shadowBlur = 0;
-          ctx.drawImage(emb, (w - badgeS) / 2, badgeY - badgeS / 2, badgeS, badgeS);
+          const bx = padX;
+          const by = 1520;
+          fillRoundRect(ctx, bx + 8, by + 8, boxS + 16, boxS + 16, 18, PALETTE.vermilionHot);
+          fillRoundRect(ctx, bx, by, boxS + 16, boxS + 16, 18, PALETTE.navy);
+          strokeRoundRect(ctx, bx, by, boxS + 16, boxS + 16, 18, PALETTE.ink, 4);
+          ctx.drawImage(emb, bx + 8, by + 8, boxS, boxS);
           const teaseFit = fitText(ctx, String(data.persona.title).toUpperCase(), {
             family: "display",
-            weight: 800,
-            size: 72,
-            color: PALETTE.text,
-          }, w - 120, 44);
-          drawCenteredText(ctx, teaseFit.text, w / 2, badgeY + badgeS / 2 + 68, teaseFit.opts);
+            weight: 900,
+            size: 76,
+            color: "#f2ece0",
+            align: "left",
+          }, innerW - boxS - 48, 42);
+          drawOffsetText(ctx, teaseFit.text, bx + boxS + 44, by + boxS / 2 + 8, teaseFit.opts, PALETTE.ink, 5, 5);
           ctx.restore();
         }
       } else {
-        // Horizontal (1200x675)
-        drawCenteredText(ctx, String(st.kicker || "STANDOUT").toUpperCase(), w / 2, 86, {
-          family: "mono",
-          weight: 500,
-          size: 16,
-          spacing: 3.6,
-          color: accent,
-        });
-
         const heroFit = fitText(ctx, heroStr, {
           family: "display",
           weight: 900,
-          size: 214,
-          color: accent,
-        }, w - 160, 108);
-        ctx.save();
-        ctx.shadowColor = hexToRgba(accent, 0.4);
-        ctx.shadowBlur = 32;
-        drawCenteredText(ctx, heroFit.text, w / 2, 224, heroFit.opts);
-        ctx.restore();
+          size: 204,
+          color: PALETTE.gold,
+          align: "left",
+        }, innerW - off, 104);
+        drawOffsetText(ctx, heroFit.text, padX, 224, heroFit.opts, PALETTE.ink, off, off);
 
         if (st.unit) {
-          drawCenteredText(ctx, st.unit.toUpperCase(), w / 2, 344, {
+          drawCenteredText(ctx, st.unit.toUpperCase(), padX, 342, {
             family: "mono",
-            weight: 500,
-            size: 17,
-            spacing: 3.2,
-            color: PALETTE.text,
+            weight: 700,
+            size: 16,
+            spacing: 2.4,
+            color: "#f2ece0",
+            align: "left",
           });
         }
-
-        drawStandoutVisualMark(ctx, st, 220, 396, w - 440, 168, accent, markU, false);
-      }
-    } else {
-      // Persona Emblem Flash fallback when no standout note qualifies (or hidden by Hide USD)
-      const popU = easeOutBack(subProgress(localT, 0.04, 0.45));
-      const emb = getEmblemCanvas(data.persona, data.year, cache);
-
-      if (isStory) {
-        const size = 430 * Math.max(0.01, popU);
-        const framePad = 14;
-        const cx = w / 2;
-        const cy = 620;
-        ctx.save();
-        ctx.shadowColor = hexToRgba(accent, 0.45);
-        ctx.shadowBlur = 50;
-        fillRoundRect(ctx, cx - (size + framePad * 2) / 2, cy - (size + framePad * 2) / 2, size + framePad * 2, size + framePad * 2, 68, accent);
-        ctx.shadowBlur = 0;
-        ctx.drawImage(emb, cx - size / 2, cy - size / 2, size, size);
-        ctx.restore();
-
-        drawCenteredText(ctx, "YOUR " + data.year + " PERSONA", w / 2, 940, {
-          family: "mono",
-          weight: 500,
-          size: 26,
-          spacing: 5,
-          color: accent,
-        });
-
-        const title = fitWrappedDisplay(ctx, data.persona.title, {
-          family: "display",
-          weight: 900,
-          size: 172,
-          color: PALETTE.text,
-        }, w - 120, 2, 86);
-        const lh = title.opts.size * 0.92;
-        const baseY = title.lines.length === 1 ? 1110 : 1192;
-        const startY = baseY - ((title.lines.length - 1) * lh) / 2;
-        for (let i = 0; i < title.lines.length; i += 1) {
-          drawCenteredText(ctx, title.lines[i], w / 2, startY + i * lh, title.opts);
+        if (st.line) {
+          const lineFit = fitText(ctx, st.line, {
+            family: "sans",
+            weight: 700,
+            size: 23,
+            color: "#f2ece0",
+            align: "left",
+          }, innerW, 15);
+          drawCenteredText(ctx, lineFit.text, padX, 388, lineFit.opts);
         }
-      } else {
-        const size = 244 * Math.max(0.01, popU);
-        const framePad = 10;
-        const cx = w / 2;
-        const cy = 214;
-        ctx.save();
-        ctx.shadowColor = hexToRgba(accent, 0.42);
-        ctx.shadowBlur = 38;
-        fillRoundRect(ctx, cx - (size + framePad * 2) / 2, cy - (size + framePad * 2) / 2, size + framePad * 2, size + framePad * 2, 42, accent);
-        ctx.shadowBlur = 0;
-        ctx.drawImage(emb, cx - size / 2, cy - size / 2, size, size);
-        ctx.restore();
 
-        drawCenteredText(ctx, "YOUR " + data.year + " PERSONA", w / 2, 396, {
-          family: "mono",
-          weight: 500,
-          size: 16,
-          spacing: 3.6,
-          color: accent,
-        });
-
-        const titleFit = fitText(ctx, String(data.persona.title).toUpperCase(), {
-          family: "display",
-          weight: 900,
-          size: 124,
-          color: PALETTE.text,
-        }, w - 140, 56);
-        drawCenteredText(ctx, titleFit.text, w / 2, 502, titleFit.opts);
+        drawStandoutVisualMark(ctx, st, padX, 434, innerW, 174, markU, false);
       }
+
+      ctx.restore();
+      drawStoryProgressBar(ctx, w, isStory, 2, localT, false, 1);
+      return;
     }
 
+    // Persona Press Ink bone stock fallback if neither standout nor peak hour exists
+    drawPaperStock(ctx, w, h, PALETTE.bone, PALETTE.ink, isStory, cache);
+    ctx.save();
+    ctx.globalAlpha = beatAlpha;
+    drawTickerBar(ctx, padX, isStory ? 110 : 54, innerW, data.year + " PERSONA", "ARCHETYPE", PALETTE.ink, isStory);
+    const popU = easeOutBack(subProgress(localT, 0.04, 0.45));
+    const emb = getEmblemCanvas(data.persona, data.year, cache);
+    const size = (isStory ? 260 : 156) * Math.max(0.01, clamp01(popU));
+    const bx = padX;
+    const by = isStory ? 440 : 152;
+    const off = isStory ? 10 : 6;
+    fillRoundRect(ctx, bx + off, by + off, size + 20, size + 20, 18, PALETTE.vermilionHot);
+    fillRoundRect(ctx, bx, by, size + 20, size + 20, 18, PALETTE.navy);
+    strokeRoundRect(ctx, bx, by, size + 20, size + 20, 18, PALETTE.ink, 4);
+    ctx.drawImage(emb, bx + 10, by + 10, size, size);
+
+    const title = fitWrappedDisplay(ctx, data.persona.title, {
+      family: "display",
+      weight: 900,
+      size: isStory ? 168 : 112,
+      color: PALETTE.ink,
+      align: "left",
+    }, innerW - off, 2, isStory ? 72 : 52);
+    const titleY = isStory ? 840 : 390;
+    for (let i = 0; i < title.lines.length; i += 1) {
+      drawOffsetText(ctx, title.lines[i], padX, titleY + i * (title.opts.size * 0.88), title.opts, PALETTE.gold, off, off);
+    }
     ctx.restore();
-    drawFooterWordmark(ctx, w, h, isStory, beatAlpha);
-    drawStoryProgressBar(ctx, w, isStory, 2, localT, accent, 1);
+    drawStoryProgressBar(ctx, w, isStory, 2, localT, true, 1);
   }
 
   // ---------- Beat 4: Final Card Reveal & Hold ----------
@@ -1319,6 +1397,27 @@ const ReelExporter = (function () {
     CR.renderCard(cardCanvas, data.card, data.resolved.view, data.resolved.format, data.resolved.theme);
     if (cache) cache.finalCardCanvas = cardCanvas;
     return cardCanvas;
+  }
+
+  function drawCropMarks(ctx, w, h, isStory, alpha) {
+    if (alpha <= 0.01) return;
+    const m = isStory ? 38 : 22;
+    const len = isStory ? 28 : 18;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = isStory ? 3 : 2;
+    ctx.beginPath();
+    // Top-left
+    ctx.moveTo(m, m + len); ctx.lineTo(m, m); ctx.lineTo(m + len, m);
+    // Top-right
+    ctx.moveTo(w - m - len, m); ctx.lineTo(w - m, m); ctx.lineTo(w - m, m + len);
+    // Bottom-left
+    ctx.moveTo(m, h - m - len); ctx.lineTo(m, h - m); ctx.lineTo(m + len, h - m);
+    // Bottom-right
+    ctx.moveTo(w - m - len, h - m); ctx.lineTo(w - m, h - m); ctx.lineTo(w - m, h - m - len);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawBeatReveal(ctx, canvas, w, h, isStory, data, timeMs, cache) {
@@ -1341,29 +1440,43 @@ const ReelExporter = (function () {
     const u = subProgress(timeMs, revealStart, transitionEnd);
     const eased = easeOutCubic(u);
     const cardCanvas = ensureFinalCardCanvas(data, cache);
-    const accent = data.accent || PALETTE.gold;
 
-    // Accent bloom fading behind the entering static card
-    drawBackdrop(ctx, w, h, accent, (1 - eased) * 1.1);
+    // Warm archival charcoal #141417 framing + subtle halftone + print registration crop marks
+    drawPaperStock(ctx, w, h, PALETTE.ink, PALETTE.bone, isStory, cache);
+    drawCropMarks(ctx, w, h, isStory, (1 - eased) * 0.85);
 
-    const scale = lerp(0.92, 1.0, eased);
-    const offsetY = lerp(isStory ? 44 : 26, 0, eased);
+    const scale = lerp(0.90, 1.0, eased);
+    const offsetY = lerp(isStory ? 38 : 22, 0, eased);
     ctx.save();
-    ctx.globalAlpha = clamp01(u * 1.65);
+    ctx.globalAlpha = clamp01(u * 1.85);
     ctx.translate(w / 2, h / 2 + offsetY);
     ctx.scale(scale, scale);
     ctx.drawImage(cardCanvas, -w / 2, -h / 2, w, h);
 
-    // Subtle luminous reveal edge sheen that vanishes by u = 1
-    const ringAlpha = (1 - eased) * 0.5;
+    // Crisp gold print registration border that dissolves cleanly as card locks flush
+    const ringAlpha = (1 - eased) * 0.72;
     if (ringAlpha > 0.01) {
-      strokeRoundRect(ctx, -w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 8, hexToRgba(accent, ringAlpha), isStory ? 6 : 4);
+      strokeRoundRect(ctx, -w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 8, hexToRgba(PALETTE.gold, ringAlpha), isStory ? 6 : 4);
     }
     ctx.restore();
 
+    // Gold corner stamp during reveal snap
+    const stampAlpha = Math.max(0, 1 - u * 1.9);
+    if (stampAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = stampAlpha;
+      drawSticker(ctx, isStory ? 56 : 36, h - (isStory ? 112 : 68), data.year + " EDITION", {
+        bg: PALETTE.gold,
+        fg: PALETTE.ink,
+        deg: -1.4,
+        fontSize: isStory ? 20 : 12,
+      }, isStory);
+      ctx.restore();
+    }
+
     // Fade out story progress bar smoothly during reveal entry
     const barAlpha = Math.max(0, 1 - u * 2.2);
-    drawStoryProgressBar(ctx, w, isStory, 3, u, accent, barAlpha);
+    drawStoryProgressBar(ctx, w, isStory, 3, u, false, barAlpha);
   }
 
   // ---------- Deterministic Frame Renderer ----------
@@ -1405,10 +1518,10 @@ const ReelExporter = (function () {
 
     if (timeMs < BEAT_TIMINGS.volume.end) {
       const localT = subProgress(timeMs, BEAT_TIMINGS.volume.start, BEAT_TIMINGS.volume.end);
-      drawBeatVolume(ctx, f.width, f.height, isStory, data, localT);
+      drawBeatVolume(ctx, f.width, f.height, isStory, data, localT, cache);
     } else if (timeMs < BEAT_TIMINGS.modelMix.end) {
       const localT = subProgress(timeMs, BEAT_TIMINGS.modelMix.start, BEAT_TIMINGS.modelMix.end);
-      drawBeatModelMix(ctx, f.width, f.height, isStory, data, localT);
+      drawBeatModelMix(ctx, f.width, f.height, isStory, data, localT, cache);
     } else if (timeMs < BEAT_TIMINGS.standout.end) {
       const localT = subProgress(timeMs, BEAT_TIMINGS.standout.start, BEAT_TIMINGS.standout.end);
       drawBeatStandout(ctx, f.width, f.height, isStory, data, localT, cache);
