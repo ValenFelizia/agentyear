@@ -91,6 +91,18 @@ const ReelExporter = (function () {
   }
 
   function nextTick() {
+    if (typeof MessageChannel === "function") {
+      return new Promise(function (resolve) {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = function () {
+          ch.port1.onmessage = null;
+          ch.port1.close();
+          ch.port2.close();
+          resolve();
+        };
+        ch.port2.postMessage(0);
+      });
+    }
     return new Promise(function (resolve) {
       setTimeout(resolve, 0);
     });
@@ -2333,7 +2345,7 @@ const ReelExporter = (function () {
     const delayCs = Math.max(2, Math.round(stepMs / 10));
     const transitionEnd = BEAT_TIMINGS.reveal.transitionEnd;
     const animatedFrameCount = Math.max(2, Math.ceil(transitionEnd / stepMs));
-    const holdCs = Math.max(delayCs, Math.round((durationMs - transitionEnd) / 10));
+    const holdCs = Math.max(delayCs, Math.round(durationMs / 10) - animatedFrameCount * delayCs);
     const frames = [];
 
     for (let i = 0; i < animatedFrameCount; i += 1) {
@@ -2424,10 +2436,13 @@ const ReelExporter = (function () {
     if (!forceGif) {
       try {
         result = await encodeMp4Reel(data, opts, false);
-      } catch (_err) {
+      } catch (err) {
         try {
           result = await encodeMp4Reel(data, opts, true);
-        } catch (_err2) {
+        } catch (err2) {
+          if (typeof console !== "undefined" && typeof console.warn === "function") {
+            console.warn("ReelExporter: MP4 WebCodecs encode failed, falling back to GIF.", err, err2);
+          }
           result = null;
         }
       }

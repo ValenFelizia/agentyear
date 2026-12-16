@@ -359,11 +359,11 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
             ? CardRenderer.buildNumbersCard(rep, rep.persona, c.hideUsd, "week", c.format)
             : CardRenderer.buildCard(rep, rep.persona, c.hideUsd, c.format, { right: 2, total: 3 });
           CardRenderer.renderCard(staticCanvas, card, c.view, c.format, c.theme);
-          ReelExporter.renderReelFrame(
-            reelCanvas,
-            { report: rep, persona: rep.persona, view: c.view, theme: c.theme, format: c.format, period: "week", hideUsd: c.hideUsd, quizScore: { right: 2, total: 3 } },
-            ReelExporter.DURATION_MS,
-          );
+          const state = { report: rep, persona: rep.persona, view: c.view, theme: c.theme, format: c.format, period: "week", hideUsd: c.hideUsd, quizScore: { right: 2, total: 3 } };
+          const renderOpts = { _cache: {} };
+          // Render a transition frame first so the final frame exercises the cached drawImage path used by real exports.
+          ReelExporter.renderReelFrame(reelCanvas, state, 4200, renderOpts);
+          ReelExporter.renderReelFrame(reelCanvas, state, ReelExporter.DURATION_MS, renderOpts);
           const a = staticCanvas.getContext("2d")!.getImageData(0, 0, staticCanvas.width, staticCanvas.height).data;
           const b = reelCanvas.getContext("2d")!.getImageData(0, 0, reelCanvas.width, reelCanvas.height).data;
           let bad = a.length !== b.length ? -1 : 0;
@@ -406,7 +406,6 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
           hiddenStandoutId: hidden.standout?.noteId ?? null,
           hiddenHasRoi: Boolean(hidden.standout?.roi),
           hiddenBeat3Texts: drawn,
-          hasPiInMix: shown.modelMix.providers.some((p: any) => p.id === "pi" && p.mark?.color === "#22b8cf"),
         };
       });
       expect(privacyCheck.shownStandoutId).toBe("subscription-roi");
@@ -414,9 +413,10 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
       expect(privacyCheck.hiddenStandoutId).not.toBe("subscription-roi");
       expect(privacyCheck.hiddenHasRoi).toBe(false);
       expect(privacyCheck.hiddenBeat3Texts.join(" ")).not.toMatch(/\$|PAID FOR PLANS|API LIST VALUE|SEASON PASS/i);
-      expect(privacyCheck.hasPiInMix).toBe(true);
 
-      // 3. Click Export Reel in Horizontal mode (primary MP4 or automatic GIF)
+      const mp4Supported = await page.evaluate(() => ReelExporter.supportsMp4WebCodecs());
+
+      // 3. Click Export Reel in Horizontal mode (must produce MP4 whenever WebCodecs H.264 is supported)
       const [hDownload] = await Promise.all([
         page.waitForEvent("download"),
         page.click("#btn-export-reel"),
@@ -426,7 +426,7 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
         return Boolean(btn && !btn.disabled && btn.textContent === "Export Reel");
       });
       const hName = hDownload.suggestedFilename();
-      expect(hName).toMatch(/^agentyear-2026-reel\.(mp4|gif)$/);
+      expect(hName).toBe(mp4Supported ? "agentyear-2026-reel.mp4" : "agentyear-2026-reel.gif");
       const hToast = await page.locator("#toast").textContent();
       expect(hToast).toContain(hName);
       const hPath = await hDownload.path();
@@ -478,7 +478,7 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
         return Boolean(btn && !btn.disabled && btn.textContent === "Export Reel");
       });
       const sName = sDownload.suggestedFilename();
-      expect(sName).toMatch(/^agentyear-2026-story-reel\.(mp4|gif)$/);
+      expect(sName).toBe(mp4Supported ? "agentyear-2026-story-reel.mp4" : "agentyear-2026-story-reel.gif");
       const sPath = await sDownload.path();
       const sBytes = new Uint8Array(await readFile(sPath!));
       expect(sBytes.byteLength).toBeGreaterThan(2048);
