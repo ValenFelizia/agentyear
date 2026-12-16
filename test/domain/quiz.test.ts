@@ -42,10 +42,10 @@ describe("parseGuess", () => {
       'Invalid --guess time "dawn": expected one of morning, afternoon, evening, night, skip.',
     );
     expect(() => parseGuess("night,opus,cursor")).toThrow(
-      'Invalid --guess agent "cursor": expected one of claude, codex, opencode, antigravity, grok-build, grok-bot, skip.',
+      'Invalid --guess agent "cursor": expected one of claude, codex, opencode, antigravity, pi, grok-build, grok-bot, skip.',
     );
     expect(() => parseGuess("night,opus")).toThrow(
-      /Invalid --guess "night,opus": expected three comma-separated values \(time, model, agent\)\.[\s\S]*morning, afternoon, evening, night, skip[\s\S]*opus, sonnet, haiku, fable, gpt, gemini, grok, other, skip[\s\S]*claude, codex, opencode, antigravity, grok-build, grok-bot, skip/,
+      /Invalid --guess "night,opus": expected three comma-separated values \(time, model, agent\)\.[\s\S]*morning, afternoon, evening, night, skip[\s\S]*opus, sonnet, haiku, fable, gpt, gemini, grok, other, skip[\s\S]*claude, codex, opencode, antigravity, pi, grok-build, grok-bot, skip/,
     );
   });
 });
@@ -113,6 +113,7 @@ describe("quizQuestions", () => {
       "codex",
       "opencode",
       "antigravity",
+      "pi",
       "grok-build",
       "grok-bot",
     ]);

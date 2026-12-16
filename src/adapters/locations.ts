@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { SourceId } from "../domain/types.js";
 import { pathExists } from "./shared.js";
@@ -21,7 +22,7 @@ export interface AdapterLocationSpec {
   readonly resolveCandidates: (
     env: NodeJS.ProcessEnv,
     homeDir: string,
-  ) => AdapterCandidateSet;
+  ) => AdapterCandidateSet | Promise<AdapterCandidateSet>;
 }
 
 export interface CheckedAdapterLocation {
@@ -46,6 +47,43 @@ function readNonEmptyEnv(
 function normalizeRootKey(targetPath: string): string {
   const resolved = path.resolve(targetPath);
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function expandTilde(rawPath: string, homeDir: string): string {
+  if (rawPath === "~") {
+    return homeDir;
+  }
+  if (rawPath.startsWith("~/") || rawPath.startsWith("~\\")) {
+    return path.join(homeDir, rawPath.slice(2));
+  }
+  return rawPath;
+}
+
+async function readPiSettingsSessionDir(
+  agentDir: string,
+  homeDir: string,
+): Promise<string | null> {
+  try {
+    const raw = await readFile(path.join(agentDir, "settings.json"), "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const rawSessionDir = (parsed as Record<string, unknown>)["sessionDir"];
+    if (typeof rawSessionDir !== "string") {
+      return null;
+    }
+    const trimmed = rawSessionDir.trim();
+    if (trimmed.length === 0) {
+      return null;
+    }
+    const expanded = expandTilde(trimmed, homeDir);
+    return path.isAbsolute(expanded)
+      ? expanded
+      : path.resolve(agentDir, expanded);
+  } catch {
+    return null;
+  }
 }
 
 export const ADAPTER_LOCATION_SPECS: readonly AdapterLocationSpec[] = [
@@ -138,13 +176,49 @@ export const ADAPTER_LOCATION_SPECS: readonly AdapterLocationSpec[] = [
   {
     id: "pi",
     label: "Pi",
-    envVar: "PI_CONFIG_DIR",
-    resolveCandidates(env, homeDir) {
-      const override = readNonEmptyEnv(env, "PI_CONFIG_DIR");
-      const baseDir = override ?? path.join(homeDir, ".pi", "agent");
-      const envVar = override !== null ? "PI_CONFIG_DIR" : undefined;
+    envVar: "PI_CODING_AGENT_SESSION_DIR",
+    async resolveCandidates(env, homeDir) {
+      const sessionDirOverride = readNonEmptyEnv(
+        env,
+        "PI_CODING_AGENT_SESSION_DIR",
+      );
+      if (sessionDirOverride !== null) {
+        return {
+          primary: [
+            {
+              path: expandTilde(sessionDirOverride, homeDir),
+              envVar: "PI_CODING_AGENT_SESSION_DIR",
+            },
+          ],
+          selection: "first",
+        };
+      }
+
+      const configuredAgentDir = readNonEmptyEnv(env, "PI_CODING_AGENT_DIR");
+      const agentDir =
+        configuredAgentDir !== null
+          ? expandTilde(configuredAgentDir, homeDir)
+          : path.join(homeDir, ".pi", "agent");
+      const agentDirEnvVar =
+        configuredAgentDir !== null ? "PI_CODING_AGENT_DIR" : undefined;
+
+      const defaultSessions: AdapterCandidatePath = {
+        path: path.join(agentDir, "sessions"),
+        envVar: agentDirEnvVar,
+      };
+      const configuredSessionDir = await readPiSettingsSessionDir(
+        agentDir,
+        homeDir,
+      );
+      if (configuredSessionDir !== null) {
+        return {
+          primary: [{ path: configuredSessionDir, envVar: agentDirEnvVar }],
+          fallback: [defaultSessions],
+          selection: "first",
+        };
+      }
       return {
-        primary: [{ path: path.join(baseDir, "sessions"), envVar }],
+        primary: [defaultSessions],
         selection: "first",
       };
     },
@@ -252,7 +326,7 @@ export async function detectAdapterRoots(
   if (spec === undefined) {
     return [];
   }
-  const { primary, fallback, selection } = spec.resolveCandidates(env, homeDir);
+  const { primary, fallback, selection } = await spec.resolveCandidates(env, homeDir);
   const existingPrimary = await collectExisting(primary, selection);
   if (existingPrimary.length > 0) {
     return existingPrimary;
@@ -271,7 +345,7 @@ export async function listCheckedAdapterLocations(
   // Detection also accepts legacy locations from other platforms.
   return Promise.all(
     ADAPTER_LOCATION_SPECS.map(async (spec) => {
-      const { primary, fallback, selection } = spec.resolveCandidates(env, homeDir);
+      const { primary, fallback, selection } = await spec.resolveCandidates(env, homeDir);
       const checked = fallback && (await collectExisting(primary, selection)).length === 0
         ? [...primary, ...fallback]
         : primary;

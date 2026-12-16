@@ -57,8 +57,7 @@ async function createFixtureIo(overrides?: {
   readonly keepAlive?: boolean;
 }) {
   const emptyHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-cli-"));
-  const agentyearHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-state-"));
-  tempDirs.push(emptyHome, agentyearHome);
+  tempDirs.push(emptyHome);
 
   const fixturesRoot = path.resolve("test/fixtures");
   let stdoutText = "";
@@ -71,7 +70,7 @@ async function createFixtureIo(overrides?: {
         CLAUDE_CONFIG_DIR: path.join(fixturesRoot, "claude"),
         CODEX_HOME: path.join(fixturesRoot, "codex"),
         ANTIGRAVITY_DATA_DIR: path.join(fixturesRoot, "antigravity"),
-        PI_CONFIG_DIR: path.join(fixturesRoot, "pi-empty-nonexistent"),
+        PI_CODING_AGENT_SESSION_DIR: path.join(fixturesRoot, "pi-empty-nonexistent"),
         T3_HOME: path.join(fixturesRoot, "t3-cache"),
       } satisfies NodeJS.ProcessEnv,
       homeDir: emptyHome,
@@ -81,7 +80,6 @@ async function createFixtureIo(overrides?: {
       stderr: (text: string) => {
         stderrText += text;
       },
-      agentyearHome,
       isTTY: overrides?.isTTY ?? false,
       now: overrides?.now ?? new Date("2026-12-06T12:00:00Z"),
       hostTimeZone: overrides?.hostTimeZone ?? "UTC",
@@ -513,7 +511,7 @@ describe("agentyear CLI E2E", () => {
         CLAUDE_CONFIG_DIR: ctx.io.homeDir,
         CODEX_HOME: path.join(ctx.io.homeDir, "empty-codex"),
         ANTIGRAVITY_DATA_DIR: path.join(ctx.io.homeDir, "empty-antigravity"),
-        PI_CONFIG_DIR: path.join(ctx.io.homeDir, "empty-pi"),
+        PI_CODING_AGENT_SESSION_DIR: path.join(ctx.io.homeDir, "empty-pi"),
         T3_HOME: path.join(ctx.io.homeDir, "empty-t3"),
       },
     };
@@ -610,7 +608,7 @@ describe("agentyear CLI E2E", () => {
           CLAUDE_CONFIG_DIR: path.join(fixturesRoot, "claude"),
           CODEX_HOME: path.join(fixturesRoot, "codex"),
           ANTIGRAVITY_DATA_DIR: path.join(fixturesRoot, "antigravity"),
-          PI_CONFIG_DIR: path.join(fixturesRoot, "pi-empty"),
+          PI_CODING_AGENT_SESSION_DIR: path.join(fixturesRoot, "pi-empty"),
           T3_HOME: path.join(fixturesRoot, "t3-cache"),
         },
       });
@@ -825,7 +823,7 @@ describe("agentyear CLI E2E", () => {
             CLAUDE_CONFIG_DIR: claudeDir,
             CODEX_HOME: path.join(path.resolve("test/fixtures"), "codex"),
             ANTIGRAVITY_DATA_DIR: path.join(path.resolve("test/fixtures"), "antigravity"),
-            PI_CONFIG_DIR: path.join(path.resolve("test/fixtures"), "pi-empty"),
+            PI_CODING_AGENT_SESSION_DIR: path.join(path.resolve("test/fixtures"), "pi-empty"),
             ...envOverrides,
           },
           homeDir: tempHome,
@@ -871,7 +869,7 @@ describe("agentyear CLI E2E", () => {
     const recapFromLedger = makeIo({
       CODEX_HOME: path.join(tempHome, "empty-codex"),
       ANTIGRAVITY_DATA_DIR: path.join(tempHome, "empty-ag"),
-      PI_CONFIG_DIR: path.join(tempHome, "empty-pi"),
+      PI_CODING_AGENT_SESSION_DIR: path.join(tempHome, "empty-pi"),
     });
     expect(await runCli(["--json", "--year", "2026"], recapFromLedger.io)).toBe(0);
     const report = JSON.parse(recapFromLedger.getStdout()) as RecapReport;
@@ -1030,7 +1028,7 @@ describe("agentyear CLI E2E", () => {
             CODEX_HOME: path.join(tempHome, "empty-codex"),
             OPENCODE_DATA_DIR: path.join(tempHome, "empty-opencode"),
             ANTIGRAVITY_DATA_DIR: path.join(tempHome, "empty-ag"),
-            PI_CONFIG_DIR: path.join(tempHome, "empty-pi"),
+            PI_CODING_AGENT_SESSION_DIR: path.join(tempHome, "empty-pi"),
             T3_HOME: path.join(tempHome, "empty-t3"),
           },
           homeDir: tempHome,
@@ -1253,7 +1251,7 @@ describe("agentyear CLI E2E", () => {
           CLAUDE_CONFIG_DIR: path.join(tempHome, "claude"),
           CODEX_HOME: path.join(tempHome, "no-codex"),
           ANTIGRAVITY_DATA_DIR: path.join(tempHome, "no-antigravity"),
-          PI_CONFIG_DIR: path.join(tempHome, "no-pi"),
+          PI_CODING_AGENT_SESSION_DIR: path.join(tempHome, "no-pi"),
           T3_HOME: path.join(tempHome, "no-t3"),
         },
         homeDir: tempHome,
@@ -1354,6 +1352,7 @@ describe("agentyear CLI E2E", () => {
       "Claude Code",
       "Codex",
       "OpenCode",
+      "Pi",
       "Antigravity",
       "T3 Code scan cache",
     ]) {
@@ -1363,6 +1362,7 @@ describe("agentyear CLI E2E", () => {
       "CLAUDE_CONFIG_DIR",
       "CODEX_HOME",
       "OPENCODE_DATA_DIR",
+      "PI_CODING_AGENT_SESSION_DIR",
       "ANTIGRAVITY_DATA_DIR",
       "T3_HOME",
     ]) {
@@ -1373,6 +1373,7 @@ describe("agentyear CLI E2E", () => {
       "~/.codex/sessions",
       "~/.codex/archived_sessions",
       "~/.local/share/opencode",
+      "~/.pi/agent/sessions",
       "~/.gemini/antigravity/brain",
       "~/.t3/userdata",
     ]) {
@@ -1395,7 +1396,7 @@ describe("agentyear CLI E2E", () => {
       CODEX_HOME: path.join(externalDir, "codex"),
       OPENCODE_DATA_DIR: path.join(externalDir, "opencode"),
       ANTIGRAVITY_DATA_DIR: path.join(externalDir, "antigravity"),
-      PI_CONFIG_DIR: path.join(externalDir, "pi"),
+      PI_CODING_AGENT_SESSION_DIR: path.join(externalDir, "pi"),
       T3_HOME: path.join(externalDir, "t3"),
     });
     expect(overrideRun.exitCode).toBe(0);
@@ -1403,6 +1404,7 @@ describe("agentyear CLI E2E", () => {
     expect(overrideRun.stdout).toContain("    $CLAUDE_CONFIG_DIR/projects\n    $CLAUDE_CONFIG_DIR\n");
     expect(overrideRun.stdout).toContain("    $CODEX_HOME/archived_sessions\n    $CODEX_HOME\n");
     expect(overrideRun.stdout).toContain("    $OPENCODE_DATA_DIR\n");
+    expect(overrideRun.stdout).toContain("    $PI_CODING_AGENT_SESSION_DIR\n");
     expect(overrideRun.stdout).toContain("    $ANTIGRAVITY_DATA_DIR\n");
     expect(overrideRun.stdout).toContain("    $T3_HOME/userdata\n    $T3_HOME\n");
     assertNoRawAbsolutePaths(overrideRun.stdout);
@@ -1434,7 +1436,7 @@ describe("agentyear CLI E2E", () => {
         APPDATA: path.join(homeDir, "AppData", "Roaming"),
         LOCALAPPDATA: path.join(homeDir, "AppData", "Local"),
         XDG_DATA_HOME: path.join(homeDir, "xdg data"),
-        PI_CONFIG_DIR: path.join(homeDir, "empty-pi"),
+        PI_CODING_AGENT_SESSION_DIR: path.join(homeDir, "empty-pi"),
       },
       stdout: (text) => {
         stdout += text;

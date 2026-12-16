@@ -16,6 +16,7 @@ export {
   type CheckedAdapterLocation,
 } from "./adapters/locations.js";
 export { opencodeAdapter } from "./adapters/opencode.js";
+export { piAdapter } from "./adapters/pi.js";
 export {
   DEFAULT_ADAPTERS,
   scanAllAdapters,

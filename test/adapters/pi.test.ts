@@ -27,29 +27,69 @@ afterEach(async () => {
 
 describe("piAdapter", () => {
   describe("detectRoots", () => {
-    it("prefers <PI_CONFIG_DIR>/sessions when present, else falls back to <PI_CONFIG_DIR>", async () => {
-      const withSessions = await piAdapter.detectRoots(
-        { PI_CONFIG_DIR: FIXTURE_ROOT },
-        "/nonexistent-home",
+    it("discovers Pi sessions in official order: PI_CODING_AGENT_SESSION_DIR, settings.json sessionDir, <agentDir>/sessions", async () => {
+      const fakeHome = await makeTempDir();
+      const defaultAgentDir = path.join(fakeHome, ".pi", "agent");
+      const defaultSessions = path.join(defaultAgentDir, "sessions");
+      const settingsSessions = path.join(fakeHome, "from-settings");
+      const envSessions = path.join(fakeHome, "from-env");
+      await mkdir(defaultSessions, { recursive: true });
+      await mkdir(settingsSessions, { recursive: true });
+      await mkdir(envSessions, { recursive: true });
+      await writeFile(
+        path.join(defaultAgentDir, "settings.json"),
+        JSON.stringify({ sessionDir: "~/from-settings" }),
+        "utf8",
       );
-      expect(withSessions).toEqual([path.join(FIXTURE_ROOT, "sessions")]);
 
-      const flatDir = await makeTempDir();
-      await mkdir(path.join(flatDir, "sessions"), { recursive: true });
-      expect(
-        await piAdapter.detectRoots({ PI_CONFIG_DIR: flatDir }, "/nonexistent-home"),
-      ).toEqual([path.join(flatDir, "sessions")]);
-
-      const missing = await makeTempDir();
+      // 1. PI_CODING_AGENT_SESSION_DIR wins over settings.json and default sessions.
       expect(
         await piAdapter.detectRoots(
-          { PI_CONFIG_DIR: path.join(missing, "nope") },
-          FIXTURE_ROOT,
+          { PI_CODING_AGENT_SESSION_DIR: envSessions },
+          fakeHome,
+        ),
+      ).toEqual([envSessions]);
+
+      // Missing PI_CODING_AGENT_SESSION_DIR returns [] rather than leaking default home.
+      expect(
+        await piAdapter.detectRoots(
+          { PI_CODING_AGENT_SESSION_DIR: path.join(fakeHome, "does-not-exist") },
+          fakeHome,
         ),
       ).toEqual([]);
+
+      // 2. settings.json sessionDir wins over <agentDir>/sessions when PI_CODING_AGENT_SESSION_DIR is unset.
+      expect(await piAdapter.detectRoots({}, fakeHome)).toEqual([settingsSessions]);
+
+      // 3. Relative sessionDir in <PI_CODING_AGENT_DIR>/settings.json resolves against agentDir.
+      const customAgentDir = path.join(fakeHome, "custom-agent");
+      const relativeSessions = path.join(customAgentDir, "alt-sessions");
+      await mkdir(relativeSessions, { recursive: true });
+      await writeFile(
+        path.join(customAgentDir, "settings.json"),
+        JSON.stringify({ sessionDir: "alt-sessions" }),
+        "utf8",
+      );
+      expect(
+        await piAdapter.detectRoots(
+          { PI_CODING_AGENT_DIR: customAgentDir },
+          fakeHome,
+        ),
+      ).toEqual([relativeSessions]);
+
+      // 4. Falls back to <PI_CODING_AGENT_DIR>/sessions when settings.json has no existing sessionDir.
+      const customAgentFallback = path.join(fakeHome, "custom-agent-fallback");
+      const customAgentSessions = path.join(customAgentFallback, "sessions");
+      await mkdir(customAgentSessions, { recursive: true });
+      expect(
+        await piAdapter.detectRoots(
+          { PI_CODING_AGENT_DIR: customAgentFallback },
+          fakeHome,
+        ),
+      ).toEqual([customAgentSessions]);
     });
 
-    it("falls back to <homeDir>/.pi/agent/sessions when PI_CONFIG_DIR is unset", async () => {
+    it("falls back to <homeDir>/.pi/agent/sessions when no overrides or settings exist", async () => {
       const fakeHome = await makeTempDir();
       const sessionsDir = path.join(fakeHome, ".pi", "agent", "sessions");
       await mkdir(sessionsDir, { recursive: true });
@@ -64,7 +104,7 @@ describe("piAdapter", () => {
   describe("scan", () => {
     it("normalizes anthropic-split usage, dedupes tool calls, hashes workspace paths, and reports behavioral signals", async () => {
       const roots = await piAdapter.detectRoots(
-        { PI_CONFIG_DIR: FIXTURE_ROOT },
+        { PI_CODING_AGENT_SESSION_DIR: path.join(FIXTURE_ROOT, "sessions") },
         "/nonexistent-home",
       );
 
@@ -120,7 +160,7 @@ describe("piAdapter", () => {
 
     it("filters sessions outside the time window", async () => {
       const roots = await piAdapter.detectRoots(
-        { PI_CONFIG_DIR: FIXTURE_ROOT },
+        { PI_CODING_AGENT_SESSION_DIR: path.join(FIXTURE_ROOT, "sessions") },
         "/nonexistent-home",
       );
 

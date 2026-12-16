@@ -84,7 +84,7 @@ const USAGE_TEXT = [
   "                     Bet before the reveal. Three comma-separated values:",
   "                     time (morning, afternoon, evening, night), model (opus,",
   "                     sonnet, haiku, fable, gpt, gemini, grok, other), agent",
-  "                     (claude, codex, opencode, antigravity, grok-build, grok-bot).",
+  "                     (claude, codex, opencode, antigravity, pi, grok-build, grok-bot).",
   "                     skip is allowed in any position. Example: --guess night,opus,claude",
   "      --hide-private-names",
   "                     Replace model and tool names agentyear does not recognize",

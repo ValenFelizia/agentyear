@@ -10,6 +10,7 @@ import { claudeAdapter } from "../../src/adapters/claude.js";
 import { codexAdapter } from "../../src/adapters/codex.js";
 import type { ProviderAdapter } from "../../src/adapters/interface.js";
 import { opencodeAdapter } from "../../src/adapters/opencode.js";
+import { piAdapter } from "../../src/adapters/pi.js";
 import { t3CacheAdapter } from "../../src/adapters/t3Cache.js";
 
 const ADAPTERS: readonly ProviderAdapter[] = [
@@ -17,6 +18,7 @@ const ADAPTERS: readonly ProviderAdapter[] = [
   codexAdapter,
   opencodeAdapter,
   antigravityAdapter,
+  piAdapter,
   t3CacheAdapter,
 ];
 
@@ -73,6 +75,7 @@ const OS_LAYOUTS: readonly OsLayout[] = [
       ".codex/archived_sessions",
       ".local/share/opencode",
       ".gemini/antigravity/brain",
+      ".pi/agent/sessions",
       ".t3/userdata",
     ],
     env: (home) => ({ XDG_DATA_HOME: `${path.join(home, ".local", "share")}${path.sep}` }),
@@ -81,6 +84,7 @@ const OS_LAYOUTS: readonly OsLayout[] = [
       codex: [".codex/sessions", ".codex/archived_sessions"],
       opencode: [".local/share/opencode"],
       antigravity: [".gemini/antigravity/brain"],
+      pi: [".pi/agent/sessions"],
       "t3-cache": [".t3/userdata"],
     },
   },
@@ -91,6 +95,7 @@ const OS_LAYOUTS: readonly OsLayout[] = [
       ".codex/sessions",
       "Library/Application Support/opencode",
       ".gemini/antigravity/brain",
+      ".pi/agent/sessions",
       ".t3/userdata",
     ],
     env: () => ({}),
@@ -99,6 +104,7 @@ const OS_LAYOUTS: readonly OsLayout[] = [
       codex: [".codex/sessions"],
       opencode: ["Library/Application Support/opencode"],
       antigravity: [".gemini/antigravity/brain"],
+      pi: [".pi/agent/sessions"],
       "t3-cache": [".t3/userdata"],
     },
   },
@@ -111,6 +117,7 @@ const OS_LAYOUTS: readonly OsLayout[] = [
       "AppData/Roaming/opencode",
       "AppData/Roaming/antigravity",
       ".gemini/antigravity/brain",
+      ".pi/agent/sessions",
       ".t3/userdata/providers/antigravity",
     ],
     env: (home) => ({
@@ -126,6 +133,7 @@ const OS_LAYOUTS: readonly OsLayout[] = [
         ".t3/userdata/providers/antigravity",
         "AppData/Roaming/antigravity",
       ],
+      pi: [".pi/agent/sessions"],
       "t3-cache": [".t3/userdata"],
     },
   },
@@ -149,11 +157,13 @@ describe("cross-platform root detection", () => {
       "custom/codex/sessions",
       "custom/opencode",
       "custom/antigravity",
+      "custom/pi-sessions",
       "custom/t3/userdata",
       "home/.claude/projects",
       "home/.codex/sessions",
       "home/.local/share/opencode",
       "home/.gemini/antigravity/brain",
+      "home/.pi/agent/sessions",
       "home/.t3/userdata",
     ]);
 
@@ -163,6 +173,7 @@ describe("cross-platform root detection", () => {
       CODEX_HOME: pad("codex"),
       OPENCODE_DATA_DIR: pad("opencode"),
       ANTIGRAVITY_DATA_DIR: pad("antigravity"),
+      PI_CODING_AGENT_SESSION_DIR: pad("pi-sessions"),
       T3_HOME: pad("t3"),
     };
     expect(await detectRelativeRoots(paddedEnv, home, base)).toEqual({
@@ -170,6 +181,7 @@ describe("cross-platform root detection", () => {
       codex: ["custom/codex/sessions"],
       opencode: ["custom/opencode"],
       antigravity: ["custom/antigravity"],
+      pi: ["custom/pi-sessions"],
       "t3-cache": ["custom/t3/userdata"],
     });
 
@@ -181,6 +193,7 @@ describe("cross-platform root detection", () => {
       codex: ["home/.codex/sessions"],
       opencode: ["home/.local/share/opencode"],
       antigravity: ["home/.gemini/antigravity/brain"],
+      pi: ["home/.pi/agent/sessions"],
       "t3-cache": ["home/.t3/userdata"],
     });
   });

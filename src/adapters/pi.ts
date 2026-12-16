@@ -1,11 +1,13 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { normalizeTokens } from "../domain/normalize.js";
-import { sumTokens } from "../domain/tokens.js";
-import type {
-  NormalizedSessionRecord,
-  NormalizedTokens,
-} from "../domain/types.js";
+import {
+  compareStrings,
+  fileStem,
+  isRecord,
+  parseTimestampMs,
+} from "../domain/parse.js";
+import type { NormalizedSessionRecord } from "../domain/types.js";
 import type {
   ProviderAdapter,
   ProviderScanOptions,
@@ -13,11 +15,12 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   recordHourHit,
   walkFiles,
+  type UsageEntry,
 } from "./shared.js";
 
 /**
@@ -62,10 +65,6 @@ interface PiSessionAccumulator {
   readonly assistantTurns: Map<string, PiAssistantTurn>;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readNonEmptyString(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
@@ -79,24 +78,6 @@ function readOptionalNumber(value: unknown): number | undefined {
     return undefined;
   }
   return Math.floor(value);
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim().length > 0) {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return null;
-}
-
-function extractFileStem(filePath: string): string {
-  const base = path.basename(filePath);
-  return base.endsWith(".jsonl") ? base.slice(0, -".jsonl".length) : base;
 }
 
 function extractPiUsage(raw: unknown): PiRawUsage | null {
@@ -202,7 +183,7 @@ export const piAdapter: ProviderAdapter = {
 
     for (const filePath of files) {
       const fileLabel = path.basename(filePath);
-      const fallbackSessionId = extractFileStem(filePath);
+      const fallbackSessionId = fileStem(filePath, [".jsonl"]);
 
       let content: string;
       try {
@@ -238,7 +219,7 @@ export const piAdapter: ProviderAdapter = {
         const entryType = readNonEmptyString(parsed.type);
         // Session-entry timestamps are naive in some builds; normalize here so a
         // malformed offset can never drag the session bounds out of the window.
-        const entryTimestampMs = parseTimestampMs(parsed.timestamp);
+        const entryTimestampMs = parseTimestampMs(parsed.timestamp, "milliseconds");
 
         if (entryType === "session") {
           const id = readNonEmptyString(parsed.id);
@@ -379,51 +360,49 @@ export const piAdapter: ProviderAdapter = {
         continue;
       }
 
-      const models: Record<string, NormalizedTokens> = {};
+      const usage: UsageEntry[] = [];
       for (const turn of session.assistantTurns.values()) {
         if (turn.usage === null) {
           continue;
         }
-        const normalized = normalizeTokens(turn.usage, "anthropic-split");
-        const existing = models[turn.model];
-        models[turn.model] = existing
-          ? sumTokens(existing, normalized)
-          : normalized;
+        usage.push({
+          atMs: turn.timestampMs,
+          model: turn.model,
+          tokens: normalizeTokens(turn.usage, "anthropic-split"),
+        });
       }
 
-      const record = buildSessionRecord({
-        hostId: options.hostId,
-        hostTimeZone: options.hostTimeZone,
-        provider: "pi",
-        source: "pi",
-        sessionId: session.sessionId,
-        rawWorkspacePath: session.rawWorkspacePath,
-        startedAtMs: session.startedAtMs,
-        endedAtMs: session.endedAtMs,
-        activityTimestampsMs: session.activityTimestampsMs,
-        // Pi sessions are frequently resumed days later; run tracking keeps idle
-        // gaps out of "longest stretch" and retains usage-less sessions as
-        // behavior-only activity instead of dropping them.
-        trackRun: true,
-        models,
-        tokenDefinitionApplied: "anthropic-split",
-        behavior: {
-          toolCalls: session.toolCalls,
-          messageCount: session.messageCount,
-          hourCounts: session.hourCounts,
-        },
-      });
-
-      if (record !== null) {
-        sessions.push(record);
-      }
+      sessions.push(
+        ...buildSessionRecords({
+          hostId: options.hostId,
+          hostTimeZone: options.hostTimeZone,
+          provider: "pi",
+          source: "pi",
+          sessionId: session.sessionId,
+          rawWorkspacePath: session.rawWorkspacePath,
+          startedAtMs: session.startedAtMs,
+          endedAtMs: session.endedAtMs,
+          activityTimestampsMs: session.activityTimestampsMs,
+          // Pi sessions are frequently resumed days later; run tracking keeps idle
+          // gaps out of "longest stretch" and retains usage-less sessions as
+          // behavior-only activity instead of dropping them.
+          trackRun: true,
+          usage,
+          tokenDefinitionApplied: "anthropic-split",
+          behavior: {
+            toolCalls: session.toolCalls,
+            messageCount: session.messageCount,
+            hourCounts: session.hourCounts,
+          },
+        }),
+      );
     }
 
     sessions.sort((a, b) => {
       if (a.startedAtUtc !== b.startedAtUtc) {
-        return a.startedAtUtc < b.startedAtUtc ? -1 : 1;
+        return compareStrings(a.startedAtUtc, b.startedAtUtc);
       }
-      return a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0;
+      return compareStrings(a.sessionId, b.sessionId);
     });
 
     return {
