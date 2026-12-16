@@ -253,24 +253,6 @@ const WrappedFlow = (function () {
     return null;
   }
 
-  function fallbackCatalogFromReport(report) {
-    const models = Array.isArray(report && report.models) ? report.models : [];
-    const seen = Object.create(null);
-    const out = [];
-    for (let i = 0; i < models.length; i += 1) {
-      const m = models[i];
-      if (!m || typeof m.model !== "string" || !m.model || seen[m.model]) continue;
-      seen[m.model] = true;
-      out.push({
-        id: m.model,
-        label: m.model,
-        provider: m.primaryProvider || "other",
-        family: modelFamily(m.model),
-      });
-    }
-    return out;
-  }
-
   function fmtHour(hour) {
     return Number.isInteger(hour) && hour >= 0 && hour < 24
       ? String(hour).padStart(2, "0") + ":00"
@@ -320,10 +302,8 @@ const WrappedFlow = (function () {
       }
       return null;
     };
-    const guess = opts.usePresetGuess !== false && quiz && quiz.guess ? quiz.guess : null;
-    const catalog = quiz && Array.isArray(quiz.catalog) && quiz.catalog.length > 0
-      ? quiz.catalog
-      : fallbackCatalogFromReport(report);
+    const guess = quiz && quiz.guess ? quiz.guess : null;
+    const catalog = quiz && Array.isArray(quiz.catalog) ? quiz.catalog : [];
     const quickPicks = quiz && Array.isArray(quiz.quickPicks) ? quiz.quickPicks : [];
     const catalogIndex = buildCatalogIndex(catalog);
 

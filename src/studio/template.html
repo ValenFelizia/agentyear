@@ -261,7 +261,6 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
       padding: 20px 24px 16px;
       cursor: default;
     }
@@ -270,6 +269,7 @@
     }
     .wrapped-card {
       width: min(760px, 100%);
+      margin-block: auto;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -290,6 +290,8 @@
     }
     .wrapped-heading {
       margin: 0;
+      max-width: 100%;
+      overflow-wrap: anywhere;
       font-family: "Big Shoulders Display", Impact, sans-serif;
       font-weight: 900;
       font-size: clamp(3rem, 9.5vw, 5.75rem);
@@ -1136,7 +1138,6 @@
         providerMark,
         article,
         visibleNotes,
-        abilityFrom,
         evidenceTitle,
         receiptEvidenceText,
         tradingStats,
@@ -1887,12 +1888,10 @@
           fmtTokens: fmtTokens,
           fmtUsd: fmtUsd,
           fmtPct: fmtPct,
-          fmtMonths: fmtMonths,
           fmtMultiple: fmtMultiple,
           providerLabel: providerLabel,
           providerMark: providerMark,
           visibleNotes: visibleNotes,
-          abilityFrom: abilityFrom,
         };
       }
 
@@ -1915,7 +1914,9 @@
         if (!wrappedRun) return;
         const score = WrappedFlow.computeQuizScore(wrappedRun.beats, wrappedRun.answers);
         wrappedRun.score = score;
-        state.quizScore = score ? { right: score.right, total: score.total } : null;
+        if (score) {
+          state.quizScore = { right: score.right, total: score.total };
+        }
       }
 
       function currentBeat() {
@@ -2285,7 +2286,11 @@
         });
         submitBtn.addEventListener("click", function (event) {
           event.stopPropagation();
-          if (input.value.trim().length > 0) submitGuess(beat, input.value.trim());
+          if (!listbox.hidden && activeIdx >= 0 && matches[activeIdx]) {
+            submitGuess(beat, matches[activeIdx].id);
+          } else if (input.value.trim().length > 0) {
+            submitGuess(beat, input.value.trim());
+          }
         });
 
         picker.append(searchRow, listbox, chips);
@@ -2503,18 +2508,16 @@
         const replay = Boolean(opts.replay);
         if (!replay && !state.report.studioQuiz) return;
 
-        const usePresetGuess = !replay || Boolean(state.report.studioQuiz && state.report.studioQuiz.guess);
         const beats = WrappedFlow.buildWrappedBeats(state.report, {
           hideUsd: state.hideUsd,
           persona: state.report.persona,
-          usePresetGuess: usePresetGuess,
           helpers: wrappedHelpers(),
         });
         if (beats.length === 0) return;
 
         const answers = {};
         beats.forEach(function (beat) {
-          if (beat.kind === "guess" && beat.presetGuess && usePresetGuess) {
+          if (beat.kind === "guess" && beat.presetGuess) {
             answers[beat.id] = beat.presetGuess;
           }
         });
@@ -2568,7 +2571,7 @@
         }
         if (event.key === "ArrowRight") {
           event.preventDefault();
-          nextBeat();
+          if (wrappedRun.index + 1 < wrappedRun.beats.length) nextBeat();
           return;
         }
         if (event.key === " " && tag !== "BUTTON" && tag !== "A") {

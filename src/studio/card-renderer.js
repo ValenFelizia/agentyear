@@ -3179,7 +3179,6 @@ const CardRenderer = (function () {
     providerMark,
     article,
     visibleNotes,
-    abilityFrom,
     evidenceTitle,
     receiptEvidenceText,
     tradingStats,

@@ -184,6 +184,31 @@ describe("gradeModelGuess", () => {
     for (const [guess, actual] of pairs) {
       expect(wrapped.gradeModelGuess(guess, actual, MODEL_CATALOG)).toBe(gradeModelGuess(guess, actual));
     }
+    // Exhaustive parity over every catalog entry across dated, effort, preview, label, and spelling variants.
+    const mismatches: string[] = [];
+    for (const entry of MODEL_CATALOG) {
+      const variants = [
+        entry.id,
+        entry.label,
+        `${entry.id}-high`,
+        `${entry.id}-20260901`,
+        `${entry.id}-preview`,
+        entry.id.replace(/(\d)\.(\d)/g, "$1-$2"),
+      ];
+      for (const variant of variants) {
+        const expected = gradeModelGuess(entry.id, variant);
+        const browserGrade = wrapped.gradeModelGuess(entry.id, variant, MODEL_CATALOG);
+        if (browserGrade !== expected) {
+          mismatches.push(`${entry.id} vs ${variant}: server=${expected} browser=${browserGrade}`);
+        }
+        const revExpected = gradeModelGuess(variant, entry.id);
+        const revBrowser = wrapped.gradeModelGuess(variant, entry.id, MODEL_CATALOG);
+        if (revBrowser !== revExpected) {
+          mismatches.push(`${variant} vs ${entry.id}: server=${revExpected} browser=${revBrowser}`);
+        }
+      }
+    }
+    expect(mismatches).toEqual([]);
     const found = wrapped.searchModelCatalog("opus 4-6", MODEL_CATALOG, MODEL_QUICK_PICKS, 5);
     expect(found[0]?.id).toBe("claude-opus-4-6");
   });

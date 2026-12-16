@@ -76,17 +76,48 @@ const catalogByLabel = new Map<string, ModelCatalogEntry>(
   MODEL_CATALOG.map((entry) => [entry.label.trim().toLowerCase(), entry]),
 );
 
+const CATALOG_VARIANT_TAIL = /-(?:low|medium|high|xhigh|fast|thinking|free|tiered)$/;
+const CATALOG_DATED_TAIL = /(?:@\d{8}|-\d{8}|-\d{4}-\d{2}-\d{2})$/;
 const CATALOG_DEDUPE_TAIL = /-(?:highspeed|ultraspeed|preview|latest)$/;
+
+function resolveCatalogOrKnownModel(rawLower: string): string {
+  const fromDisplay = displayModelName(rawLower).trim().toLowerCase();
+  if (fromDisplay !== rawLower || catalogById.has(fromDisplay)) {
+    return fromDisplay;
+  }
+  let name = rawLower
+    .replace(/^cursor-(?=grok-)/, "")
+    .replace(/^claude-(\d+(?:\.\d+)?)-(opus|sonnet|haiku|fable)(?=-|$)/, "claude-$2-$1");
+  for (;;) {
+    const spellings = [
+      name,
+      name.replace(/(\d)-(?=\d)/g, "$1."),
+      name.replace(/(\d)\.(?=\d)/g, "$1-"),
+    ];
+    for (const candidate of spellings) {
+      if (catalogById.has(candidate)) return candidate;
+    }
+    let shorter = name;
+    if (/-max$/.test(shorter) && !/-codex-max$/.test(shorter)) {
+      shorter = shorter.slice(0, -4);
+    } else {
+      shorter = shorter.replace(CATALOG_VARIANT_TAIL, "");
+    }
+    shorter = shorter.replace(CATALOG_DATED_TAIL, "");
+    if (shorter === name) return rawLower;
+    name = shorter;
+  }
+}
 
 function canonicalModelId(raw: string): string {
   const trimmed = raw.trim();
   const byLabel = catalogByLabel.get(trimmed.toLowerCase());
   const base = byLabel ? byLabel.id : trimmed;
-  let normalized = displayModelName(base).trim().toLowerCase();
+  let normalized = resolveCatalogOrKnownModel(base.trim().toLowerCase());
   for (;;) {
     const shorter = normalized.replace(CATALOG_DEDUPE_TAIL, "");
     if (shorter === normalized) break;
-    normalized = displayModelName(shorter).trim().toLowerCase();
+    normalized = resolveCatalogOrKnownModel(shorter);
   }
   return normalized;
 }

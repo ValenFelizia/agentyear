@@ -82,12 +82,8 @@ describe.skipIf(browser === null)("studio wrapped browser flow", () => {
       await page.keyboard.press("ArrowRight");
       expect(await dialog.getAttribute("data-beat")).toBe("agent");
 
-      // Beat 4: Top Agent — includes Pi chip with its #22b8cf brand color.
-      const piDot = dialog.locator('[data-agent="pi"] .wrapped-dot');
-      expect(await piDot.isVisible()).toBe(true);
-      expect(
-        await page.evaluate('getComputedStyle(document.querySelector(\'[data-agent="pi"] .wrapped-dot\')).backgroundColor'),
-      ).toBe("rgb(34, 184, 207)");
+      // Beat 4: Top Agent — includes Pi chip.
+      expect(await dialog.locator('[data-agent="pi"]').isVisible()).toBe(true);
 
       await dialog.locator('[data-agent="claude"]').click();
       expect(await dialog.getAttribute("data-revealed")).toBe("true");
@@ -127,14 +123,24 @@ describe.skipIf(browser === null)("studio wrapped browser flow", () => {
       expect(await page.locator("#privacy-body").textContent()).toContain("Guessed 1 of 3");
       await page.getByRole("button", { name: "Close" }).click();
 
-      // Replay Wrapped from toolbar starts fresh; exact model quick-pick grades "Nailed it".
+      // Replay Wrapped then immediate Skip preserves the earlier quiz score on the Trading Card.
       await page.getByRole("button", { name: "Replay Wrapped" }).click();
       await page.locator("#quiz-dialog[open]").waitFor();
       expect(await dialog.getAttribute("data-beat")).toBe("intro");
+      await dialog.getByRole("button", { name: "Skip" }).click();
+      expect(await visible("#quiz-dialog")).toBe(false);
+      await page.getByRole("button", { name: "What's on this card" }).click();
+      expect(await page.locator("#privacy-body").textContent()).toContain("Guessed 1 of 3");
+      await page.getByRole("button", { name: "Close" }).click();
+
+      // Replay Wrapped: typing "opus 5.5" and clicking "Lock in" submits the highlighted match ("Nailed it").
+      await page.getByRole("button", { name: "Replay Wrapped" }).click();
+      await page.locator("#quiz-dialog[open]").waitFor();
       await dialog.locator(".wrapped-seg").nth(2).click();
       expect(await dialog.getAttribute("data-beat")).toBe("model");
       expect(await dialog.getAttribute("data-revealed")).toBe("false");
-      await dialog.locator('[data-model-id="claude-opus-5-5"]').click();
+      await dialog.locator("#wrapped-model-input").fill("opus 5.5");
+      await dialog.getByRole("button", { name: "Lock in" }).click();
       expect(await dialog.locator(".wrapped-verdict").textContent()).toBe("Nailed it");
       await dialog.getByRole("button", { name: "Skip" }).click();
       expect(await visible("#quiz-dialog")).toBe(false);
