@@ -15,6 +15,7 @@ import type {
   ProviderScanResult,
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
+import { opaquePiSessionId } from "./pi.js";
 import {
   buildSessionRecords,
   deriveProviderCoverage,
@@ -30,6 +31,23 @@ import {
 import { isRecord } from "../domain/parse.js";
 
 const CACHE_FILENAME_PATTERN = /^usage-scan-cache-v(\d+)\.json$/;
+
+/**
+ * T3 Code writes Pi models as `<provider>/<model>` and tool/summary usage as
+ * `Tools/summaries`. Strip the provider prefix so T3 rows align with native Pi
+ * sessions and map the synthetic bucket to `unknown`.
+ */
+function normalizeT3PiModel(rawModel: string): string {
+  const trimmed = rawModel.trim();
+  if (trimmed.toLowerCase() === "tools/summaries") {
+    return "unknown";
+  }
+  const slash = trimmed.indexOf("/");
+  if (slash > 0 && slash < trimmed.length - 1) {
+    return trimmed.slice(slash + 1);
+  }
+  return trimmed;
+}
 const CURSOR_ACCOUNT_PROVIDER_SET: ReadonlySet<string> = new Set(
   CURSOR_ACCOUNT_PROVIDER_IDS,
 );
@@ -288,13 +306,19 @@ export const t3CacheAdapter: ProviderAdapter = {
             "anthropic-split",
           );
 
+          const model =
+            provider === "pi" ? normalizeT3PiModel(rawModel) : rawModel;
           const parsedRow: ParsedRow = {
             tsMs,
-            model: rawModel,
+            model,
             tokens,
           };
 
-          const sessionId = rawSessionId.trim();
+          const trimmedSessionId = rawSessionId.trim();
+          const sessionId =
+            provider === "pi"
+              ? opaquePiSessionId(trimmedSessionId)
+              : trimmedSessionId;
           const accumulator = getOrCreateSession(byProvider, provider, sessionId);
           const rawDedupeKey = row[8];
           const dedupeKey =

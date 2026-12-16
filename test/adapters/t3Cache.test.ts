@@ -3,7 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { opaquePiSessionId, piAdapter } from "../../src/adapters/pi.js";
 import { t3CacheAdapter } from "../../src/adapters/t3Cache.js";
+import { mergeSessionRecords } from "../../src/domain/dedupe.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_T3_HOME = path.resolve(__dirname, "../fixtures/t3-cache");
@@ -85,7 +87,7 @@ describe("t3CacheAdapter.scan", () => {
       "claude:claude-sess-001",
       "codex:codex-sess-001",
       "opencode:opencode-sess-001",
-      "pi:pi-sess-001",
+      `pi:${opaquePiSessionId("pi-sess-001")}`,
     ]);
 
     // Claude session: dedupeKey "msg_01:req_01" kept outputTokens=269 (not 40+269+110),
@@ -322,5 +324,88 @@ describe("t3CacheAdapter.scan", () => {
     expect(providersWithSessions).not.toContain("antigravity");
     expect(result.coverage.map((c) => c.provider)).toEqual(providersWithSessions);
     expect(result.coverage.every((c) => c.sessionCount > 0)).toBe(true);
+  });
+
+  it("hashes non-UUID Pi session IDs, strips provider prefixes, maps Tools/summaries, and dedupes against native Pi sessions", async () => {
+    const dir = await makeTempDir("agentyear-t3-pi-dedupe-");
+    const piDir = path.join(dir, "pi-sessions");
+    const t3Dir = path.join(dir, "t3-userdata");
+    await mkdir(piDir, { recursive: true });
+    await mkdir(t3Dir, { recursive: true });
+
+    await writeFile(
+      path.join(piDir, "2026-09-12T10-00-00-000Z_acme-secret-repo.jsonl"),
+      [
+        JSON.stringify({
+          type: "session",
+          id: "acme-secret-repo",
+          timestamp: "2026-09-12T10:00:00.000Z",
+          cwd: "/Users/dev/acme-secret-repo",
+        }),
+        JSON.stringify({
+          type: "message",
+          id: "m1",
+          timestamp: "2026-09-12T10:00:10.000Z",
+          message: {
+            role: "assistant",
+            model: "claude-sonnet-4-6",
+            usage: { input: 200, output: 500, cacheRead: 0, cacheWrite: 0 },
+          },
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    await writeFile(
+      path.join(t3Dir, "usage-scan-cache-v18.json"),
+      JSON.stringify({
+        version: 18,
+        models: ["anthropic/claude-sonnet-4-6", "Tools/summaries"],
+        sessions: ["acme-secret-repo", "t3-only-secret-repo"],
+        files: {
+          "/Users/dev/acme-secret-repo.jsonl": {
+            p: "pi",
+            r: [[Date.parse("2026-09-12T10:00:10.000Z"), 0, 0, 200, 0, 0, 500, 0]],
+          },
+          "/Users/dev/t3-only-secret-repo.jsonl": {
+            p: "pi",
+            r: [
+              [Date.parse("2026-09-12T11:00:00.000Z"), 0, 1, 100, 0, 0, 250, 0],
+              [Date.parse("2026-09-12T11:01:00.000Z"), 1, 1, 10, 0, 0, 20, 0],
+            ],
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const scanOpts = {
+      sinceUtcMs: YEAR_2026_START,
+      untilUtcMs: YEAR_2026_END,
+      hostId: "host-test-1",
+      hostTimeZone: "UTC",
+    };
+    const [nativeResult, cacheResult] = await Promise.all([
+      piAdapter.scan({ ...scanOpts, roots: [piDir] }),
+      t3CacheAdapter.scan({ ...scanOpts, roots: [t3Dir] }),
+    ]);
+
+    const merged = mergeSessionRecords([
+      { origin: "native", sessions: nativeResult.sessions },
+      { origin: "t3-cache", sessions: cacheResult.sessions },
+    ]);
+    expect(merged).toHaveLength(2);
+    expect(merged.map((s) => s.sessionId).sort()).toEqual(
+      [opaquePiSessionId("acme-secret-repo"), opaquePiSessionId("t3-only-secret-repo")].sort(),
+    );
+    const shared = merged.find((s) => s.sessionId === opaquePiSessionId("acme-secret-repo"))!;
+    expect(shared.source).toBe("pi");
+    expect(shared.totals.outputTokens).toBe(500);
+
+    const t3Only = merged.find((s) => s.sessionId === opaquePiSessionId("t3-only-secret-repo"))!;
+    expect(Object.keys(t3Only.models).sort()).toEqual(["claude-sonnet-4-6", "unknown"]);
+    expect(JSON.stringify(merged)).not.toContain("acme-secret-repo");
+    expect(JSON.stringify(merged)).not.toContain("t3-only-secret-repo");
+    expect(JSON.stringify(merged)).not.toContain("Tools/summaries");
   });
 });

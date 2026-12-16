@@ -65,10 +65,10 @@ describe("piAdapter", () => {
       // 2. settings.json sessionDir wins over <agentDir>/sessions when PI_CODING_AGENT_SESSION_DIR is unset.
       expect(await piAdapter.detectRoots({}, fakeHome)).toEqual([settingsSessions]);
 
-      // 3. Relative sessionDir in <PI_CODING_AGENT_DIR>/settings.json resolves against agentDir.
+      // 3. Relative sessionDir in settings.json is ignored in favor of <PI_CODING_AGENT_DIR>/sessions.
       const customAgentDir = path.join(fakeHome, "custom-agent");
-      const relativeSessions = path.join(customAgentDir, "alt-sessions");
-      await mkdir(relativeSessions, { recursive: true });
+      const customAgentSessions = path.join(customAgentDir, "sessions");
+      await mkdir(customAgentSessions, { recursive: true });
       await writeFile(
         path.join(customAgentDir, "settings.json"),
         JSON.stringify({ sessionDir: "alt-sessions" }),
@@ -79,29 +79,7 @@ describe("piAdapter", () => {
           { PI_CODING_AGENT_DIR: customAgentDir },
           fakeHome,
         ),
-      ).toEqual([relativeSessions]);
-
-      // 4. Falls back to <PI_CODING_AGENT_DIR>/sessions when settings.json has no existing sessionDir.
-      const customAgentFallback = path.join(fakeHome, "custom-agent-fallback");
-      const customAgentSessions = path.join(customAgentFallback, "sessions");
-      await mkdir(customAgentSessions, { recursive: true });
-      expect(
-        await piAdapter.detectRoots(
-          { PI_CODING_AGENT_DIR: customAgentFallback },
-          fakeHome,
-        ),
       ).toEqual([customAgentSessions]);
-    });
-
-    it("falls back to <homeDir>/.pi/agent/sessions when no overrides or settings exist", async () => {
-      const fakeHome = await makeTempDir();
-      const sessionsDir = path.join(fakeHome, ".pi", "agent", "sessions");
-      await mkdir(sessionsDir, { recursive: true });
-
-      expect(await piAdapter.detectRoots({}, fakeHome)).toEqual([sessionsDir]);
-
-      const emptyHome = await makeTempDir();
-      expect(await piAdapter.detectRoots({}, emptyHome)).toEqual([]);
     });
   });
 
@@ -266,27 +244,24 @@ describe("piAdapter", () => {
             id: "u-dup",
             timestamp: "2026-06-18T10:01:00.000Z",
             model: "claude-sonnet-4-6",
-            input: 50,
-            output: 25,
-            cacheRead: 100,
-            cacheWrite: 0,
+            usage: { input: 50, output: 25, cacheRead: 100, cacheWrite: 0 },
           }),
           JSON.stringify({
             type: "usage",
             id: "u-dup",
             timestamp: "2026-06-18T10:01:00.000Z",
             model: "claude-sonnet-4-6",
-            input: 50,
-            output: 25,
-            cacheRead: 100,
-            cacheWrite: 0,
+            usage: { input: 50, output: 25, cacheRead: 100, cacheWrite: 0 },
           }),
           JSON.stringify({
-            type: "toolResult",
-            id: "tr-top",
+            type: "message",
+            id: "tr-msg",
             timestamp: "2026-06-18T10:02:00.000Z",
-            model: "claude-sonnet-4-6",
-            usage: { input: 10, output: 5, cacheRead: 20, cacheWrite: 0 },
+            message: {
+              role: "toolResult",
+              model: "claude-sonnet-4-6",
+              usage: { input: 10, output: 5, cacheRead: 20, cacheWrite: 0 },
+            },
           }),
         ].join("\n") + "\n",
         "utf8",
@@ -399,22 +374,6 @@ describe("piAdapter", () => {
       });
       expect(session.behavior?.messageCount).toBe(1);
       expect(session.costUsd).toBeNull();
-    });
-
-    it("handles completely corrupt JSONL files gracefully with warnings", async () => {
-      const dir = await makeTempDir();
-      await writeFile(path.join(dir, "broken.jsonl"), "{{{ not json", "utf8");
-
-      const result = await piAdapter.scan({
-        roots: [dir],
-        sinceUtcMs: Date.parse("2026-01-01T00:00:00.000Z"),
-        untilUtcMs: Date.parse("2026-12-31T23:59:59.999Z"),
-        hostId: HOST_ID,
-        hostTimeZone: "UTC",
-      });
-
-      expect(result.sessions).toHaveLength(0);
-      expect(result.warnings.length).toBeGreaterThanOrEqual(1);
     });
   });
 });

@@ -78,9 +78,7 @@ async function readPiSettingsSessionDir(
       return null;
     }
     const expanded = expandTilde(trimmed, homeDir);
-    return path.isAbsolute(expanded)
-      ? expanded
-      : path.resolve(agentDir, expanded);
+    return path.isAbsolute(expanded) ? expanded : null;
   } catch {
     return null;
   }

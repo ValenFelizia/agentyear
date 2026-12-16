@@ -133,31 +133,6 @@ function extractPiUsage(raw: unknown): PiRawUsage | null {
   };
 }
 
-function extractToolResultUsage(
-  parsed: Record<string, unknown>,
-  message: Record<string, unknown> | null,
-): PiRawUsage | null {
-  if (message !== null) {
-    const fromMessage = extractPiUsage(message.usage);
-    if (fromMessage !== null) {
-      return fromMessage;
-    }
-    if (isRecord(message.toolResult)) {
-      const fromNested = extractPiUsage(message.toolResult.usage);
-      if (fromNested !== null) {
-        return fromNested;
-      }
-    }
-  }
-  if (isRecord(parsed.toolResult)) {
-    const fromParsed = extractPiUsage(parsed.toolResult.usage);
-    if (fromParsed !== null) {
-      return fromParsed;
-    }
-  }
-  return extractPiUsage(parsed.usage);
-}
-
 function getOrCreateSession(
   sessionsById: Map<string, PiSessionAccumulator>,
   sessionId: string,
@@ -365,7 +340,8 @@ export const piAdapter: ProviderAdapter = {
       let parentEntryIds: ReadonlySet<string> | null = null;
       if (parentRef !== null) {
         const resolvedParent = path.resolve(path.dirname(filePath), parentRef);
-        if (normalizePathKey(resolvedParent) !== fileKey) {
+        const parentKey = normalizePathKey(resolvedParent);
+        if (parentKey !== fileKey && seenFiles.has(parentKey)) {
           parentEntryIds = await loadParentEntryIds(
             resolvedParent,
             entryIdsByFile,
@@ -477,7 +453,7 @@ export const piAdapter: ProviderAdapter = {
               recordUsage(session, entryId, entryTimestampMs, model, usage);
             }
           } else if (role === "toolResult") {
-            const usage = extractToolResultUsage(parsed, message);
+            const usage = extractPiUsage(message.usage);
             if (usage !== null) {
               const model =
                 readNonEmptyString(message.model) ??
@@ -491,8 +467,7 @@ export const piAdapter: ProviderAdapter = {
         }
 
         if (entryType === "usage") {
-          const usage =
-            extractPiUsage(parsed.usage) ?? extractPiUsage(parsed);
+          const usage = extractPiUsage(parsed.usage);
           if (usage === null) {
             continue;
           }
@@ -528,29 +503,6 @@ export const piAdapter: ProviderAdapter = {
           );
           const model =
             readNonEmptyString(parsed.model) ?? currentModel ?? "unknown";
-          recordUsage(session, entryId, entryTimestampMs, model, usage);
-          continue;
-        }
-
-        if (entryType === "toolResult" || isRecord(parsed.toolResult)) {
-          const usage = extractToolResultUsage(parsed, null);
-          if (usage === null) {
-            continue;
-          }
-          session ??= getOrCreateSession(sessionsById, fallbackSessionId);
-          recordEntryActivity(
-            session,
-            entryId,
-            entryTimestampMs,
-            options.hostTimeZone,
-          );
-          const model =
-            readNonEmptyString(parsed.model) ??
-            (isRecord(parsed.toolResult)
-              ? readNonEmptyString(parsed.toolResult.model)
-              : null) ??
-            currentModel ??
-            "unknown";
           recordUsage(session, entryId, entryTimestampMs, model, usage);
         }
       }
