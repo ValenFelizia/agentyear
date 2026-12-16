@@ -132,6 +132,32 @@ describe.skipIf(browser === null)("landing page", () => {
     });
   });
 
+  it("advances and steps back on rapid consecutive clicks without stalling in the double-click window", async () => {
+    await visit(async (page) => {
+      const deck = page.locator("#wrapped");
+      const next = page.locator("#wrapped-next");
+      const prev = page.locator("#wrapped-prev");
+      await page.locator("#wrapped-beat").waitFor();
+      expect(await deck.getAttribute("data-beat")).toBe("intro");
+
+      // Rapid clicks at the exact same coordinates produce event.detail = 1, 2, 3 in Chrome.
+      const nextBox = (await next.boundingBox())!;
+      const nx = nextBox.x + nextBox.width / 2;
+      const ny = nextBox.y + nextBox.height / 2;
+      await page.mouse.click(nx, ny);
+      await page.mouse.click(nx, ny);
+      await page.mouse.click(nx, ny);
+      expect(await deck.getAttribute("data-beat")).toBe("agent");
+
+      const prevBox = (await prev.boundingBox())!;
+      const px = prevBox.x + prevBox.width / 2;
+      const py = prevBox.y + prevBox.height / 2;
+      await page.mouse.click(px, py);
+      await page.mouse.click(px, py);
+      expect(await deck.getAttribute("data-beat")).toBe("time");
+    });
+  });
+
   it("turns guesses into a command the CLI accepts, and tells nobody what they were", async () => {
     await visit(async (page) => {
       await page.evaluate("window.counted = []; window.goatcounter = { count: (hit) => window.counted.push(hit) }");
