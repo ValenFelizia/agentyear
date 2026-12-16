@@ -309,7 +309,7 @@ const ReelExporter = (function () {
           peakHourText: timeBeat.peakHourText,
           answer: timeBeat.answer,
           answerLabel: timeBeat.answerLabel,
-          voice: timeBeat.voice || ("Peak output hit at " + timeBeat.peakHourText + "."),
+          voice: timeBeat.voice || ("You were busiest at " + timeBeat.peakHourText + "."),
           hourlyCounts: Array.isArray(timeBeat.hourlyCounts) ? timeBeat.hourlyCounts.slice() : null,
         }
       : null;
@@ -960,7 +960,8 @@ const ReelExporter = (function () {
       const vLines = wrapLines(ctx, mm.voice, voiceOpts, innerW, 2);
       const vBase = 720 + head.lines.length * lineH + 54;
       for (let i = 0; i < vLines.length; i += 1) {
-        drawCenteredText(ctx, vLines[i], padX, vBase + i * 56, voiceOpts);
+        const fitted = fitText(ctx, vLines[i], voiceOpts, innerW, 24);
+        drawCenteredText(ctx, fitted.text, padX, vBase + i * 56, fitted.opts);
       }
       if (providers[0]) {
         drawSticker(ctx, padX, 1540, providers[0].label + " · 100%", {
@@ -983,13 +984,14 @@ const ReelExporter = (function () {
       for (let i = 0; i < head.lines.length; i += 1) {
         drawOffsetText(ctx, head.lines[i], padX, 232 + i * lineH, head.opts, PALETTE.ink, off, off);
       }
-      drawCenteredText(ctx, mm.voice, padX, 232 + head.lines.length * lineH + 34, {
+      const voiceFit = fitText(ctx, mm.voice, {
         family: "sans",
         weight: 700,
         size: 27,
         color: PALETTE.boneLight,
         align: "left",
-      });
+      }, innerW, 15);
+      drawCenteredText(ctx, voiceFit.text, padX, 232 + head.lines.length * lineH + 34, voiceFit.opts);
       if (providers[0]) {
         drawSticker(ctx, padX, 526, providers[0].label + " · 100%", {
           bg: PALETTE.ink,
@@ -1089,7 +1091,7 @@ const ReelExporter = (function () {
         const fw = Math.max(trackH, innerW * Math.max(0.04, r.pct * animU));
         fillRoundRect(ctx, x + padX, trackY, fw, trackH, 4, r.color);
       }
-      return;
+      return true;
     }
 
     // Case 2: Model loyalty press gauge bar
@@ -1103,34 +1105,55 @@ const ReelExporter = (function () {
       const fw = Math.max(trackH, w * Math.max(0.05, share * animU));
       fillRoundRect(ctx, x, ty, fw, trackH, 6, PALETTE.gold);
       strokeRoundRect(ctx, x, ty, w, trackH, 6, PALETTE.ink, isStory ? 3 : 2);
-      return;
+      return true;
     }
 
-    // Case 3: Press Ink spike / pulse bars (gold peak + rust active + muted dim)
-    const count = standout.noteId === "peak-vs-typical" ? 15 : 12;
-    const peakIdx = standout.noteId === "peak-vs-typical" ? 10 : -1;
-    const gap = isStory ? 14 : 10;
-    const bw = (w - gap * (count - 1)) / count;
-    const activeCount = Math.max(2, Math.min(count, Math.round(
-      standout.noteId === "concentration"
-        ? Math.max(2, Math.min(6, Math.round((standout.noteValue || 5) / 4)))
-        : Math.min(count, Math.max(3, Math.round(Math.sqrt(standout.noteValue || 9)))),
-    )));
-    for (let i = 0; i < count; i += 1) {
-      const isPeak = i === peakIdx || (peakIdx < 0 && i === 0);
-      const isActive = peakIdx < 0 && i < activeCount;
-      const wave = 0.45 + 0.48 * Math.abs(Math.sin(i * 1.3 + 0.6));
-      const targetH = isPeak
-        ? h * 0.96
-        : isActive
-          ? h * (0.48 + 0.36 * wave)
-          : h * (0.18 + 0.18 * wave);
-      const bh = Math.max(isStory ? 14 : 10, targetH * animU);
-      const bx = x + i * (bw + gap);
-      const by = y + h - bh;
-      const color = isPeak ? PALETTE.gold : isActive ? PALETTE.rustBand : "rgba(242, 236, 224, 0.2)";
-      fillRoundRect(ctx, bx, by, bw, bh, 4, color);
+    // Case 3: Peak-vs-typical honest 2-bar ratio comparison (1× vs peak×)
+    if (standout.noteId === "peak-vs-typical" && standout.noteValue > 1) {
+      const ratio = standout.noteValue;
+      const rows = [
+        { label: "TYPICAL DAY", amount: "1×", pct: 1 / ratio, color: PALETTE.boneLight },
+        { label: "PEAK DAY", amount: standout.hero || (String(Math.round(ratio * 10) / 10) + "×"), pct: 1, color: PALETTE.gold },
+      ];
+      const rad = isStory ? 16 : 12;
+      const off = isStory ? 8 : 5;
+      fillRoundRect(ctx, x + off, y + off, w, h, rad, PALETTE.ink);
+      fillRoundRect(ctx, x, y, w, h, rad, PALETTE.navy);
+      strokeRoundRect(ctx, x, y, w, h, rad, PALETTE.ink, isStory ? 4 : 3);
+      const padX = isStory ? 34 : 24;
+      const padY = isStory ? 34 : 20;
+      const innerW = w - padX * 2;
+      const rowStep = (h - padY * 2) / 2;
+      for (let i = 0; i < rows.length; i += 1) {
+        const r = rows[i];
+        const ry = y + padY + i * rowStep;
+        drawCenteredText(ctx, r.label, x + padX, ry + (isStory ? 18 : 10), {
+          family: "mono",
+          weight: 700,
+          size: isStory ? 20 : 12,
+          spacing: isStory ? 2.0 : 1.4,
+          color: "#c8c2b4",
+          align: "left",
+        });
+        drawCenteredText(ctx, r.amount, x + w - padX, ry + (isStory ? 18 : 10), {
+          family: "mono",
+          weight: 700,
+          size: isStory ? 24 : 15,
+          color: i === 1 ? PALETTE.gold : PALETTE.boneLight,
+          align: "right",
+        });
+        const trackY = ry + (isStory ? 50 : 28);
+        const trackH = isStory ? 24 : 15;
+        fillRoundRect(ctx, x + padX, trackY, innerW, trackH, 4, "rgba(242, 236, 224, 0.14)");
+        strokeRoundRect(ctx, x + padX, trackY, innerW, trackH, 4, PALETTE.ink, 2);
+        const fw = Math.max(trackH, innerW * Math.max(0.06, r.pct * animU));
+        fillRoundRect(ctx, x + padX, trackY, fw, trackH, 4, r.color);
+      }
+      return true;
     }
+
+    // Count-based standouts have no secondary bar distribution to fabricate.
+    return false;
   }
 
   function drawBeatPeakHour(ctx, w, h, isStory, data, localT, cache) {
@@ -1188,48 +1211,53 @@ const ReelExporter = (function () {
       });
     }
 
-    // Animated 24-hour wave bars
+    // Animated 24-hour wave bars (only when real hourly counts exist)
     const counts = t.hourlyCounts;
     const maxCount = counts ? counts.reduce(function (m, v) { return Math.max(m, Number(v) || 0); }, 0) : 0;
     const band = typeof WrappedFlow !== "undefined" && typeof WrappedFlow.timeBand === "function"
       ? WrappedFlow.timeBand(t.answer)
       : null;
-    const barGap = isStory ? 8 : 6;
-    const barW = (innerW - barGap * 23) / 24;
-    const chartBottom = isStory ? 1740 : 604;
-    const chartH = isStory ? 340 : 158;
 
-    for (let hour = 0; hour < 24; hour += 1) {
-      const inBand = band && band.hours.indexOf(hour) !== -1;
-      let ratio;
-      if (counts && maxCount > 0) {
-        ratio = Math.max(0.1, (Number(counts[hour]) || 0) / maxCount);
-      } else {
-        const dist = Math.min(Math.abs(hour - t.peakHour), 24 - Math.abs(hour - t.peakHour));
-        ratio = hour === t.peakHour ? 1 : inBand ? Math.max(0.32, 0.76 - dist * 0.12) : 0.16 + ((hour * 7) % 14) / 100;
+    if (counts && maxCount > 0) {
+      const barGap = isStory ? 8 : 6;
+      const barW = (innerW - barGap * 23) / 24;
+      const chartBottom = isStory ? 1740 : 604;
+      const chartH = isStory ? 340 : 158;
+
+      for (let hour = 0; hour < 24; hour += 1) {
+        const inBand = band && band.hours.indexOf(hour) !== -1;
+        let ratio = Math.max(0.1, (Number(counts[hour]) || 0) / maxCount);
+        if (hour === t.peakHour) ratio = Math.max(ratio, 0.96);
+        const barU = easeOutCubic(subProgress(localT, 0.08 + hour * 0.014, 0.42 + hour * 0.014));
+        const bh = Math.max(isStory ? 14 : 8, chartH * ratio * barU);
+        const bx = padX + hour * (barW + barGap);
+        const by = chartBottom - bh;
+        const color = hour === t.peakHour ? PALETTE.gold : inBand ? PALETTE.rustBand : PALETTE.dimBar;
+        fillRoundRect(ctx, bx, by, barW, bh, 3, color);
       }
-      if (hour === t.peakHour) ratio = Math.max(ratio, 0.96);
-      const barU = easeOutCubic(subProgress(localT, 0.08 + hour * 0.014, 0.42 + hour * 0.014));
-      const bh = Math.max(isStory ? 14 : 8, chartH * ratio * barU);
-      const bx = padX + hour * (barW + barGap);
-      const by = chartBottom - bh;
-      const color = hour === t.peakHour ? PALETTE.gold : inBand ? PALETTE.rustBand : PALETTE.dimBar;
-      fillRoundRect(ctx, bx, by, barW, bh, 3, color);
-    }
 
-    // Axis ticks
-    ctx.fillStyle = "rgba(239, 233, 220, 0.22)";
-    ctx.fillRect(padX, chartBottom + (isStory ? 10 : 6), innerW, isStory ? 2 : 1.5);
-    const ticks = ["00:00", "06:00", "12:00", "18:00", "23:00"];
-    for (let i = 0; i < ticks.length; i += 1) {
-      const tx = padX + (innerW * i) / (ticks.length - 1);
-      drawCenteredText(ctx, ticks[i], tx, chartBottom + (isStory ? 36 : 24), {
-        family: "mono",
-        weight: 500,
-        size: isStory ? 20 : 12,
-        color: "rgba(239, 233, 220, 0.64)",
-        align: i === 0 ? "left" : i === ticks.length - 1 ? "right" : "center",
-      });
+      // Axis ticks
+      ctx.fillStyle = "rgba(239, 233, 220, 0.22)";
+      ctx.fillRect(padX, chartBottom + (isStory ? 10 : 6), innerW, isStory ? 2 : 1.5);
+      const ticks = ["00:00", "06:00", "12:00", "18:00", "23:00"];
+      for (let i = 0; i < ticks.length; i += 1) {
+        const tx = padX + (innerW * i) / (ticks.length - 1);
+        drawCenteredText(ctx, ticks[i], tx, chartBottom + (isStory ? 36 : 24), {
+          family: "mono",
+          weight: 500,
+          size: isStory ? 20 : 12,
+          color: "rgba(239, 233, 220, 0.64)",
+          align: i === 0 ? "left" : i === ticks.length - 1 ? "right" : "center",
+        });
+      }
+    } else if (band && band.range) {
+      drawSticker(ctx, padX, isStory ? 1520 : 520, String(t.answerLabel || "PEAK").toUpperCase() + " WINDOW · " + band.range, {
+        bg: PALETTE.vermilionHot,
+        fg: PALETTE.boneLight,
+        deg: 1.1,
+        fontSize: isStory ? 26 : 16,
+        maxW: innerW,
+      }, isStory);
     }
 
     ctx.restore();
@@ -1348,7 +1376,31 @@ const ReelExporter = (function () {
           drawCenteredText(ctx, lineFit.text, padX, 388, lineFit.opts);
         }
 
-        drawStandoutVisualMark(ctx, st, padX, 434, innerW, 174, markU, false);
+        const drewMark = drawStandoutVisualMark(ctx, st, padX, 434, innerW, 174, markU, false);
+        if (!drewMark) {
+          const teaseU = easeOutBack(subProgress(localT, 0.34, 0.72));
+          if (teaseU > 0.01) {
+            const emb = getEmblemCanvas(data.persona, data.year, cache);
+            const boxS = 104 * clamp01(teaseU);
+            ctx.save();
+            ctx.globalAlpha = beatAlpha * clamp01(teaseU);
+            const bx = padX;
+            const by = 468;
+            fillRoundRect(ctx, bx + 6, by + 6, boxS + 14, boxS + 14, 14, PALETTE.vermilionHot);
+            fillRoundRect(ctx, bx, by, boxS + 14, boxS + 14, 14, PALETTE.navy);
+            strokeRoundRect(ctx, bx, by, boxS + 14, boxS + 14, 14, PALETTE.ink, 3);
+            ctx.drawImage(emb, bx + 7, by + 7, boxS, boxS);
+            const teaseFit = fitText(ctx, String(data.persona.title).toUpperCase(), {
+              family: "display",
+              weight: 900,
+              size: 62,
+              color: "#f2ece0",
+              align: "left",
+            }, innerW - boxS - 44, 34);
+            drawOffsetText(ctx, teaseFit.text, bx + boxS + 36, by + boxS / 2 + 6, teaseFit.opts, PALETTE.ink, 4, 4);
+            ctx.restore();
+          }
+        }
       }
 
       ctx.restore();

@@ -124,15 +124,15 @@
       box-shadow: 0 34px 80px rgba(0,0,0,.55);
       transition: border-color .3s ease, background-color .22s ease, color .22s ease;
     }
-    /* Press Ink Risograph surface for the Wrapped preview deck */
-    #wrapped {
+    /* Press Ink Risograph surface for the Wrapped preview deck (scoped to JS-hydrated beats) */
+    #wrapped[data-tone] {
       border: 2px solid #141417;
       border-radius: 18px;
       background: #ece5d5;
       color: #141417;
       box-shadow: 0 28px 72px rgba(0,0,0,.58), 0 0 0 1px rgba(239,233,220,.14);
     }
-    #wrapped::before {
+    #wrapped[data-tone]::before {
       content: "";
       position: absolute;
       inset: 0;
@@ -303,6 +303,7 @@
     .riso-band-name {
       display: inline-block; width: calc(100% - 62px); vertical-align: middle;
       font: 900 34px/.9 var(--display); letter-spacing: .01em;
+      text-transform: uppercase;
       overflow: hidden; text-overflow: ellipsis;
       text-shadow: 2px 2px 0 rgba(20,20,23,.22);
     }
@@ -888,7 +889,7 @@
             sticker(beat.outputTokens + " WRITTEN BY AGENTS", "is-ink", "-1.4deg"),
             sticker(stat2, "is-vermilion", "1.1deg"),
           );
-          beatBox.append(ticker(beat.year + " WRAPPED", "LOCAL ONLY"), hero, stack);
+          beatBox.append(ticker("TOTAL VOLUME", beat.span || "LOCAL ONLY"), hero, stack);
           animateCount(num, beat.processedTokens);
           return { accent: "#c84b31", tone: "light" };
         },
@@ -1000,7 +1001,7 @@
       function announce() {
         const words = [...beatBox.children]
           .filter((node) => !node.matches("[aria-hidden], canvas, .final-actions"))
-          .map((node) => node.innerText.replace(/\s+/g, " ").trim()).filter(Boolean).join(". ");
+          .map((node) => node.innerText.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "")).filter(Boolean).join(". ");
         $("wrapped-status").textContent = "Card " + (index + 1) + " of " + beats.length + ": " + (words || beats[index].title);
       }
 

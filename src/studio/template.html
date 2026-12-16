@@ -1201,7 +1201,7 @@
     </footer>
   </div>
 
-  <dialog id="quiz-dialog" aria-labelledby="wrapped-heading">
+  <dialog id="quiz-dialog" aria-labelledby="wrapped-counter wrapped-heading">
     <div class="wrapped-chrome">
       <nav id="wrapped-progress" class="wrapped-progress" aria-label="Wrapped progress"></nav>
       <div class="wrapped-topbar">
@@ -2200,7 +2200,7 @@
 
       function renderIntroBeat(beat) {
         setBeatAccent("#c84b31");
-        wrappedCard.append(makeTicker(beat.year + " WRAPPED", beat.span || "LOCAL ONLY"));
+        wrappedCard.append(makeTicker("TOTAL VOLUME", beat.span || "LOCAL ONLY"));
 
         const hero = el("div", "riso-hero");
         const numHeading = makeHeading(beat.processedTokens, "is-giant is-shadow-vermilion");
@@ -2220,24 +2220,19 @@
       }
 
       function renderClockVisual(beat, pickedBandId) {
+        const counts = beat.hourlyCounts;
+        const max = counts ? counts.reduce(function (m, v) { return Math.max(m, num(v)); }, 0) : 0;
+        if (!counts || max <= 0) return null;
         const box = el("div", "wrapped-clock");
         box.setAttribute("aria-hidden", "true");
         const bars = el("div", "wrapped-clock-bars");
-        const counts = beat.hourlyCounts;
-        const max = counts ? counts.reduce(function (m, v) { return Math.max(m, num(v)); }, 0) : 0;
         const peakBand = WrappedFlow.timeBand(beat.answer);
         const pickedBand = pickedBandId && pickedBandId !== beat.answer ? WrappedFlow.timeBand(pickedBandId) : null;
         for (let h = 0; h < 24; h += 1) {
           const bar = el("span", "wrapped-clock-bar");
           const inPeakBand = peakBand && peakBand.hours.indexOf(h) !== -1;
           const inPickedBand = pickedBand && pickedBand.hours.indexOf(h) !== -1;
-          let pct;
-          if (counts && max > 0) {
-            pct = Math.max(10, Math.round((num(counts[h]) / max) * 100));
-          } else {
-            const dist = Math.min(Math.abs(h - beat.peakHour), 24 - Math.abs(h - beat.peakHour));
-            pct = h === beat.peakHour ? 100 : inPeakBand ? Math.max(30, 74 - dist * 12) : 16 + ((h * 7) % 14);
-          }
+          let pct = Math.max(10, Math.round((num(counts[h]) / max) * 100));
           if (h === beat.peakHour) {
             pct = Math.max(pct, 96);
             bar.className += " is-peak";
@@ -2275,7 +2270,8 @@
             el("p", "riso-voice", beat.voice),
           );
           wrappedCard.append(hero);
-          wrappedCard.append(renderClockVisual(beat, picked));
+          const clockVisual = renderClockVisual(beat, picked);
+          if (clockVisual) wrappedCard.append(clockVisual);
           quizStatus.textContent = "You picked " + graded.pickedLabel + ". Peak hour " + beat.peakHourText + ", " + beat.answerLabel + ". " + graded.verdict + ".";
           return;
         }

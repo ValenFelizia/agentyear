@@ -111,7 +111,7 @@ describe.skipIf(browser === null)("landing page", () => {
       expect(await beat.innerText()).toContain("Claude Opus 5.5");
       seen.push(await deck.getAttribute("data-beat"));
       await next.click();
-      expect(await beat.innerText()).toMatch(/Pi \d+%/);
+      expect(await beat.innerText()).toMatch(/Pi \d+%/i);
       seen.push(await deck.getAttribute("data-beat"));
       for (let i = 0; i < 3; i += 1) {
         await next.click();
@@ -140,20 +140,17 @@ describe.skipIf(browser === null)("landing page", () => {
       await page.locator("#wrapped-beat").waitFor();
       expect(await deck.getAttribute("data-beat")).toBe("intro");
 
-      // Rapid clicks at the exact same coordinates produce event.detail = 1, 2, 3 in Chrome.
+      // clickCount: 3 dispatches real desktop multi-clicks (event.detail = 1, 2, 3).
       const nextBox = (await next.boundingBox())!;
       const nx = nextBox.x + nextBox.width / 2;
       const ny = nextBox.y + nextBox.height / 2;
-      await page.mouse.click(nx, ny);
-      await page.mouse.click(nx, ny);
-      await page.mouse.click(nx, ny);
+      await page.mouse.click(nx, ny, { clickCount: 3 });
       expect(await deck.getAttribute("data-beat")).toBe("agent");
 
       const prevBox = (await prev.boundingBox())!;
       const px = prevBox.x + prevBox.width / 2;
       const py = prevBox.y + prevBox.height / 2;
-      await page.mouse.click(px, py);
-      await page.mouse.click(px, py);
+      await page.mouse.click(px, py, { clickCount: 2 });
       expect(await deck.getAttribute("data-beat")).toBe("time");
     });
   });

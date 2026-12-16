@@ -262,15 +262,11 @@ const WrappedFlow = (function () {
       return report.totalTokens;
     }
     const t = (report && report.totals) || null;
-    if (t && typeof t.totalTokens === "number" && Number.isFinite(t.totalTokens) && t.totalTokens > 0) {
-      return t.totalTokens;
-    }
     if (t) {
-      const input = posNum(t.uncachedInputTokens) || posNum(t.inputTokens);
-      const cacheRead = posNum(t.cachedInputTokens) || posNum(t.cacheReadTokens);
-      const cacheWrite = posNum(t.cacheCreationTokens) || posNum(t.cacheWriteTokens);
-      const output = posNum(t.outputTokens);
-      const sum = input + cacheRead + cacheWrite + output;
+      const sum = posNum(t.uncachedInputTokens)
+        + posNum(t.cachedInputTokens)
+        + posNum(t.cacheCreationTokens)
+        + posNum(t.outputTokens);
       if (sum > 0) return sum;
     }
     return helpers.num(t && t.outputTokens);
@@ -283,11 +279,11 @@ const WrappedFlow = (function () {
       case "morning":
         return "Early shift. You peaked at " + peakHourText + ".";
       case "afternoon":
-        return "Midday groove. Peak output hit at " + peakHourText + ".";
+        return "Midday groove. You were busiest at " + peakHourText + ".";
       case "evening":
         return "After-hours surge. You peaked at " + peakHourText + ".";
       default:
-        return "Peak output hit at " + peakHourText + ".";
+        return "You were busiest at " + peakHourText + ".";
     }
   }
 
