@@ -142,6 +142,24 @@ function findFamilyAnchor(rootId: string, members: readonly NormalizedSessionRec
   );
 }
 
+function familyChildRunCount(
+  rootId: string,
+  members: readonly NormalizedSessionRecord[],
+): number | undefined {
+  const rootMember = members.find((member) => baseSessionId(member.sessionId) === rootId);
+  if (rootMember?.run?.directChildRunCount !== undefined) {
+    return rootMember.run.directChildRunCount;
+  }
+  let maxCount: number | undefined;
+  for (const member of members) {
+    const count = member.run?.directChildRunCount;
+    if (count !== undefined && (maxCount === undefined || count > maxCount)) {
+      maxCount = count;
+    }
+  }
+  return maxCount;
+}
+
 function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]): GroupedSession {
   const anchor = findFamilyAnchor(rootId, members);
   const sources = [...new Set(members.map((member) => member.source))];
@@ -192,16 +210,7 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
   const connected = connectActivitySpans(activity);
   const activeDurationMs = Math.max(legacyDurationMs ?? 0, sumActivitySpans(connected));
   const longestStretchMs = Math.max(legacyDurationMs ?? 0, longestActivitySpan(connected));
-  const rootMember = members.find((member) => baseSessionId(member.sessionId) === rootId);
-  let directChildRunCount = rootMember?.run?.directChildRunCount;
-  if (directChildRunCount === undefined) {
-    for (const member of members) {
-      const count = member.run?.directChildRunCount;
-      if (count !== undefined && (directChildRunCount === undefined || count > directChildRunCount)) {
-        directChildRunCount = count;
-      }
-    }
-  }
+  const directChildRunCount = familyChildRunCount(rootId, members);
   const { run: _run, activeDurationMs: _anchorDuration, dailyTokens: _anchorDays, ...identity } = anchor;
   // Each run dates its own usage; a run without dates stays unattributed.
   const dailyTokens = sumDailyTokens(members.map((member) => member.dailyTokens));
@@ -334,19 +343,8 @@ export function compactSessionRunsForLedger(records: readonly NormalizedSessionR
     if (!members.some(hasUsage)) continue;
     const retained: NormalizedSessionRecord[] = [];
     const activity: ActivitySpan[] = [];
-    const rootMember = members.find((member) => baseSessionId(member.sessionId) === root);
-    let directChildRunCount = rootMember?.run?.directChildRunCount;
+    const directChildRunCount = familyChildRunCount(root, members);
     for (const member of members) {
-      if (directChildRunCount === undefined && member.run?.directChildRunCount !== undefined) {
-        directChildRunCount = member.run.directChildRunCount;
-      } else if (
-        rootMember?.run?.directChildRunCount === undefined &&
-        member.run?.directChildRunCount !== undefined &&
-        directChildRunCount !== undefined &&
-        member.run.directChildRunCount > directChildRunCount
-      ) {
-        directChildRunCount = member.run.directChildRunCount;
-      }
       if (member.sessionId === root || hasUsage(member) ||
           Object.values(member.behavior?.toolCalls ?? {}).some((count) => count > 0)) {
         retained.push(member);

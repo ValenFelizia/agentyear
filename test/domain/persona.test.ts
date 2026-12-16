@@ -443,10 +443,20 @@ describe("personas over synthetic heavy-cache profiles", () => {
     expect(tooFew.persona.id).toBe("daily-builder");
     expect(tooFew.personaScores.find((s) => s.id === "pit-crew")).toEqual({ id: "pit-crew", qualified: false });
 
-    // 20 measured sessions + 10 unmeasured (behavior: null):
+    // 20 measured sessions + 10 unmeasured (67% coverage < 70% gate) must NOT qualify even at 100%.
+    const lowCoverage = synthesize({
+      days: everyOtherWeekday.slice(0, 30),
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+      toolCallsForSession: (n) => (n >= 20 ? null : { shell: 30 }),
+    });
+    expect(lowCoverage.persona.id).toBe("daily-builder");
+    expect(lowCoverage.personaScores.find((s) => s.id === "pit-crew")).toEqual({ id: "pit-crew", qualified: false });
+
+    // 20 measured sessions + 5 unmeasured (80% coverage >= 70% gate):
     // 7/20 = 35% fails (< 40%); 8/20 = 40% qualifies (score 0); 15/20 = 75% reaches score 1.
     const below = synthesize({
-      days: everyOtherWeekday.slice(0, 30),
+      days: everyOtherWeekday.slice(0, 25),
       sessionsPerDay: 1,
       providers: ["claude", "codex"],
       toolCallsForSession: (n) => (n >= 20 ? null : { shell: n < 7 ? 20 : 19 }),
@@ -461,7 +471,7 @@ describe("personas over synthetic heavy-cache profiles", () => {
     });
 
     const atThreshold = synthesize({
-      days: everyOtherWeekday.slice(0, 30),
+      days: everyOtherWeekday.slice(0, 25),
       sessionsPerDay: 1,
       providers: ["claude", "codex"],
       toolCallsForSession: (n) => (n >= 20 ? null : { shell: n < 8 ? 12 : 5, read: n < 8 ? 8 : 2 }),
@@ -660,10 +670,24 @@ describe("personas over synthetic heavy-cache profiles", () => {
       qualified: false,
     });
 
-    // 20 measured Codex sessions + 10 unknown older Codex sessions:
+    // 20 measured Codex sessions + 10 unknown (67% coverage < 70% gate) must NOT qualify even at 100%.
+    const lowCoverage = synthesize({
+      days: everyOtherWeekday.slice(0, 30),
+      sessionsPerDay: 1,
+      providers: ["codex"],
+      modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
+      directChildRunCountForSession: (n) => (n >= 20 ? undefined : 4),
+    });
+    expect(lowCoverage.persona.id).toBe("daily-builder");
+    expect(lowCoverage.personaScores.find((s) => s.id === "the-dispatcher")).toEqual({
+      id: "the-dispatcher",
+      qualified: false,
+    });
+
+    // 20 measured Codex sessions + 5 unknown older Codex sessions (80% coverage >= 70% gate):
     // 5/20 = 25% fails; 6/20 = 30% qualifies (score 0); 13/20 = 65% hits score 1.
     const below = synthesize({
-      days: everyOtherWeekday.slice(0, 30),
+      days: everyOtherWeekday.slice(0, 25),
       sessionsPerDay: 1,
       providers: ["codex"],
       modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
@@ -679,7 +703,7 @@ describe("personas over synthetic heavy-cache profiles", () => {
     });
 
     const atThreshold = synthesize({
-      days: everyOtherWeekday.slice(0, 30),
+      days: everyOtherWeekday.slice(0, 25),
       sessionsPerDay: 1,
       providers: ["codex"],
       modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),

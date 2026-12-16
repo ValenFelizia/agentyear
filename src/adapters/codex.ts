@@ -377,7 +377,10 @@ export async function scanCodexRollouts(
     const usage: UsageEntry[] = [];
     // Published only once the whole file passes the record limit.
     const fileParents = new Map<string, string>();
-    let fileThreadSpawnParentId: string | undefined;
+    let seenFirstSessionMeta = false;
+    let firstMetaSessionId: string | null = null;
+    let firstMetaSpawnParentId: string | undefined;
+    let firstMetaTimestampMs: number | null = null;
     let lastTotalSignature: string | null = null;
     let prevTotalUsage: CodexTokenCounts | null = null;
     const filePlanTypes: PlanTypeCounts = {};
@@ -453,8 +456,13 @@ export async function scanCodexRollouts(
           }
           const parentId = readParentId(payload);
           if (parentId !== undefined) fileParents.set(sessionId, parentId);
-          const spawnParentId = readThreadSpawnParentId(payload);
-          if (spawnParentId !== undefined) fileThreadSpawnParentId = spawnParentId;
+          const payloadTsMs = parseTimestampMs(payload.timestamp, "milliseconds");
+          if (!seenFirstSessionMeta) {
+            seenFirstSessionMeta = true;
+            firstMetaSessionId = metaId;
+            firstMetaSpawnParentId = readThreadSpawnParentId(payload);
+            firstMetaTimestampMs = payloadTsMs ?? entryTimestampMs;
+          }
           const metaCwd = readNonEmptyString(payload.cwd);
           if (metaCwd !== null && rawWorkspacePath === null) {
             rawWorkspacePath = metaCwd;
@@ -463,7 +471,7 @@ export async function scanCodexRollouts(
           if (metaModel !== null && activeModel === "unknown") {
             activeModel = metaModel;
           }
-          touchTimestamp(parseTimestampMs(payload.timestamp, "milliseconds"));
+          touchTimestamp(payloadTsMs);
           break;
         }
 
@@ -618,12 +626,17 @@ export async function scanCodexRollouts(
         hourCounts,
       },
     });
-    if (fileThreadSpawnParentId !== undefined && built.length > 0) {
+    if (firstMetaSpawnParentId !== undefined && built.length > 0) {
+      const spawnSessionId = firstMetaSessionId ?? baseSessionId(built[0]!.sessionId);
+      const spawnLocalDay =
+        firstMetaTimestampMs !== null
+          ? formatLocalDay(new Date(firstMetaTimestampMs), options.hostTimeZone)
+          : built[0]!.localDay;
       threadSpawns.push({
         hostId: options.hostId,
-        sessionId: baseSessionId(built[0]!.sessionId),
-        parentId: fileThreadSpawnParentId,
-        localDay: built[0]!.localDay,
+        sessionId: spawnSessionId,
+        parentId: firstMetaSpawnParentId,
+        localDay: spawnLocalDay,
       });
     }
     sessions.push(...built);

@@ -333,7 +333,9 @@ const PERSONA_RULES: readonly [PersonaPresentation, ...PersonaRule[]] = [
     title: "Pit Crew",
     accent: "#d8c964",
     measure: (s) =>
-      s.toolMeasuredSessions >= PIT_CREW_MIN_SESSIONS
+      s.toolMeasuredSessions >= PIT_CREW_MIN_SESSIONS &&
+      s.sessionCount > 0 &&
+      s.toolMeasuredSessions / s.sessionCount >= 0.7
         ? { value: toolHeavyShare(s), threshold: 0.4, full: 0.75 }
         : null,
     line: (s) => {
@@ -352,7 +354,9 @@ const PERSONA_RULES: readonly [PersonaPresentation, ...PersonaRule[]] = [
     title: "The Dispatcher",
     accent: "#72b8d8",
     measure: (s) =>
-      s.dispatcherMeasuredSessions >= DISPATCHER_MIN_SESSIONS
+      s.dispatcherMeasuredSessions >= DISPATCHER_MIN_SESSIONS &&
+      s.codexSessionCount > 0 &&
+      s.dispatcherMeasuredSessions / s.codexSessionCount >= 0.7
         ? { value: dispatcherShare(s), threshold: 0.3, full: 0.65 }
         : null,
     line: (s) => {

@@ -576,11 +576,19 @@ it("counts Codex thread_spawn direct children per year, preserves counts through
     source: { subagent: { thread_spawn: { parent_thread_id: "root-1" } } },
     times: ["2026-06-12T10:06:00Z", "2026-06-12T10:08:00Z"],
   });
-  // 0-usage direct thread_spawn child: compacted away on snapshot, yet its count must survive!
+  // 0-usage forked direct thread_spawn child that replays its parent's session_meta
+  // (with the parent's id and earlier year timestamp): first session_meta must still win
+  // so the child counts once in 2026 under its own id rather than colliding with root-1.
   await writeFile(path.join(ctx.rolloutDir, "child-zero-secret.jsonl"), [
     line("2026-06-12T10:07:00Z", "session_meta", {
       id: "child-zero-secret", cwd: "/private/child-path", model,
+      timestamp: "2026-06-12T10:07:00Z",
       source: { subagent: { thread_spawn: { parent_thread_id: "root-1" } } },
+    }),
+    line("2026-06-12T10:07:01Z", "session_meta", {
+      id: "root-1", cwd: "/private/root-path", model,
+      timestamp: "2025-12-31T23:55:00Z",
+      source: "vscode",
     }),
     line("2026-06-12T10:09:00Z", "response_item", { type: "reasoning" }),
   ].join("\n"));
