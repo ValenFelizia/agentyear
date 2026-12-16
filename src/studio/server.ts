@@ -14,7 +14,14 @@ import { buildStudioQuiz, type QuizGuess } from "../domain/quiz.js";
 import type { PlanEntry, ProviderId, RecapReport } from "../domain/types.js";
 import { readConfirmedPlans, saveConfirmedPlans } from "../ledger/plans.js";
 import providerPalette from "./provider-palette.json" with { type: "json" };
-import { CARD_RENDERER_MARKER, DURATION_MARKER, WRAPPED_MARKER, escapeInlineScript, inlineCardRenderer } from "./card-renderer-script.js";
+import {
+  CARD_RENDERER_MARKER,
+  DURATION_MARKER,
+  REEL_MARKER,
+  WRAPPED_MARKER,
+  escapeInlineScript,
+  inlineCardRenderer,
+} from "./card-renderer-script.js";
 import { embedStudioFonts } from "./fonts.js";
 
 const PROVIDER_PALETTE = providerPalette satisfies Record<ProviderId, {
@@ -167,6 +174,18 @@ async function fillStudioTemplate(template: string, templateUrl: URL): Promise<s
     }
     const inlinedWrapped = escapeInlineScript(wrappedSource);
     html = html.replace(WRAPPED_MARKER, () => inlinedWrapped);
+  }
+  if (html.includes(REEL_MARKER)) {
+    let reelSource: string;
+    try {
+      reelSource = await readFile(new URL("./reel-exporter.js", templateUrl), "utf8");
+    } catch (error) {
+      throw new Error(
+        `Failed to read studio reel script: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    const inlinedReel = escapeInlineScript(reelSource);
+    html = html.replace(REEL_MARKER, () => inlinedReel);
   }
   if (html.includes(DURATION_MARKER)) {
     html = html.replace(DURATION_MARKER, () => formatActiveDuration.toString());
