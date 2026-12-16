@@ -3137,23 +3137,46 @@ const CardRenderer = (function () {
         THEMES[theme].views[view][format](ctx, card);
       }
 
-  return {
+      function renderPersonaEmblem(canvas, persona, year) {
+        const size = canvas.width || 320;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        const stub = { year: year || 2026, persona: persona, hero: "", processed: "" };
+        const inks = tradingInks(ctx, stub);
+        ctx.clearRect(0, 0, size, size);
+        ctx.save();
+        roundRect(ctx, 0, 0, size, size, size * 0.14, inks.stock);
+        ctx.beginPath();
+        ctx.roundRect(0, 0, size, size, size * 0.14);
+        ctx.clip();
+        const rand = seededRandom(receiptSeed(stub));
+        drawFlecks(ctx, rand, 0, 0, size, size, 320, inks.ink, 0.08);
+        drawEmblem(ctx, stub, inks, size / 2, size / 2, size * 0.86);
+        ctx.restore();
+      }
+
+      return {
     FORMATS,
     MONTHS,
     VIEWS,
     THEMES,
     themesFor,
     renderCard,
+    renderPersonaEmblem,
     buildCard,
     buildNumbersCard,
     buildApiCostCard,
     num,
+    fmtCount,
+    fmtSpan,
     fmtTokens,
     fmtUsd,
     fmtPct,
     fmtMonths,
     fmtMultiple,
     providerLabel,
+    providerMark,
     article,
     visibleNotes,
     evidenceTitle,

@@ -30,10 +30,13 @@ const { FONTS_MARKER, embedStudioFonts } = await import(pathToFileURL(path.join(
 const {
   CARD_RENDERER_MARKER,
   DURATION_MARKER,
+  WRAPPED_MARKER,
+  escapeInlineScript,
   inlineCardRenderer,
 } = await import(pathToFileURL(path.join(distDir, "studio/card-renderer-script.js")));
 const template = readFileSync(path.join(rootDir, "src/studio/template.html"), "utf8");
 const rendererSource = readFileSync(path.join(rootDir, "src/studio/card-renderer.js"), "utf8");
+const wrappedSource = readFileSync(path.join(rootDir, "src/studio/wrapped.js"), "utf8");
 if (!FONTS_MARKER.test(template)) {
   throw new Error("src/studio/template.html lost its /*@fonts*/[]/*@end*/ marker");
 }
@@ -43,6 +46,9 @@ if (!template.includes(DURATION_MARKER)) {
 if (!template.includes(CARD_RENDERER_MARKER)) {
   throw new Error("src/studio/template.html lost its /*@card-renderer*/ marker");
 }
+if (!template.includes(WRAPPED_MARKER)) {
+  throw new Error("src/studio/template.html lost its /*@wrapped*/ marker");
+}
 const { formatActiveDuration } = await import(pathToFileURL(path.join(distDir, "domain/duration.js")));
 const durationSource = formatActiveDuration.toString();
 const providersJson = JSON.stringify(providerPalette);
@@ -51,6 +57,7 @@ writeFileSync(
   path.join(distDir, "studio/template.html"),
   (await embedStudioFonts(template))
     .replace(CARD_RENDERER_MARKER, () => inlineCardRenderer(rendererSource, providersJson))
+    .replace(WRAPPED_MARKER, () => escapeInlineScript(wrappedSource))
     .replace(DURATION_MARKER, () => durationSource),
 );
 

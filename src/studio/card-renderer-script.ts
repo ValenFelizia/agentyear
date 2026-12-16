@@ -3,6 +3,7 @@
 // single script a page without that tag needs.
 
 export const CARD_RENDERER_MARKER = "/*@card-renderer*/";
+export const WRAPPED_MARKER = "/*@wrapped*/";
 export const DURATION_MARKER = "/*@duration*/";
 export const PROVIDERS_MARKER = "/*@providers*/";
 
