@@ -10,13 +10,13 @@
   <a href="https://github.com/ValenFelizia/agentyear/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ValenFelizia/agentyear/ci.yml?branch=main&label=CI"></a>
   <a href="./LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-3b3b3b"></a>
   <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.15-3b3b3b">
-  <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity%20%C2%B7%20Grok%20Build%20%C2%B7%20Grok%20Bot-3b3b3b">
+  <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity%20%C2%B7%20Pi%20%C2%B7%20Grok%20Build%20%C2%B7%20Grok%20Bot-3b3b3b">
 </p>
 
 <h3 align="center">Your year with AI coding agents, wrapped.</h3>
 
 <p align="center">
-  Like Spotify Wrapped for Claude Code, Codex, OpenCode, Antigravity, Grok Build and Grok Bot.<br>
+  Like Spotify Wrapped for Claude Code, Codex, OpenCode, Antigravity, Pi, Grok Build and Grok Bot.<br>
   One command. Nothing leaves your machine.<br>
   <a href="https://valenfelizia.github.io/agentyear/">valenfelizia.github.io/agentyear</a>
 </p>
@@ -41,7 +41,7 @@ No Node installed? `bunx agentyear` works if you have Bun; otherwise install [No
 
 Want to check it first? `npx agentyear --no-open` prints the same summary, writes no files, and starts no server or browser. [What each command touches](#what-each-command-touches) lists every file each command reads and writes, and [Check it yourself](#check-it-yourself) shows how you or your agent can confirm that list in a few minutes.
 
-agentyear reads the session history your agents already keep on disk, prints a summary in the terminal, and opens a local page where you can export your recap card as a PNG, in landscape or story format. Hide the dollar amounts with one click before you share it.
+agentyear reads the session history your agents already keep on disk, prints a summary in the terminal, and opens a local page. It starts with a Wrapped reveal, where you can guess your peak hour, top model and top agent before you see them, and then lets you export your recap card as a PNG, in landscape or story format. Hide the dollar amounts with one click before you share it.
 
 The **API Cost** card shows your estimated API cost next to what the same usage would cost if cache reads were billed as regular input, so you can see how much the cheaper cache rate saved. If you pay for plans such as Claude Pro or ChatGPT Plus, add what you paid in the studio and the card compares it with the same usage at API prices. agentyear suggests plans it detects; nothing counts until you confirm it.
 
@@ -49,7 +49,7 @@ The **API Cost** card shows your estimated API cost next to what the same usage 
   <img alt="An agentyear API Cost card comparing the estimated API cost with the cost if cache reads were billed as regular input, generated from sample data" src="docs/assets/card-api-cost.png" width="800">
 </p>
 
-You also get a persona for your year, picked from how you actually worked: Multi-Agent Conductor, Night Owl, Early Bird, Relentless Shipper, Weekend Warrior, Marathoner, Sprinter, Loyalist or Daily Builder. Each one comes with the number that earned it. A note adds one more fact from your year, such as your busiest day against a typical one; the terminal lists every note that qualifies.
+You also get a persona for your year, picked from how you actually worked: Multi-Agent Conductor, Night Owl, Early Bird, Relentless Shipper, Weekend Warrior, Marathoner, Sprinter, Pit Crew, The Dispatcher, The Encore, Loyalist or Daily Builder. Each one comes with the number that earned it. A note adds one more fact from your year, such as your busiest day against a typical one; the terminal lists every note that qualifies.
 
 ## Themes
 
@@ -129,7 +129,7 @@ It is an estimate from this machine's logs:
 
 ## What each command touches
 
-Every command except `quota` and `render` reads the agent history listed under [Supported agents](#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. `quota` reads only Codex history and `host-id`. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `keep` also reads `~/.agentyear/config.json` and the Claude Code and T3 Code `settings.json` files it may change, and `keep --dry-run` reads only those. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
+Every command except `quota` and `render` reads the agent history listed under [Supported agents](#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. For Pi they also read its `settings.json`, to find a custom `sessionDir`. `quota` reads only Codex history and `host-id`. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `keep` also reads `~/.agentyear/config.json` and the Claude Code and T3 Code `settings.json` files it may change, and `keep --dry-run` reads only those. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
 
 | Command | Writes | Starts |
 | --- | --- | --- |
@@ -169,6 +169,7 @@ Before running agentyear, audit it. Use `npm view agentyear scripts dependencies
 | Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` | `CODEX_HOME` |
 | OpenCode | `~/.local/share/opencode` and platform equivalents | `OPENCODE_DATA_DIR` |
 | Antigravity | `~/.gemini/antigravity/brain` and platform equivalents | `ANTIGRAVITY_DATA_DIR` |
+| Pi | `~/.pi/agent/sessions` | `PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR`, or `sessionDir` in Pi's `settings.json` |
 | Grok Build, Grok Bot | `~/.t3/userdata/usage-cursor-account-cache-v*.json`, T3 Code's copy of your Cursor account usage | `T3_HOME` |
 | T3 Code scan cache | `~/.t3/userdata/usage-scan-cache-v*.json`, used to fill in pruned sessions | `T3_HOME` |
 | Antigravity via T3 Code | `~/.t3/userdata/usage-antigravity-cache-v*.json`, usage T3 Code reads from Antigravity's conversation databases, for sessions whose transcripts record no tokens | `T3_HOME` |
@@ -184,7 +185,7 @@ npx agentyear                   # summary + studio for the current year (previou
 npx agentyear --year 2026       # a specific year
 npx agentyear --json            # the full report as JSON
 npx agentyear --no-open         # terminal summary only
-npx agentyear --guess night,opus,claude  # bet on your time of day, model and agent before the reveal
+npx agentyear --guess night,claude-opus-5-5,claude  # bet on time of day, model (any id, or a family such as opus) and agent
 npx agentyear --hide-private-names  # replace model and tool names agentyear does not recognize with aliases
 
 npx agentyear keep              # hook + ledger (numbers only), retention untouched; prompts (requires a TTY)

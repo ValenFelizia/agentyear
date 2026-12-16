@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - site/**
+      - README.md
       - docs/assets/**
       - scripts/build-site.mjs
       - scripts/site-samples.mjs
