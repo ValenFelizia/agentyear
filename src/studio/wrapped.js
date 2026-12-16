@@ -253,6 +253,40 @@ const WrappedFlow = (function () {
     return null;
   }
 
+  function posNum(v) {
+    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+  }
+
+  function resolveTotalTokens(report, helpers) {
+    if (report && typeof report.totalTokens === "number" && Number.isFinite(report.totalTokens) && report.totalTokens > 0) {
+      return report.totalTokens;
+    }
+    const t = (report && report.totals) || null;
+    if (t) {
+      const sum = posNum(t.uncachedInputTokens)
+        + posNum(t.cachedInputTokens)
+        + posNum(t.cacheCreationTokens)
+        + posNum(t.outputTokens);
+      if (sum > 0) return sum;
+    }
+    return helpers.num(t && t.outputTokens);
+  }
+
+  function timeVoice(bandId, peakHourText) {
+    switch (bandId) {
+      case "night":
+        return "Sleep was optional. " + peakHourText + " was your peak.";
+      case "morning":
+        return "Early shift. You peaked at " + peakHourText + ".";
+      case "afternoon":
+        return "Midday groove. You were busiest at " + peakHourText + ".";
+      case "evening":
+        return "After-hours surge. You peaked at " + peakHourText + ".";
+      default:
+        return "You were busiest at " + peakHourText + ".";
+    }
+  }
+
   function fmtHour(hour) {
     return Number.isInteger(hour) && hour >= 0 && hour < 24
       ? String(hour).padStart(2, "0") + ":00"
@@ -310,13 +344,18 @@ const WrappedFlow = (function () {
     const beats = [];
 
     // 1. Year Intro + Volume
+    const totalTokens = resolveTotalTokens(report, helpers);
+    const processedTokens = helpers.fmtTokens(totalTokens);
     beats.push({
       id: "intro",
       kind: "intro",
       title: String(report.year) + " Wrapped",
       year: report.year,
       span: helpers.fmtSpan(report.dateSpan && report.dateSpan.earliestDay, report.dateSpan && report.dateSpan.latestDay),
+      totalTokens: totalTokens,
+      processedTokens: processedTokens,
       outputTokens: helpers.fmtTokens(report.totals && report.totals.outputTokens),
+      voice: "You pushed " + processedTokens + " tokens through your agents.",
       sessions: helpers.fmtCount(report.sessionCount),
       activeDays: helpers.fmtCount(report.activeDays),
       streakDays: helpers.num(report.longestStreakDays),
@@ -329,6 +368,7 @@ const WrappedFlow = (function () {
     if (peakPart !== null) {
       const q = findQuestion("time");
       const preset = guess && guess.time && guess.time !== "skip" ? guess.time : null;
+      const peakHourText = fmtHour(peakHour);
       beats.push({
         id: "time",
         kind: "guess",
@@ -338,11 +378,12 @@ const WrappedFlow = (function () {
         answer: peakPart,
         answerLabel: timeBand(peakPart).label,
         peakHour: peakHour,
-        peakHourText: fmtHour(peakHour),
+        peakHourText: peakHourText,
+        voice: timeVoice(peakPart, peakHourText),
         hourlyCounts: extractHourlyCounts(report),
         choices: TIME_BANDS.map(function (b) { return { id: b.id, label: b.label, range: b.range }; }),
         presetGuess: preset,
-        detail: q ? q.detail : fmtHour(peakHour),
+        detail: q ? q.detail : peakHourText,
       });
     }
 
@@ -351,6 +392,8 @@ const WrappedFlow = (function () {
     if (topModel && typeof topModel.model === "string" && topModel.model.length > 0 && helpers.num(topModel.share) > 0) {
       const q = findQuestion("model");
       const answerModel = (q && q.answerModel) || topModel.model;
+      const answerLabel = modelDisplayLabel(answerModel, catalogIndex);
+      const shareText = helpers.fmtPct(topModel.share);
       let presetGuess = null;
       if (guess && guess.model && guess.model !== "skip") {
         if (quiz && quiz.modelGuess && typeof quiz.modelGuess.raw === "string") {
@@ -377,9 +420,10 @@ const WrappedFlow = (function () {
         kicker: "Model of the Year",
         prompt: "Your #1 model?",
         answer: answerModel,
-        answerLabel: modelDisplayLabel(answerModel, catalogIndex),
+        answerLabel: answerLabel,
         share: helpers.num(topModel.share),
-        shareText: helpers.fmtPct(topModel.share),
+        shareText: shareText,
+        voice: answerLabel + " wrote " + shareText + " of your year.",
         topModels: topModels,
         catalog: catalog,
         quickPicks: quickPicks,
@@ -395,6 +439,8 @@ const WrappedFlow = (function () {
     if (activeProviders.length >= 2) {
       const q = findQuestion("agent");
       const top = activeProviders[0];
+      const topLabel = helpers.providerLabel(top.provider);
+      const shareText = helpers.fmtPct(top.share);
       const preset = guess && guess.agent && guess.agent !== "skip" ? guess.agent : null;
       const choiceIds = q && Array.isArray(q.choices)
         ? q.choices.map(function (c) { return c.id; })
@@ -406,10 +452,11 @@ const WrappedFlow = (function () {
         kicker: "Top Agent",
         prompt: "Who carried your year?",
         answer: top.provider,
-        answerLabel: helpers.providerLabel(top.provider),
+        answerLabel: topLabel,
         answerMark: helpers.providerMark(top.provider),
         share: helpers.num(top.share),
-        shareText: helpers.fmtPct(top.share),
+        shareText: shareText,
+        voice: topLabel + " led at " + shareText + ". " + activeProviders.length + " agents split the year.",
         providers: activeProviders.map(function (p) {
           return {
             id: p.provider,

@@ -35,7 +35,9 @@ describe.skipIf(browser === null)("studio wrapped browser flow", () => {
       // Beat 1: Year Intro + Volume, 6 segmented progress steps.
       expect(await dialog.getAttribute("data-beat")).toBe("intro");
       expect(await dialog.locator(".wrapped-seg").count()).toBe(6);
-      expect(await dialog.locator("#wrapped-heading").textContent()).toBe("2026");
+      expect(await dialog.locator("#wrapped-counter").textContent()).toContain("2026 WRAPPED");
+      expect(await dialog.locator(".riso-ticker").textContent()).toContain("TOTAL VOLUME");
+      await expect.poll(() => dialog.locator("#wrapped-heading").textContent()).toMatch(/^\d+(?:\.\d+)?[KMBT]$/);
 
       // Advance from Intro via Space key (heading has focus, not a button).
       await page.keyboard.press("Space");
@@ -197,6 +199,18 @@ describe.skipIf(browser === null)("studio wrapped browser flow", () => {
       // Jump to Persona Climax -> 3/3 score pill.
       await dialog.locator(".wrapped-seg").last().click();
       expect(await dialog.locator("#wrapped-score-pill").textContent()).toContain("3/3");
+
+      // Rapid multi-clicks (event.detail = 1, 2) on #wrapped-prev and #quiz-next must not stall.
+      const prevBtn = dialog.locator("#wrapped-prev");
+      const nextBtn = dialog.locator("#quiz-next");
+      const prevBox = (await prevBtn.boundingBox())!;
+      await page.mouse.click(prevBox.x + prevBox.width / 2, prevBox.y + prevBox.height / 2, { clickCount: 2 });
+      expect(await dialog.getAttribute("data-beat")).toBe("agent");
+
+      const nextBox = (await nextBtn.boundingBox())!;
+      await page.mouse.click(nextBox.x + nextBox.width / 2, nextBox.y + nextBox.height / 2, { clickCount: 2 });
+      expect(await dialog.getAttribute("data-beat")).toBe("persona");
+
       await dialog.getByRole("button", { name: "Skip" }).click();
       expect(await dialog.isVisible()).toBe(false);
 
