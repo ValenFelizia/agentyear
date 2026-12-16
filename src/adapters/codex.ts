@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
-import { groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
+import { baseSessionId, groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
 import { totalTokenCount } from "../domain/tokens.js";
 import type { CodexQuotaTurn, WeeklyQuotaReading } from "../domain/quota.js";
 import type { NormalizedSessionRecord } from "../domain/types.js";
@@ -76,6 +76,15 @@ function readParentId(payload: Record<string, unknown>): string | undefined {
   const subagent = isRecord(source?.subagent) ? source.subagent : null;
   const threadSpawn = isRecord(subagent?.thread_spawn) ? subagent.thread_spawn : null;
   const parentId = payload.parent_thread_id ?? threadSpawn?.parent_thread_id;
+  return isSessionAncestorId(parentId) ? parentId : undefined;
+}
+
+function readThreadSpawnParentId(payload: Record<string, unknown>): string | undefined {
+  const source = isRecord(payload.source) ? payload.source : null;
+  const subagent = isRecord(source?.subagent) ? source.subagent : null;
+  const threadSpawn = isRecord(subagent?.thread_spawn) ? subagent.thread_spawn : null;
+  if (threadSpawn === null) return undefined;
+  const parentId = threadSpawn.parent_thread_id ?? payload.parent_thread_id;
   return isSessionAncestorId(parentId) ? parentId : undefined;
 }
 
@@ -278,10 +287,18 @@ export interface CodexScanBatch {
   readonly files: readonly CodexRollout[];
 }
 
+export interface CodexThreadSpawn {
+  readonly hostId: string;
+  readonly sessionId: string;
+  readonly parentId: string;
+  readonly localDay: string;
+}
+
 export interface CodexRolloutScan {
   readonly sessions: readonly NormalizedSessionRecord[];
   readonly warnings: readonly string[];
   readonly parents: ReadonlyMap<string, string>;
+  readonly threadSpawns?: readonly CodexThreadSpawn[];
   /** `rate_limits.plan_type` event counts per local month. */
   readonly planTypes: PlanTypeCounts;
   readonly quotaTurns: readonly CodexQuotaTurn[];
@@ -308,6 +325,7 @@ export async function scanCodexRollouts(
   const warnings: string[] = [];
   const sessions: NormalizedSessionRecord[] = [];
   const parents = new Map<string, string>();
+  const threadSpawns: CodexThreadSpawn[] = [];
   const planTypes: PlanTypeCounts = {};
   const quotaTurns: CodexQuotaTurn[] = [];
   rollouts: for (const { filePath, metadataOnly } of files) {
@@ -323,6 +341,18 @@ export async function scanCodexRollouts(
         const id = readNonEmptyString(header.payload.id) ?? readNonEmptyString(header.payload.session_id);
         const parentId = readParentId(header.payload);
         if (id !== null && parentId !== undefined) parents.set(id, parentId);
+        const spawnParentId = readThreadSpawnParentId(header.payload);
+        const ts =
+          parseTimestampMs(header.timestamp, "milliseconds") ??
+          parseTimestampMs(header.payload.timestamp, "milliseconds");
+        if (id !== null && spawnParentId !== undefined && ts !== null) {
+          threadSpawns.push({
+            hostId: options.hostId,
+            sessionId: id,
+            parentId: spawnParentId,
+            localDay: formatLocalDay(new Date(ts), options.hostTimeZone),
+          });
+        }
       }
       continue;
     }
@@ -347,6 +377,7 @@ export async function scanCodexRollouts(
     const usage: UsageEntry[] = [];
     // Published only once the whole file passes the record limit.
     const fileParents = new Map<string, string>();
+    let fileThreadSpawnParentId: string | undefined;
     let lastTotalSignature: string | null = null;
     let prevTotalUsage: CodexTokenCounts | null = null;
     const filePlanTypes: PlanTypeCounts = {};
@@ -422,6 +453,8 @@ export async function scanCodexRollouts(
           }
           const parentId = readParentId(payload);
           if (parentId !== undefined) fileParents.set(sessionId, parentId);
+          const spawnParentId = readThreadSpawnParentId(payload);
+          if (spawnParentId !== undefined) fileThreadSpawnParentId = spawnParentId;
           const metaCwd = readNonEmptyString(payload.cwd);
           if (metaCwd !== null && rawWorkspacePath === null) {
             rawWorkspacePath = metaCwd;
@@ -566,7 +599,7 @@ export async function scanCodexRollouts(
       continue;
     }
 
-    sessions.push(...buildSessionRecords({
+    const built = buildSessionRecords({
       hostId: options.hostId,
       hostTimeZone: options.hostTimeZone,
       provider: "codex",
@@ -584,9 +617,81 @@ export async function scanCodexRollouts(
         messageCount,
         hourCounts,
       },
-    }));
+    });
+    if (fileThreadSpawnParentId !== undefined && built.length > 0) {
+      threadSpawns.push({
+        hostId: options.hostId,
+        sessionId: baseSessionId(built[0]!.sessionId),
+        parentId: fileThreadSpawnParentId,
+        localDay: built[0]!.localDay,
+      });
+    }
+    sessions.push(...built);
   }
-  return { sessions, warnings, parents, planTypes, quotaTurns };
+  return { sessions, warnings, parents, threadSpawns, planTypes, quotaTurns };
+}
+
+function attachDirectChildRunCounts(
+  records: readonly NormalizedSessionRecord[],
+  parents: ReadonlyMap<string, string>,
+  scans: readonly CodexRolloutScan[],
+): NormalizedSessionRecord[] {
+  // Distinct (hostId, sessionId) before year splitting, attributed to the child's launch localDay.
+  const seenChildren = new Map<string, { hostId: string; parentId: string; year: string }>();
+  for (const scan of scans) {
+    for (const spawn of scan.threadSpawns ?? []) {
+      const childKey = JSON.stringify([spawn.hostId, baseSessionId(spawn.sessionId)]);
+      const year = spawn.localDay.slice(0, 4);
+      const existing = seenChildren.get(childKey);
+      if (existing === undefined || year < existing.year) {
+        seenChildren.set(childKey, { hostId: spawn.hostId, parentId: spawn.parentId, year });
+      }
+    }
+  }
+  const countsByParentYear = new Map<string, number>();
+  for (const { hostId, parentId, year } of seenChildren.values()) {
+    const key = JSON.stringify([hostId, parentId, year]);
+    countsByParentYear.set(key, (countsByParentYear.get(key) ?? 0) + 1);
+  }
+
+  const rootPresentKeys = new Set<string>();
+  const orphanAnchors = new Map<string, { index: number; startedAtUtc: string; rootId: string; hostId: string; year: string }>();
+
+  const out = records.map((record, index) => {
+    const base = baseSessionId(record.sessionId);
+    const year = record.localDay.slice(0, 4);
+    if (!parents.has(base)) {
+      const key = JSON.stringify([record.hostId, base, year]);
+      rootPresentKeys.add(key);
+      const directChildRunCount = countsByParentYear.get(key) ?? 0;
+      return {
+        ...record,
+        run: { ...record.run, ancestorIds: record.run?.ancestorIds ?? [], directChildRunCount },
+      };
+    }
+    const rootId = record.run?.ancestorIds.at(-1);
+    if (rootId !== undefined && !parents.has(rootId)) {
+      const key = JSON.stringify([record.hostId, rootId, year]);
+      const prev = orphanAnchors.get(key);
+      if (prev === undefined || record.startedAtUtc < prev.startedAtUtc) {
+        orphanAnchors.set(key, { index, startedAtUtc: record.startedAtUtc, rootId, hostId: record.hostId, year });
+      }
+    }
+    return record;
+  });
+
+  // When a root session had no turns of its own in a year (e.g. started in the prior year),
+  // carry its year's direct child count on the earliest child record of that family.
+  for (const [key, anchor] of orphanAnchors) {
+    if (rootPresentKeys.has(key)) continue;
+    const directChildRunCount = countsByParentYear.get(key) ?? 0;
+    const target = out[anchor.index]!;
+    out[anchor.index] = {
+      ...target,
+      run: { ...target.run, ancestorIds: target.run?.ancestorIds ?? [], directChildRunCount },
+    };
+  }
+  return out;
 }
 
 export function mergeCodexRolloutScans(
@@ -607,7 +712,11 @@ export function mergeCodexRolloutScans(
     }
   }
   const warnings = scans.flatMap((scan) => scan.warnings);
-  const sessionRuns = withSessionAncestors([...sessionsById.values()], parents);
+  const sessionRuns = attachDirectChildRunCounts(
+    withSessionAncestors([...sessionsById.values()], parents),
+    parents,
+    scans,
+  );
   const sessions = groupSessionRuns(sessionRuns).sort((a, b) => {
     if (a.startedAtUtc !== b.startedAtUtc) {
       return a.startedAtUtc < b.startedAtUtc ? -1 : 1;

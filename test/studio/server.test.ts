@@ -981,6 +981,27 @@ describe("studio loopback server E2E", () => {
     // A recap where nothing else qualifies shows no line at all.
     const lone = await runStudioPage(createSampleReport());
     expect(lone.elementsById.get("alt")!.textContent).toBe("");
+
+    // Personas beginning with "The " omit the indefinite article.
+    const withThe = await runStudioPage({
+      ...createSampleReport(),
+      alternatePersona: {
+        id: "the-encore",
+        title: "The Encore",
+        line: "You logged 6 returns after a week or more between active days.",
+        accent: "#df8db3",
+        evidence: { kind: "return-grid", year: 2026, dailyOutputTokens: [], lastDayIndex: 364, returnDayIndices: [10] },
+      },
+      runnersUp: [
+        { id: "the-encore", title: "The Encore", accent: "#df8db3", closenessPercent: 80 },
+        { id: "the-dispatcher", title: "The Dispatcher", accent: "#72b8d8", closenessPercent: 55 },
+      ],
+    });
+    const theAlt = withThe.elementsById.get("alt")!;
+    expect(theAlt.textContent).toBe("You were almost The Encore, 80% of the way, and The Dispatcher, 55%.");
+    expect(theAlt.querySelector("button")!.title).toBe("Show The Encore card");
+    theAlt.querySelector("button")!.click();
+    expect(theAlt.textContent).toBe("You're also a Loyalist");
   });
 
   it("renders Multi-Agent Conductor evidence as a multi-agent day grid in Horizontal and Story formats", async () => {
@@ -1311,6 +1332,9 @@ describe("studio loopback server E2E", () => {
       { kind: "longest-sessions", durationsMs: [9e6, 5e6, 1e6], highlightAboveMs: 4e6 },
       { kind: "sessions-per-day", activeDaysBySessionCount: [5, 4, 3, 2, 1, 1, 1, 9], highlightFrom: 8 },
       { kind: "agent-models", provider: "claude", models: [{ model: "claude-sonnet-4-5", share: 1 }] },
+      { kind: "tool-calls-per-session", buckets: [{ label: "0", sessions: 2 }, { label: "1–4", sessions: 3 }, { label: "5–9", sessions: 4 }, { label: "10–19", sessions: 5 }, { label: "20–49", sessions: 9 }, { label: "50–99", sessions: 6 }, { label: "100+", sessions: 3 }], highlightFromIndex: 4, measuredSessions: 32 },
+      { kind: "return-grid", year: 2026, dailyOutputTokens: days(365, (i) => (i % 10 === 0 ? 10 : null)), lastDayIndex: 364, returnDayIndices: [10, 20, 30, 40] },
+      { kind: "child-runs-per-session", buckets: [{ label: "0", sessions: 6 }, { label: "1", sessions: 4 }, { label: "2–4", sessions: 12 }, { label: "5+", sessions: 5 }], highlightFromIndex: 2, measuredSessions: 27 },
       { kind: "day-grid", year: 2026, dailyOutputTokens: days(365, (i) => (i % 5 ? 10 : null)), lastDayIndex: 364 },
     ];
     const titles: Record<(typeof evidences)[number]["kind"], string> = {
@@ -1321,10 +1345,14 @@ describe("studio loopback server E2E", () => {
       "longest-sessions": "YOUR LONGEST SESSIONS",
       "sessions-per-day": "ACTIVE DAYS BY SESSIONS PER DAY",
       "agent-models": "MODELS INSIDE CLAUDE CODE",
+      "tool-calls-per-session": "TOOL CALLS PER SESSION · 32 MEASURED",
+      "return-grid": "EVERY DAY OF 2026 · RETURNS HIGHLIGHTED",
+      "child-runs-per-session": "SUBAGENTS PER CODEX SESSION · 27 MEASURED",
       "day-grid": "EVERY DAY OF 2026",
     };
     const barCounts: Record<string, number> = {
-      "multi-agent-days": 53, hours: 24, "streak-grid": 53, weekdays: 7, "longest-sessions": 3, "sessions-per-day": 8, "day-grid": 53,
+      "multi-agent-days": 53, hours: 24, "streak-grid": 53, weekdays: 7, "longest-sessions": 3, "sessions-per-day": 8,
+      "tool-calls-per-session": 7, "return-grid": 53, "child-runs-per-session": 4, "day-grid": 53,
     };
     for (const evidence of evidences) {
       const page = await runStudioPage({ ...base, persona: { ...base.persona, evidence } });

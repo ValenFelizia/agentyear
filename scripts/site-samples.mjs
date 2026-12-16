@@ -83,6 +83,44 @@ const HABITS = {
     minutes: [2, 11],
     output: [3_000, 9_000],
   },
+  "pit-crew": {
+    seed: 31,
+    agents: [[CLAUDE, 58], [CODEX, 42]],
+    active: (_day, weekday) => (weekday < SATURDAY ? 68 : 28),
+    sessions: [2, 5],
+    hours: [9, 10, 11, 13, 14, 15, 16, 17, 19],
+    minutes: [18, 52],
+    output: [22_000, 42_000],
+    toolCounts: [0, 3, 7, 14, 16, 24, 32, 41, 58, 76, 118],
+    rush: { day: 164, times: 5 },
+  },
+  "the-dispatcher": {
+    seed: 53,
+    agents: [[CODEX, 74], [CLAUDE, 26]],
+    active: (_day, weekday) => (weekday < SATURDAY ? 64 : 26),
+    sessions: [2, 5],
+    hours: [9, 10, 11, 13, 14, 15, 16, 17, 18],
+    minutes: [16, 56],
+    output: [26_000, 48_000],
+    codexChildren: [0, 0, 1, 1, 2, 2, 3, 4, 6, 8],
+    rush: { day: 245, times: 5 },
+  },
+  "the-encore": {
+    seed: 79,
+    agents: [[CLAUDE, 54], [CODEX, 46]],
+    active: (day) => (
+      [
+        [0, 4], [28, 33], [62, 67], [101, 106], [140, 146],
+        [184, 189], [226, 231], [268, 273], [312, 317], [359, 364],
+      ].some(([start, end]) => day >= start && day <= end)
+        ? 100
+        : 0
+    ),
+    sessions: [2, 5],
+    hours: [10, 11, 13, 14, 15, 16, 17, 19],
+    minutes: [18, 54],
+    output: [24_000, 44_000],
+  },
   loyalist: {
     seed: 1,
     agents: [[CLAUDE, 95], [CODEX, 5]],
@@ -104,7 +142,10 @@ const HABITS = {
   },
 };
 
-function sampleSessions({ seed, agents, active, sessions: perDay, hours, minutes, output, mixed = 0, rush, long = [] }) {
+function sampleSessions({
+  seed, agents, active, sessions: perDay, hours, minutes, output,
+  mixed = 0, rush, long = [], toolCounts, codexChildren,
+}) {
   const random = seededRandom(seed);
   const between = ([low, high]) => low + random(high - low + 1);
   const sessions = [];
@@ -123,6 +164,13 @@ function sampleSessions({ seed, agents, active, sessions: perDay, hours, minutes
       const [{ provider, models }] = agents[isMixed && i === 1 ? (main + 1) % agents.length : main];
       const longMinutes = long[(sessions.length - 20) / 30];
       const outputTokens = between(output) * times;
+      const calls = toolCounts ? toolCounts[random(toolCounts.length)] : 0;
+      const toolCalls = calls > 0
+        ? { shell: Math.ceil(calls * 0.4), read: Math.floor(calls * 0.35), edit: Math.max(0, calls - Math.ceil(calls * 0.4) - Math.floor(calls * 0.35)) }
+        : {};
+      const directChildRunCount = codexChildren && provider === "codex"
+        ? codexChildren[random(codexChildren.length)]
+        : undefined;
       sessions.push(demoSession({
         id: sessions.length,
         provider,
@@ -136,6 +184,8 @@ function sampleSessions({ seed, agents, active, sessions: perDay, hours, minutes
           outputTokens,
           reasoningTokens: 400,
         },
+        toolCalls,
+        directChildRunCount,
       }));
     }
   }

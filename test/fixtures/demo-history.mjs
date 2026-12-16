@@ -23,7 +23,7 @@ export function seededRandom(seed) {
 }
 
 /** One priced sample session. Its whole usage counts on the day it started. */
-export function demoSession({ id, provider, model, start, duration, totals }) {
+export function demoSession({ id, provider, model, start, duration, totals, toolCalls = {}, directChildRunCount }) {
   const startedAt = new Date(start);
   const localDay = startedAt.toISOString().slice(0, 10);
   const models = { [model]: totals };
@@ -35,6 +35,7 @@ export function demoSession({ id, provider, model, start, duration, totals }) {
     provider,
     source: provider,
     sessionId: `demo-${id}`,
+    ...(directChildRunCount === undefined ? {} : { run: { ancestorIds: [], directChildRunCount } }),
     workspaceHash: null,
     startedAtUtc: startedAt.toISOString(),
     endedAtUtc: new Date(start + duration).toISOString(),
@@ -50,7 +51,7 @@ export function demoSession({ id, provider, model, start, duration, totals }) {
     costUsd,
     cacheSavingsUsd,
     pricingVersion,
-    behavior: { toolCalls: {}, peakLocalHour: startedAt.getUTCHours(), messageCount: 4, durationMs: duration },
+    behavior: { toolCalls, peakLocalHour: startedAt.getUTCHours(), messageCount: 4, durationMs: duration },
   };
 }
 

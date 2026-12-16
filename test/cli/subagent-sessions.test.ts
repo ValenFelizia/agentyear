@@ -560,3 +560,152 @@ it("counts a zero-token reported charge in the year it was billed", async () => 
   await rm(path.join(path.dirname(ctx.codexHome), ".t3"), { recursive: true });
   await expectEachYear();
 });
+
+it("counts Codex thread_spawn direct children per year, preserves counts through ledger compaction without child IDs, and leaves legacy rows unknown", async () => {
+  const ctx = await fixture();
+  const model = "gpt-5-codex";
+
+  // Root 1: 2 direct thread_spawn children (1 with usage, 1 with 0 usage compacted away),
+  // 1 guardian non-thread_spawn child, and 1 grandchild spawned by child-a (must NOT count as direct child of root-1).
+  await codexRun({
+    dir: ctx.rolloutDir, id: "root-1", model, output: 100,
+    source: "vscode", times: ["2026-06-12T10:00:00Z", "2026-06-12T10:05:00Z"],
+  });
+  await codexRun({
+    dir: ctx.rolloutDir, id: "child-a", parentId: "root-1", model, output: 30,
+    source: { subagent: { thread_spawn: { parent_thread_id: "root-1" } } },
+    times: ["2026-06-12T10:06:00Z", "2026-06-12T10:08:00Z"],
+  });
+  // 0-usage direct thread_spawn child: compacted away on snapshot, yet its count must survive!
+  await writeFile(path.join(ctx.rolloutDir, "child-zero-secret.jsonl"), [
+    line("2026-06-12T10:07:00Z", "session_meta", {
+      id: "child-zero-secret", cwd: "/private/child-path", model,
+      source: { subagent: { thread_spawn: { parent_thread_id: "root-1" } } },
+    }),
+    line("2026-06-12T10:09:00Z", "response_item", { type: "reasoning" }),
+  ].join("\n"));
+  // Non-thread_spawn subagent (guardian): grouped into root-1, NOT counted as a direct thread_spawn child.
+  await codexRun({
+    dir: ctx.rolloutDir, id: "guardian-1", parentId: "root-1", model, output: 10,
+    source: { subagent: { other: "guardian" } },
+    times: ["2026-06-12T10:07:00Z", "2026-06-12T10:08:00Z"],
+  });
+  // Grandchild of root-1 (direct child of child-a): NOT a direct child of root-1.
+  await codexRun({
+    dir: ctx.rolloutDir, id: "grandchild-1", parentId: "child-a", model, output: 15,
+    source: { subagent: { thread_spawn: { parent_thread_id: "child-a" } } },
+    times: ["2026-06-12T10:08:00Z", "2026-06-12T10:09:00Z"],
+  });
+
+  // Root 2: started in 2026, resumed in 2027, with a child spawned in 2026 that also resumes in 2027.
+  // The child must be counted once in 2026 (its launch localDay) and NOT counted in 2027.
+  await writeFile(path.join(ctx.rolloutDir, "root-2.jsonl"), [
+    line("2026-12-30T12:00:00Z", "session_meta", { id: "root-2", model, source: "vscode" }),
+    line("2026-12-30T12:01:00Z", "event_msg", { type: "token_count", info: { last_token_usage: { input_tokens: 10, output_tokens: 50 } } }),
+    line("2027-01-02T12:00:00Z", "event_msg", { type: "token_count", info: { last_token_usage: { input_tokens: 10, output_tokens: 40 } } }),
+  ].join("\n"));
+  await writeFile(path.join(ctx.rolloutDir, "child-crossyear.jsonl"), [
+    line("2026-12-30T12:05:00Z", "session_meta", {
+      id: "child-crossyear", model,
+      source: { subagent: { thread_spawn: { parent_thread_id: "root-2" } } },
+    }),
+    line("2026-12-30T12:06:00Z", "event_msg", { type: "token_count", info: { last_token_usage: { input_tokens: 10, output_tokens: 20 } } }),
+    line("2027-01-02T12:05:00Z", "event_msg", { type: "token_count", info: { last_token_usage: { input_tokens: 10, output_tokens: 15 } } }),
+  ].join("\n"));
+
+  // Root 3: 0 children.
+  await codexRun({
+    dir: ctx.rolloutDir, id: "root-3", model, output: 80,
+    source: "vscode", times: ["2026-06-14T10:00:00Z", "2026-06-14T10:05:00Z"],
+  });
+
+  // 18 more roots with 2 children each (total 21 Codex roots in 2026: 19 with >=2 children, 1 with 1, 1 with 0).
+  for (let i = 4; i <= 21; i += 1) {
+    const day = String((i % 20) + 1).padStart(2, "0");
+    await codexRun({
+      dir: ctx.rolloutDir, id: `root-${i}`, model, output: 80,
+      source: "vscode", times: [`2026-07-${day}T14:00:00Z`, `2026-07-${day}T14:20:00Z`],
+    });
+    for (let c = 0; c < 2; c += 1) {
+      await writeFile(path.join(ctx.rolloutDir, `root-${i}-child-${c}.jsonl`), [
+        line(`2026-07-${day}T14:05:00Z`, "session_meta", {
+          id: `root-${i}-child-${c}`, model,
+          source: { subagent: { thread_spawn: { parent_thread_id: `root-${i}` } } },
+        }),
+        line(`2026-07-${day}T14:06:00Z`, "response_item", { type: "reasoning" }),
+      ].join("\n"));
+    }
+  }
+
+  const scan = await codexAdapter.scan({
+    roots: [ctx.rolloutDir], sinceUtcMs: Date.UTC(2026, 0, 1), untilUtcMs: Date.UTC(2027, 11, 31),
+    hostId: "host", hostTimeZone: "UTC",
+  });
+  expect(scan.sessions.find((s) => s.sessionId === "root-1")?.run?.directChildRunCount).toBe(2);
+  expect(scan.sessions.find((s) => s.sessionId === "root-2" && s.localDay.startsWith("2026"))?.run?.directChildRunCount).toBe(1);
+  expect(scan.sessions.find((s) => s.sessionId === "root-2" && s.localDay.startsWith("2027"))?.run?.directChildRunCount).toBe(0);
+  expect(scan.sessions.find((s) => s.sessionId === "root-3")?.run?.directChildRunCount).toBe(0);
+
+  const live = await ctx.recap("2026");
+  expect(live.persona.id).toBe("the-dispatcher");
+  expect(live.persona.evidence).toEqual({
+    kind: "child-runs-per-session",
+    buckets: [
+      { label: "0", sessions: 1 },
+      { label: "1", sessions: 1 },
+      { label: "2–4", sessions: 19 },
+      { label: "5+", sessions: 0 },
+    ],
+    highlightFromIndex: 2,
+    measuredSessions: 21,
+  });
+
+  // Snapshot compacts 0-usage children away, persists counts only (no compacted child IDs or raw paths).
+  await ctx.run(["snapshot", "--quiet"]);
+  const host = (await readFile(path.join(ctx.agentyearHome, "host-id"), "utf8")).trim();
+  const juneLedger = path.join(ctx.agentyearHome, "ledger", "v1", host, "2026-06.jsonl");
+  const juneRaw = await readFile(juneLedger, "utf8");
+  expect(juneRaw).not.toContain("child-zero-secret");
+  expect(juneRaw).not.toContain("/private/child-path");
+  const juneRows = juneRaw.trim().split("\n").map((row) => JSON.parse(row));
+  expect(juneRows.find((row) => row.sessionId === "root-1")?.run?.directChildRunCount).toBe(2);
+  expect(juneRows.find((row) => row.sessionId === "root-3")?.run?.directChildRunCount).toBe(0);
+
+  // Strip directChildRunCount from root-3 in the ledger to simulate a legacy pre-feature record,
+  // delete all rollout files from disk, and verify root-3 stays unknown (NOT 0) while root-1 keeps 2!
+  const legacyRows = juneRows.map((row) => {
+    if (row.sessionId !== "root-3") return row;
+    const { directChildRunCount: _drop, ...runRest } = row.run;
+    return { ...row, run: runRest, costUsd: 9.99, pricingVersion: "legacy-rates" };
+  });
+  await writeFile(juneLedger, `${legacyRows.map((r) => JSON.stringify(r)).join("\n")}\n`);
+  await rm(ctx.rolloutDir, { recursive: true, force: true });
+  await mkdir(ctx.rolloutDir, { recursive: true });
+
+  const archived = await ctx.recap("2026");
+  expect(archived.persona.id).toBe("the-dispatcher");
+  expect(archived.persona.evidence).toEqual({
+    kind: "child-runs-per-session",
+    buckets: [
+      { label: "0", sessions: 0 },
+      { label: "1", sessions: 1 },
+      { label: "2–4", sessions: 19 },
+      { label: "5+", sessions: 0 },
+    ],
+    highlightFromIndex: 2,
+    measuredSessions: 20,
+  });
+
+  // Rescanning root-3 backfills directChildRunCount: 0 without rewriting historical pricing.
+  await codexRun({
+    dir: ctx.rolloutDir, id: "root-3", model, output: 80,
+    source: "vscode", times: ["2026-06-14T10:00:00Z", "2026-06-14T10:05:00Z"],
+  });
+  await ctx.run(["snapshot", "--quiet"]);
+  const refreshedRows = (await readFile(juneLedger, "utf8")).trim().split("\n").map((row) => JSON.parse(row));
+  expect(refreshedRows.find((row) => row.sessionId === "root-3")).toMatchObject({
+    costUsd: 9.99,
+    pricingVersion: "legacy-rates",
+    run: { directChildRunCount: 0 },
+  });
+});

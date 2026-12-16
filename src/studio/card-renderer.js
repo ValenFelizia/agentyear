@@ -744,6 +744,9 @@ const CardRenderer = (function () {
           case "longest-sessions": return "Your longest sessions";
           case "sessions-per-day": return "Active days by sessions per day";
           case "agent-models": return "Models inside " + providerLabel(ev.provider);
+          case "tool-calls-per-session": return "Tool calls per session · " + fmtCount(ev.measuredSessions) + " measured";
+          case "return-grid": return "Every day of " + year + " · returns highlighted";
+          case "child-runs-per-session": return "Subagents per Codex session · " + fmtCount(ev.measuredSessions) + " measured";
           case "day-grid": return "Every day of " + year;
         }
         return "";
@@ -766,7 +769,7 @@ const CardRenderer = (function () {
       }
 
       function isGridEvidence(ev) {
-        return ev.kind === "streak-grid" || ev.kind === "day-grid" || ev.kind === "multi-agent-days";
+        return ev.kind === "streak-grid" || ev.kind === "day-grid" || ev.kind === "multi-agent-days" || ev.kind === "return-grid";
       }
 
       function chartHeight(ctx, ev, s) {
@@ -859,6 +862,7 @@ const CardRenderer = (function () {
       function drawGrid(ctx, ev, x, top, w, s, accent) {
         const multiAgent = ev.kind === "multi-agent-days";
         const streak = ev.kind === "streak-grid";
+        const returns = ev.kind === "return-grid" ? new Set(ev.returnDayIndices || []) : null;
         const days = multiAgent
           ? (Array.isArray(ev.dailyAgentCounts) ? ev.dailyAgentCounts : [])
           : (Array.isArray(ev.dailyOutputTokens) ? ev.dailyOutputTokens : []);
@@ -881,8 +885,8 @@ const CardRenderer = (function () {
             else if (value === 1) color = singleAgentColor;
           } else {
             const level = max > 0 && value > 0 ? 0.15 + 0.85 * Math.sqrt(value / max) : 0;
-            if (streak && i >= ev.streakStartIndex && i <= ev.streakEndIndex) color = accent;
-            else if (active[i]) color = streak ? mix(C.text, C.cellBase, 0.1 + level * 0.3) : mix(accent, C.cellBase, 0.15 + level * 0.6);
+            if ((streak && i >= ev.streakStartIndex && i <= ev.streakEndIndex) || (returns && returns.has(i))) color = accent;
+            else if (active[i]) color = (streak || returns) ? mix(C.text, C.cellBase, 0.1 + level * 0.3) : mix(accent, C.cellBase, 0.15 + level * 0.6);
           }
           roundRect(ctx, cx, cy, cw, s.cellH, s.cellRadius, color);
         });
@@ -924,6 +928,18 @@ const CardRenderer = (function () {
           axisLabels(ctx, values.map(function (_, i) {
             return { text: i === values.length - 1 ? i + 1 + "+" : String(i + 1), x: center(i) };
           }), axisTop, s);
+          return;
+        }
+        if (ev.kind === "tool-calls-per-session" || ev.kind === "child-runs-per-session") {
+          const buckets = Array.isArray(ev.buckets) ? ev.buckets : [];
+          const values = buckets.map(function (b) { return num(b.sessions); });
+          const gapScale = buckets.length <= 4 ? 6 : 3;
+          const center = bars(
+            ctx, x, top, w, chartH, values,
+            buckets.map(function (_, i) { return i >= ev.highlightFromIndex ? accent : C.bar; }),
+            Object.assign({}, s, { gap: s.gap * gapScale }),
+          );
+          axisLabels(ctx, buckets.map(function (b, i) { return { text: String(b.label), x: center(i) }; }), axisTop, s);
           return;
         }
         if (ev.kind === "agent-models") {
@@ -1980,6 +1996,25 @@ const CardRenderer = (function () {
         "agent-models": function (ev) {
           return { lines: (ev.models || []).slice(0, 5).map(function (m) { return [m.model, fmtPct(m.share)]; }) };
         },
+        "tool-calls-per-session": function (ev) {
+          const buckets = Array.isArray(ev.buckets) ? ev.buckets : [];
+          const values = buckets.map(function (b) { return num(b.sessions); });
+          return { values: values, inked: values.map(function (v, i) { return i >= ev.highlightFromIndex ? v : 0; }) };
+        },
+        "return-grid": function (ev) {
+          const active = gridActive(ev);
+          const last = lastIndex(ev, active);
+          const returns = new Set(ev.returnDayIndices || []);
+          return {
+            values: weeklyCounts(active, last, function (a) { return a; }),
+            inked: weeklyCounts(active, last, function (a, i) { return a && returns.has(i); }),
+          };
+        },
+        "child-runs-per-session": function (ev) {
+          const buckets = Array.isArray(ev.buckets) ? ev.buckets : [];
+          const values = buckets.map(function (b) { return num(b.sessions); });
+          return { values: values, inked: values.map(function (v, i) { return i >= ev.highlightFromIndex ? v : 0; }) };
+        },
       };
 
       function receiptEvidenceText(card) {
@@ -2624,6 +2659,169 @@ const CardRenderer = (function () {
           e.line("M-60,-170 l14,22 M-20,-190 l8,26 M25,-190 l-4,26 M64,-168 l-12,22 M-72,-110 l20,12 M72,-110 l-20,12 M-30,-130 l8,22 M34,-130 l-8,22 M0,-95 v24", 8, e.mid);
           e.oval(0, -255, 88, 62, e.ink);
           e.both(function () { e.oval(56, -262, 22, 34, e.tint, -0.3); });
+        },
+        "pit-crew": function (e) {
+          e.inside("M-520,-520H520V422H-520Z", function () { e.oval(-10, -35, 420, 420, e.tint); });
+          // Bushy ringed tail sweeping behind on the left.
+          const tail = "M-105,355 C-255,390 -400,295 -422,135 C-440,-5 -375,-125 -300,-125 C-240,-125 -225,-30 -255,65 C-285,155 -240,225 -130,235 Z";
+          e.fill(tail, e.ink);
+          e.inside(tail, function () {
+            [
+              ["M-430,-45 C-350,-35 -285,-55 -235,-90", 34, e.mid],
+              ["M-445,45 C-355,65 -285,35 -235,-5", 34, e.tint],
+              ["M-445,145 C-355,165 -280,125 -235,85", 34, e.mid],
+              ["M-415,245 C-325,255 -255,205 -210,165", 34, e.tint],
+              ["M-345,335 C-270,320 -210,275 -170,225", 34, e.mid],
+            ].forEach(function (band) { e.line(band[0], band[1], band[2]); });
+          });
+          // Seated raccoon body and hind feet.
+          e.fill("M-155,422 C-205,275 -190,105 -115,5 C-55,-65 95,-65 150,10 C215,105 225,275 175,422 Z", e.ink);
+          e.fill("M-178,422 C-178,378 -110,368 -68,386 L-64,422 Z M64,422 L68,386 C115,368 188,378 188,422 Z", e.ink);
+          e.line("M-136,422 v-22 M-108,422 v-24 M110,422 v-24 M138,422 v-22", 8, e.tint);
+          e.line("M-82,190 C-65,245 -58,310 -65,365 M82,195 C68,250 62,310 68,365 M-20,250 C-15,295 -15,335 -20,370", 10, e.mid);
+          // Raccoon head: rounded ears, wide cheeks, white rimmed bandit mask.
+          e.fill("M-140,-215 C-175,-285 -148,-365 -95,-352 C-50,-340 -28,-295 -18,-258 C20,-266 58,-266 96,-258 C108,-295 130,-340 175,-352 C228,-365 252,-285 216,-215 C255,-165 262,-100 225,-52 C185,-5 108,35 38,42 C-32,35 -110,-5 -148,-52 C-185,-100 -178,-165 -140,-215 Z", e.ink);
+          e.fill("M-126,-240 C-146,-282 -128,-324 -96,-316 C-68,-308 -54,-278 -48,-252 Z", e.tint);
+          e.fill("M202,-240 C222,-282 204,-324 172,-316 C144,-308 130,-278 124,-252 Z", e.tint);
+          // White forehead, cheeks, and muzzle framing the dark mask.
+          e.fill("M38,-220 C115,-220 185,-190 218,-132 C175,-152 120,-168 38,-168 C-44,-168 -100,-152 -142,-132 C-110,-190 -40,-220 38,-220 Z", e.tint);
+          e.fill("M-136,-72 C-98,-42 -42,-30 38,-30 C118,-30 174,-42 212,-72 C175,-8 108,28 38,34 C-32,28 -98,-8 -136,-72 Z", e.tint);
+          e.fill("M-26,-162 C-10,-130 -6,-72 -32,-48 C-10,-32 86,-32 108,-48 C82,-72 86,-130 102,-162 C68,-146 8,-146 -26,-162 Z", e.tint);
+          // Dark bandit mask patches, eyes, nose.
+          e.oval(-48, -118, 66, 44, e.ink, 0.22);
+          e.oval(124, -118, 66, 44, e.ink, -0.22);
+          e.oval(-38, -122, 22, 22, e.tint);
+          e.oval(-34, -122, 11, 11, e.ink);
+          e.oval(114, -122, 22, 22, e.tint);
+          e.oval(110, -122, 11, 11, e.ink);
+          e.oval(38, -62, 28, 20, e.ink);
+          e.oval(31, -67, 7, 5, e.tint);
+          e.line("M12,-34 C26,-24 50,-24 64,-34", 8, e.ink);
+          // Diagonal foil open-end wrench raised across the chest.
+          const t = e.ctx;
+          t.save();
+          t.translate(95, 65);
+          t.rotate(-0.72);
+          const wrenchOuter = "M-325,-34 H210 C248,-88 335,-96 378,-42 L305,-42 L288,0 L305,42 L378,42 C335,96 248,88 210,34 H-325 C-352,66 -410,66 -435,28 C-452,0 -435,-48 -400,-58 C-368,-68 -342,-54 -325,-34 Z";
+          e.fill(wrenchOuter, e.ink);
+          const wrenchInner = "M-312,-20 H218 C252,-68 318,-76 352,-48 L294,-48 L272,0 L294,48 L352,48 C318,76 252,68 218,20 H-312 C-338,48 -394,48 -416,18 C-428,0 -416,-36 -388,-44 C-360,-52 -332,-38 -312,-20 Z";
+          e.fill(wrenchInner, e.foil);
+          e.line("M-265,0 H195", 12, e.ink);
+          e.oval(-374, 0, 22, 22, e.ink);
+          t.restore();
+          // Dexterous raccoon paws gripping the wrench shaft.
+          e.oval(-10, 148, 52, 36, e.ink, 0.35);
+          e.line("M-40,130 L-18,162 M-18,124 L4,158 M4,122 L24,154", 9, e.tint);
+          e.oval(162, 22, 50, 35, e.ink, 0.35);
+          e.line("M134,4 L154,36 M156,-2 L176,32 M176,-4 L196,28", 9, e.tint);
+          e.line("M-470,422H470", 16, e.ink);
+          e.line("M-350,456H-80 M20,456H340", 12, e.ink);
+        },
+        "the-dispatcher": function (e) {
+          e.oval(-10, -25, 410, 410, e.tint);
+          // Radial dispatch signal arcs behind the soaring courier.
+          e.ctx.save();
+          e.ctx.strokeStyle = e.mid;
+          e.ctx.lineCap = "round";
+          [320, 390, 455].forEach(function (r, idx) {
+            e.ctx.lineWidth = idx === 1 ? 14 : 10;
+            e.ctx.beginPath();
+            e.ctx.arc(215, -145, r, 0.42 * Math.PI, 0.88 * Math.PI);
+            e.ctx.stroke();
+          });
+          e.ctx.restore();
+          // Far wing sweeping high up-left.
+          e.fill("M115,-120 C50,-285 -70,-405 -255,-445 C-230,-355 -205,-275 -165,-210 C-115,-125 -30,-75 85,-60 Z", e.ink);
+          e.fill("M85,-118 C32,-260 -68,-368 -222,-408 C-204,-340 -178,-268 -142,-206 C-98,-132 -25,-90 66,-78 Z", e.mid);
+          e.line("M-190,-365 C-110,-285 -35,-200 45,-125 M-160,-290 C-90,-225 -25,-165 40,-108 M-130,-215 C-70,-168 -18,-130 35,-92", 10, e.ink);
+          // Fanned tail feathers down-left.
+          e.fill("M-110,60 L-440,128 C-445,172 -425,212 -390,235 L-355,272 C-312,298 -268,295 -235,275 L-70,130 Z", e.ink);
+          e.line("M-125,90 L-395,168 M-110,108 L-345,222 M-92,122 L-275,258", 11, e.tint);
+          // Sleek soaring pigeon body, neck, head, beak.
+          e.fill("M-145,55 C-75,-55 60,-135 160,-185 C200,-245 288,-258 330,-205 C352,-175 342,-130 302,-108 C258,-85 245,-25 208,45 C160,135 55,180 -65,155 C-115,145 -150,105 -145,55 Z", e.ink);
+          e.fill("M322,-192 L412,-172 L326,-142 Z", e.ink);
+          e.oval(325, -184, 18, 13, e.tint, 0.2);
+          e.oval(274, -186, 26, 26, e.tint);
+          e.oval(280, -186, 13, 13, e.ink);
+          // Iridescent collar bars on the pigeon's neck.
+          e.line("M170,-128 C208,-112 238,-102 266,-112 M152,-95 C192,-76 226,-68 256,-80", 14, e.mid);
+          e.line("M135,-62 C175,-42 212,-35 242,-48", 9, e.tint);
+          // Near wing sweeping wide and layered with carved covert feathers.
+          const nearWing = "M75,-30 C-10,-165 -195,-230 -448,-178 C-422,-112 -382,-62 -325,-34 C-360,-18 -388,2 -410,28 C-345,45 -280,45 -220,30 C-155,75 -45,95 65,58 Z";
+          e.fill(nearWing, e.ink);
+          e.fill("M55,-18 C-18,-122 -162,-172 -358,-146 C-290,-82 -192,-38 -75,-12 C-25,0 22,5 55,-18 Z", e.tint);
+          e.line("M-325,-128 C-230,-112 -140,-82 -45,-35 M-278,-88 C-190,-72 -112,-48 -28,-10 M-225,-48 C-150,-36 -85,-18 -15,12", 11, e.ink);
+          e.line("M-375,-20 C-285,-5 -195,12 -100,20 M-345,18 C-265,26 -185,32 -105,34", 9, e.tint);
+          // Courier legs + foil dispatch scroll capsule + trailing foil ribbon!
+          e.limb([[92, 132], [118, 200], [150, 232]], 22, 14, e.ink);
+          e.limb([[135, 118], [168, 182], [202, 212]], 22, 14, e.ink);
+          // Trailing dispatch ribbon in foil behind the capsule.
+          e.line("M142,248 C50,275 -30,362 -175,345 C-255,335 -315,375 -380,408", 42, e.ink);
+          e.line("M142,248 C50,275 -30,362 -175,345 C-255,335 -315,375 -380,408", 24, e.foil);
+          // Foil message capsule clasped under the legs.
+          const t = e.ctx;
+          t.save();
+          t.translate(185, 235);
+          t.rotate(-0.28);
+          e.fill("M-86,-42 H86 C108,-42 120,-24 120,0 C120,24 108,42 86,42 H-86 C-108,42 -120,24 -120,0 C-120,-24 -108,-42 -86,-42 Z", e.ink);
+          e.fill("M-78,-28 H78 C92,-28 102,-16 102,0 C102,16 92,28 78,28 H-78 C-92,28 -102,16 -102,0 C-102,-16 -92,-28 -78,-28 Z", e.foil);
+          e.fill("M-16,-42 H16 V42 H-16 Z", e.mid);
+          e.line("M-58,-28 V28 M58,-28 V28", 8, e.ink);
+          t.restore();
+          // Two small dispatched scout sparks in foil.
+          e.oval(390, -255, 22, 22, e.ink);
+          e.oval(390, -255, 13, 13, e.foil);
+          e.oval(425, -90, 18, 18, e.ink);
+          e.oval(425, -90, 10, 10, e.foil);
+        },
+        "the-encore": function (e) {
+          // Stage spotlight disc and floor.
+          e.inside("M-520,-520H520V418H-520Z", function () { e.oval(0, -45, 425, 425, e.tint); });
+          // Sweeping S-curved tail rising gracefully on the right.
+          e.limb([[105, 365], [275, 355], [372, 235], [368, 70], [290, -18], [235, 25]], 74, 46, e.ink);
+          e.line("M225,358 C312,335 375,245 370,130", 11, e.tint);
+          e.oval(248, 14, 24, 24, e.mid);
+          // Tall, poised front-facing seated cat silhouette.
+          const body = "M0,-42 C82,-42 130,38 150,130 C188,225 198,340 164,418 H-164 C-198,340 -188,225 -150,130 C-130,38 -82,-42 0,-42 Z";
+          e.fill(body, e.ink);
+          // Carved fur ruff, front legs, and tucked paws.
+          e.fill("M-54,18 C-34,82 -14,126 0,145 C14,126 34,82 54,18 C22,38 -22,38 -54,18 Z", e.tint);
+          e.both(function () {
+            e.line("M82,115 C78,215 74,315 72,418", 12, e.tint);
+            e.line("M126,175 C154,240 156,320 132,388", 10, e.mid);
+            e.line("M26,418 v-24 M52,418 v-26", 8, e.tint);
+            e.line("M112,388 C134,376 154,380 166,396", 9, e.tint);
+          });
+          e.line("M0,185 V418", 11, e.tint);
+          // Poised cat head with tall pointed ears.
+          e.fill("M-142,-208 L-156,-415 L-52,-314 C-18,-324 18,-324 52,-314 L156,-415 L142,-208 C172,-150 156,-76 100,-36 C65,-12 35,-4 0,-4 C-35,-4 -65,-12 -100,-36 C-156,-76 -172,-150 -142,-208 Z", e.ink);
+          e.both(function () {
+            // Inner ear triangle.
+            e.fill("M122,-242 L134,-364 L68,-298 Z", e.mid);
+            e.line("M92,-285 L114,-312", 8, e.tint);
+            // Almond foil eyes with vertical slit pupils.
+            const eye = "M30,-172 C58,-212 106,-212 132,-178 C108,-136 58,-134 30,-172 Z";
+            e.fill(eye, e.tint);
+            e.fill("M38,-172 C62,-204 102,-204 124,-177 C104,-144 62,-142 38,-172 Z", e.foil);
+            e.oval(82, -173, 13, 30, e.ink);
+            e.oval(72, -184, 6, 6, e.tint);
+            // Sweeping whiskers.
+            e.line("M112,-104 C192,-120 270,-118 340,-96 M114,-82 C196,-84 276,-72 346,-42 M108,-60 C184,-48 256,-26 318,12", 10, e.ink);
+            e.line("M112,-104 C142,-109 168,-111 190,-110", 6, e.tint);
+          });
+          // Delicate nose and mouth.
+          e.fill("M-20,-114 H20 L0,-92 Z", e.mid);
+          e.line("M0,-92 V-74 M-32,-68 C-16,-56 -4,-62 0,-74 C4,-62 16,-56 32,-68", 9, e.tint);
+          // Collar band and glowing foil bell medallion!
+          e.line("M-100,-22 C-40,14 40,14 100,-22", 28, e.mid);
+          e.line("M-98,-22 C-40,12 40,12 98,-22", 8, e.tint);
+          e.oval(0, 26, 44, 44, e.ink);
+          e.oval(0, 26, 33, 33, e.foil);
+          e.line("M-22,34 H22", 7, e.ink);
+          e.oval(0, 34, 7, 7, e.ink);
+          // Stage floor line and woodblock floorboards.
+          e.line("M-470,418H470", 16, e.ink);
+          e.line("M-380,454H-100 M-20,454H210 M280,454H420 M-220,486H140", 12, e.ink);
         },
       };
       // A persona without its own animal yet.
