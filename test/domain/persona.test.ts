@@ -33,6 +33,9 @@ interface Profile {
   readonly modelForSession?: (session: number, provider: ProviderId) => string;
   readonly outputForSession?: (session: number, provider: ProviderId) => number;
   readonly outputByProvider?: Readonly<Partial<Record<ProviderId, number>>>;
+  readonly toolCallsForSession?: (session: number) => Readonly<Record<string, number>> | null;
+  readonly directChildRunCountForSession?: (session: number, provider: ProviderId) => number | undefined;
+  readonly sourceForSession?: (session: number, provider: ProviderId) => NormalizedSessionRecord["source"];
 }
 
 function dayString(offset: number): string {
@@ -67,13 +70,23 @@ function synthesize(profile: Profile): RecapReport {
           HEAVY_CACHE_TOTALS.outputTokens,
       };
       const startedAtUtc = `${localDay}T${String(hour).padStart(2, "0")}:00:00.000Z`;
+      const source = profile.sourceForSession ? profile.sourceForSession(n, provider) : provider;
+      const directChildRunCount = profile.directChildRunCountForSession?.(n, provider);
+      const toolCalls = profile.toolCallsForSession ? profile.toolCallsForSession(n) : undefined;
+      const behavior =
+        toolCalls !== undefined
+          ? (toolCalls === null ? null : { peakLocalHour: profile.messagePeakHour ?? hour, messageCount: 10, toolCalls })
+          : profile.messagePeakHour === undefined
+            ? null
+            : { peakLocalHour: profile.messagePeakHour, messageCount: 10, toolCalls: {} };
       sessions.push({
         schemaVersion: 1,
         hostId: "host-1",
         hostTimeZone: "UTC",
         provider,
-        source: provider,
+        source,
         sessionId: `s-${n}`,
+        ...(directChildRunCount === undefined ? {} : { run: { ancestorIds: [], directChildRunCount } }),
         workspaceHash: null,
         startedAtUtc,
         endedAtUtc: startedAtUtc,
@@ -86,9 +99,7 @@ function synthesize(profile: Profile): RecapReport {
         costUsd: 1,
         cacheSavingsUsd: 0.5,
         pricingVersion: "test",
-        behavior: profile.messagePeakHour === undefined
-          ? null
-          : { peakLocalHour: profile.messagePeakHour, messageCount: 10, toolCalls: {} },
+        behavior,
       });
     }
   }
@@ -131,6 +142,36 @@ const PROFILES: readonly {
     expected: "sprinter",
     evidence: "sessions-per-day",
     profile: { days: everyOtherWeekday, sessionsPerDay: 25, durationMs: 3 * MINUTE },
+  },
+  {
+    expected: "pit-crew",
+    evidence: "tool-calls-per-session",
+    profile: {
+      days: everyOtherWeekday.slice(0, 20),
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+      toolCallsForSession: (n) => ({ shell: n < 15 ? 25 : 4 }),
+    },
+  },
+  {
+    expected: "the-dispatcher",
+    evidence: "child-runs-per-session",
+    profile: {
+      days: everyOtherWeekday.slice(0, 24),
+      sessionsPerDay: 1,
+      providers: ["codex"],
+      modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
+      directChildRunCountForSession: (n) => (n < 16 ? 3 : 0),
+    },
+  },
+  {
+    expected: "the-encore",
+    evidence: "return-grid",
+    profile: {
+      days: [0, 1, 10, 11, 20, 21, 30, 31, 40, 41, 50, 51, 60, 61],
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+    },
   },
   { expected: "loyalist", evidence: "agent-models", profile: { days: everyOtherWeekday } },
   {
@@ -389,5 +430,322 @@ describe("personas over synthetic heavy-cache profiles", () => {
       durationMs: (n) => n === 0 ? 360 * MINUTE - 1 : 90 * MINUTE,
     });
     expect(report.persona.line).toBe("Median session 1h 30m. One session logged 5h 59m of activity.");
+  });
+
+  it("enforces Pit Crew thresholds, linear scoring, missing-behavior handling, and rolled-up child tool calls", () => {
+    // 19 sessions with behavior does not qualify even if 100% log 20+ calls.
+    const tooFew = synthesize({
+      days: everyOtherWeekday.slice(0, 19),
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+      toolCallsForSession: () => ({ shell: 25 }),
+    });
+    expect(tooFew.persona.id).toBe("daily-builder");
+    expect(tooFew.personaScores.find((s) => s.id === "pit-crew")).toEqual({ id: "pit-crew", qualified: false });
+
+    // 20 measured sessions + 10 unmeasured (67% coverage < 70% gate) must NOT qualify even at 100%.
+    const lowCoverage = synthesize({
+      days: everyOtherWeekday.slice(0, 30),
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+      toolCallsForSession: (n) => (n >= 20 ? null : { shell: 30 }),
+    });
+    expect(lowCoverage.persona.id).toBe("daily-builder");
+    expect(lowCoverage.personaScores.find((s) => s.id === "pit-crew")).toEqual({ id: "pit-crew", qualified: false });
+
+    // 20 measured sessions + 5 unmeasured (80% coverage >= 70% gate):
+    // 7/20 = 35% fails (< 40%); 8/20 = 40% qualifies (score 0); 15/20 = 75% reaches score 1.
+    const below = synthesize({
+      days: everyOtherWeekday.slice(0, 25),
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+      toolCallsForSession: (n) => (n >= 20 ? null : { shell: n < 7 ? 20 : 19 }),
+    });
+    expect(below.persona.id).toBe("daily-builder");
+    expect(below.personaScores.find((s) => s.id === "pit-crew")).toMatchObject({
+      qualified: false,
+      value: 0.35,
+      threshold: 0.4,
+      full: 0.75,
+      score: 0,
+    });
+
+    const atThreshold = synthesize({
+      days: everyOtherWeekday.slice(0, 25),
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+      toolCallsForSession: (n) => (n >= 20 ? null : { shell: n < 8 ? 12 : 5, read: n < 8 ? 8 : 2 }),
+    });
+    expect(atThreshold.persona.id).toBe("pit-crew");
+    expect(atThreshold.persona.line).toBe("Your agents logged 20+ tool calls in 40% of sessions with tool counts.");
+    expect(atThreshold.personaScores.find((s) => s.id === "pit-crew")).toMatchObject({
+      qualified: true,
+      value: 0.4,
+      score: 0,
+    });
+
+    const fullScore = synthesize({
+      days: everyOtherWeekday.slice(0, 20),
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+      toolCallsForSession: (n) => {
+        if (n === 0) return {};
+        if (n === 1) return { shell: 3 };
+        if (n === 2) return { shell: 8 };
+        if (n < 5) return { shell: 15 };
+        if (n < 10) return { shell: 30 };
+        if (n < 15) return { shell: 60 };
+        return { shell: 120 };
+      },
+    });
+    expect(fullScore.persona.id).toBe("pit-crew");
+    expect(fullScore.persona.line).toBe("Your agents logged 20+ tool calls in 75% of your sessions.");
+    expect(fullScore.personaScores.find((s) => s.id === "pit-crew")).toMatchObject({
+      qualified: true,
+      value: 0.75,
+      score: 1,
+    });
+    expect(fullScore.persona.evidence).toEqual({
+      kind: "tool-calls-per-session",
+      buckets: [
+        { label: "0", sessions: 1 },
+        { label: "1–4", sessions: 1 },
+        { label: "5–9", sessions: 1 },
+        { label: "10–19", sessions: 2 },
+        { label: "20–49", sessions: 5 },
+        { label: "50–99", sessions: 5 },
+        { label: "100+", sessions: 5 },
+      ],
+      highlightFromIndex: 4,
+      measuredSessions: 20,
+    });
+
+    // Rolled-up child tool calls count toward the parent session's 20+ total.
+    const parentChildSessions: NormalizedSessionRecord[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const localDay = dayString(everyOtherWeekday[i]!);
+      const startedAtUtc = `${localDay}T14:00:00.000Z`;
+      const base: NormalizedSessionRecord = {
+        schemaVersion: 1,
+        hostId: "host-1",
+        hostTimeZone: "UTC",
+        provider: i % 2 === 0 ? "claude" : "codex",
+        source: i % 2 === 0 ? "claude" : "codex",
+        sessionId: `root-${i}`,
+        run: { ancestorIds: [] },
+        workspaceHash: null,
+        startedAtUtc,
+        endedAtUtc: startedAtUtc,
+        activeDurationMs: 30 * MINUTE,
+        localDay,
+        primaryModel: "model-a",
+        models: { "model-a": HEAVY_CACHE_TOTALS },
+        totals: HEAVY_CACHE_TOTALS,
+        tokenDefinitionApplied: "anthropic-split",
+        costUsd: 1,
+        cacheSavingsUsd: 0.5,
+        pricingVersion: "test",
+        behavior: { peakLocalHour: 14, messageCount: 5, toolCalls: { shell: 12 } },
+      };
+      parentChildSessions.push(base);
+      if (i < 10) {
+        parentChildSessions.push({
+          ...base,
+          sessionId: `child-${i}`,
+          run: { ancestorIds: [`root-${i}`] },
+          behavior: { peakLocalHour: 14, messageCount: 3, toolCalls: { read: 9 } },
+        });
+      }
+    }
+    const rolledUp = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      generatedAtUtc: "2026-12-31T12:00:00.000Z",
+      sessions: parentChildSessions,
+    });
+    expect(rolledUp.persona.id).toBe("pit-crew");
+    expect(rolledUp.personaScores.find((s) => s.id === "pit-crew")).toMatchObject({
+      qualified: true,
+      value: 0.5,
+    });
+  });
+
+  it("enforces The Encore gap boundary (7 full inactive days), min active days, and linear scoring", () => {
+    // 11 active days with 5 returns fails the 12-active-day minimum.
+    const tooFewDays = synthesize({
+      days: [0, 1, 10, 11, 20, 21, 30, 31, 40, 41, 50],
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+    });
+    expect(tooFewDays.persona.id).toBe("daily-builder");
+    expect(tooFewDays.personaScores.find((s) => s.id === "the-encore")).toEqual({ id: "the-encore", qualified: false });
+
+    // Weekly cadence (every 7th day = 6 full inactive days between active days) logs 0 returns.
+    const weekly = synthesize({
+      days: range(4, 15, 7),
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+    });
+    expect(weekly.persona.id).toBe("daily-builder");
+    expect(weekly.personaScores.find((s) => s.id === "the-encore")).toMatchObject({
+      qualified: false,
+      value: 0,
+      threshold: 4,
+      full: 10,
+      score: 0,
+    });
+
+    // Exactly 3 returns fails (< 4); 4 returns qualifies (score 0); 10 returns hits score 1.
+    const threeReturns = synthesize({
+      days: [0, 1, 2, 10, 11, 12, 20, 21, 22, 30, 31, 32],
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+    });
+    expect(threeReturns.personaScores.find((s) => s.id === "the-encore")).toMatchObject({
+      qualified: false,
+      value: 3,
+      score: 0,
+    });
+
+    // Day 0 -> Day 8 has 7 full inactive days (days 1..7) => return #1.
+    // Day 8 -> Day 15 has 6 full inactive days (days 9..14) => NOT a return.
+    const fourReturns = synthesize({
+      days: [0, 8, 15, 16, 24, 25, 33, 34, 42, 43, 44, 45],
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+    });
+    expect(fourReturns.persona.id).toBe("the-encore");
+    expect(fourReturns.persona.line).toBe("You logged 4 returns after a week or more between active days.");
+    expect(fourReturns.personaScores.find((s) => s.id === "the-encore")).toMatchObject({
+      qualified: true,
+      value: 4,
+      score: 0,
+    });
+    expect(fourReturns.persona.evidence).toMatchObject({
+      kind: "return-grid",
+      year: 2026,
+      returnDayIndices: [8, 24, 33, 42],
+    });
+
+    const tenReturns = synthesize({
+      days: [0, 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+      sessionsPerDay: 1,
+      providers: ["claude", "codex"],
+    });
+    expect(tenReturns.persona.id).toBe("the-encore");
+    expect(tenReturns.personaScores.find((s) => s.id === "the-encore")).toMatchObject({
+      qualified: true,
+      value: 10,
+      score: 1,
+    });
+  });
+
+  it("enforces The Dispatcher thresholds, linear scoring, bucket counts, and unknown older Codex records", () => {
+    // 19 measured Codex sessions + 10 older Codex sessions without directChildRunCount (unknown, NOT 0):
+    // must NOT qualify and must NOT pad the 0 bucket.
+    const tooFewMeasured = synthesize({
+      days: everyOtherWeekday.slice(0, 29),
+      sessionsPerDay: 1,
+      providers: ["codex"],
+      modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
+      directChildRunCountForSession: (n) => (n < 19 ? 3 : undefined),
+    });
+    expect(tooFewMeasured.persona.id).toBe("daily-builder");
+    expect(tooFewMeasured.personaScores.find((s) => s.id === "the-dispatcher")).toEqual({
+      id: "the-dispatcher",
+      qualified: false,
+    });
+
+    // t3-cache Codex records and non-Codex records are excluded from Dispatcher.
+    const t3Only = synthesize({
+      days: everyOtherWeekday.slice(0, 25),
+      sessionsPerDay: 1,
+      providers: ["codex"],
+      modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
+      sourceForSession: () => "t3-cache",
+      directChildRunCountForSession: () => 4,
+    });
+    expect(t3Only.personaScores.find((s) => s.id === "the-dispatcher")).toEqual({
+      id: "the-dispatcher",
+      qualified: false,
+    });
+
+    // 20 measured Codex sessions + 10 unknown (67% coverage < 70% gate) must NOT qualify even at 100%.
+    const lowCoverage = synthesize({
+      days: everyOtherWeekday.slice(0, 30),
+      sessionsPerDay: 1,
+      providers: ["codex"],
+      modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
+      directChildRunCountForSession: (n) => (n >= 20 ? undefined : 4),
+    });
+    expect(lowCoverage.persona.id).toBe("daily-builder");
+    expect(lowCoverage.personaScores.find((s) => s.id === "the-dispatcher")).toEqual({
+      id: "the-dispatcher",
+      qualified: false,
+    });
+
+    // 20 measured Codex sessions + 5 unknown older Codex sessions (80% coverage >= 70% gate):
+    // 5/20 = 25% fails; 6/20 = 30% qualifies (score 0); 13/20 = 65% hits score 1.
+    const below = synthesize({
+      days: everyOtherWeekday.slice(0, 25),
+      sessionsPerDay: 1,
+      providers: ["codex"],
+      modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
+      directChildRunCountForSession: (n) => (n >= 20 ? undefined : n < 5 ? 2 : 1),
+    });
+    expect(below.persona.id).toBe("daily-builder");
+    expect(below.personaScores.find((s) => s.id === "the-dispatcher")).toMatchObject({
+      qualified: false,
+      value: 0.25,
+      threshold: 0.3,
+      full: 0.65,
+      score: 0,
+    });
+
+    const atThreshold = synthesize({
+      days: everyOtherWeekday.slice(0, 25),
+      sessionsPerDay: 1,
+      providers: ["codex"],
+      modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
+      directChildRunCountForSession: (n) => (n >= 20 ? undefined : n < 6 ? 2 : 0),
+    });
+    expect(atThreshold.persona.id).toBe("the-dispatcher");
+    expect(atThreshold.persona.line).toBe("You sent in two or more subagents in 30% of measured Codex sessions.");
+    expect(atThreshold.personaScores.find((s) => s.id === "the-dispatcher")).toMatchObject({
+      qualified: true,
+      value: 0.3,
+      score: 0,
+    });
+
+    const fullScore = synthesize({
+      days: everyOtherWeekday.slice(0, 20),
+      sessionsPerDay: 1,
+      providers: ["codex"],
+      modelForSession: (n) => (n % 2 === 0 ? "gpt-6.2-sol" : "gpt-6-luna"),
+      directChildRunCountForSession: (n) => {
+        if (n < 4) return 0;
+        if (n < 7) return 1;
+        if (n < 15) return 3;
+        return 6;
+      },
+    });
+    expect(fullScore.persona.id).toBe("the-dispatcher");
+    expect(fullScore.persona.line).toBe("You sent in two or more subagents in 65% of Codex sessions.");
+    expect(fullScore.personaScores.find((s) => s.id === "the-dispatcher")).toMatchObject({
+      qualified: true,
+      value: 0.65,
+      score: 1,
+    });
+    expect(fullScore.persona.evidence).toEqual({
+      kind: "child-runs-per-session",
+      buckets: [
+        { label: "0", sessions: 4 },
+        { label: "1", sessions: 3 },
+        { label: "2–4", sessions: 8 },
+        { label: "5+", sessions: 5 },
+      ],
+      highlightFromIndex: 2,
+      measuredSessions: 20,
+    });
   });
 });

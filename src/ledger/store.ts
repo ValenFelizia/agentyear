@@ -122,11 +122,19 @@ function isTokenDefinition(value: unknown): value is TokenDefinition {
   return value === "anthropic-split" || value === "openai-inclusive";
 }
 
+function isOptionalNonNegativeInt(value: unknown): boolean {
+  return value === undefined || (typeof value === "number" && Number.isInteger(value) && value >= 0);
+}
+
 function isSessionRun(value: unknown): value is SessionRun {
   if (!isRecord(value) || !Array.isArray(value.ancestorIds) || !value.ancestorIds.every(isSessionAncestorId)) {
     return false;
   }
-  return isOptionalActivitySpans(value.activitySpans) && isOptionalActivitySpans(value.childActivitySpans);
+  return (
+    isOptionalActivitySpans(value.activitySpans) &&
+    isOptionalActivitySpans(value.childActivitySpans) &&
+    isOptionalNonNegativeInt(value.directChildRunCount)
+  );
 }
 
 function isOptionalActivitySpans(activity: unknown): boolean {
@@ -279,6 +287,9 @@ export function sanitizeRecordForLedger(
         }),
         ...(record.run.childActivitySpans === undefined ? {} : {
           childActivitySpans: record.run.childActivitySpans.map(([start, end]) => [start, end]),
+        }),
+        ...(record.run.directChildRunCount === undefined ? {} : {
+          directChildRunCount: Math.max(0, Math.floor(record.run.directChildRunCount)),
         }),
       },
     }),

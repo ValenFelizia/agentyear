@@ -137,6 +137,9 @@ describe("agentyear CLI E2E", () => {
       "weekend-warrior",
       "marathoner",
       "sprinter",
+      "pit-crew",
+      "the-dispatcher",
+      "the-encore",
       "loyalist",
     ]);
     for (const entry of report.personaScores) {

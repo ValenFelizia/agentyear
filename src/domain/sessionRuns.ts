@@ -103,7 +103,22 @@ export function withRunMetadata(
   const ancestorIds = found.length > current.length && current.every((id, index) => id === found[index])
     ? found : current;
   const withAncestry = ancestorIds === current ? record : { ...record, run: { ...record.run, ancestorIds } };
-  return withChildActivity(withAncestry, other.run?.childActivitySpans ?? []);
+  const withSpans = withChildActivity(withAncestry, other.run?.childActivitySpans ?? []);
+  const currentChildren = withSpans.run?.directChildRunCount;
+  const foundChildren = other.run?.directChildRunCount;
+  const directChildRunCount =
+    currentChildren === undefined
+      ? foundChildren
+      : foundChildren === undefined
+        ? currentChildren
+        : Math.max(currentChildren, foundChildren);
+  if (directChildRunCount === undefined || directChildRunCount === withSpans.run?.directChildRunCount) {
+    return withSpans;
+  }
+  return {
+    ...withSpans,
+    run: { ...withSpans.run, ancestorIds: withSpans.run?.ancestorIds ?? [], directChildRunCount },
+  };
 }
 
 function withChildActivity(record: NormalizedSessionRecord, spans: readonly ActivitySpan[]): NormalizedSessionRecord {
@@ -125,6 +140,24 @@ function findFamilyAnchor(rootId: string, members: readonly NormalizedSessionRec
   return members.find((member) => member.sessionId === rootId) ?? members.reduce((first, member) =>
     member.startedAtUtc < first.startedAtUtc ? member : first,
   );
+}
+
+function familyChildRunCount(
+  rootId: string,
+  members: readonly NormalizedSessionRecord[],
+): number | undefined {
+  const rootMember = members.find((member) => baseSessionId(member.sessionId) === rootId);
+  if (rootMember?.run?.directChildRunCount !== undefined) {
+    return rootMember.run.directChildRunCount;
+  }
+  let maxCount: number | undefined;
+  for (const member of members) {
+    const count = member.run?.directChildRunCount;
+    if (count !== undefined && (maxCount === undefined || count > maxCount)) {
+      maxCount = count;
+    }
+  }
+  return maxCount;
 }
 
 function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]): GroupedSession {
@@ -177,11 +210,13 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
   const connected = connectActivitySpans(activity);
   const activeDurationMs = Math.max(legacyDurationMs ?? 0, sumActivitySpans(connected));
   const longestStretchMs = Math.max(legacyDurationMs ?? 0, longestActivitySpan(connected));
+  const directChildRunCount = familyChildRunCount(rootId, members);
   const { run: _run, activeDurationMs: _anchorDuration, dailyTokens: _anchorDays, ...identity } = anchor;
   // Each run dates its own usage; a run without dates stays unattributed.
   const dailyTokens = sumDailyTokens(members.map((member) => member.dailyTokens));
   return {
     ...identity,
+    ...(directChildRunCount === undefined ? {} : { run: { ancestorIds: [], directChildRunCount } }),
     ...(dailyTokens === undefined ? {} : { dailyTokens }),
     sources,
     sessionId: rootId,
@@ -308,6 +343,7 @@ export function compactSessionRunsForLedger(records: readonly NormalizedSessionR
     if (!members.some(hasUsage)) continue;
     const retained: NormalizedSessionRecord[] = [];
     const activity: ActivitySpan[] = [];
+    const directChildRunCount = familyChildRunCount(root, members);
     for (const member of members) {
       if (member.sessionId === root || hasUsage(member) ||
           Object.values(member.behavior?.toolCalls ?? {}).some((count) => count > 0)) {
@@ -317,7 +353,20 @@ export function compactSessionRunsForLedger(records: readonly NormalizedSessionR
       }
     }
     const anchor = findFamilyAnchor(root, retained);
-    for (const member of retained) archived.push(member === anchor ? withChildActivity(member, activity) : member);
+    for (const member of retained) {
+      let out = member === anchor ? withChildActivity(member, activity) : member;
+      if (
+        member === anchor &&
+        directChildRunCount !== undefined &&
+        out.run?.directChildRunCount !== directChildRunCount
+      ) {
+        out = {
+          ...out,
+          run: { ...out.run, ancestorIds: out.run?.ancestorIds ?? [], directChildRunCount },
+        };
+      }
+      archived.push(out);
+    }
   }
   return archived;
 }

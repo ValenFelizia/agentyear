@@ -101,6 +101,47 @@ function nightOwlReport(): RecapReport {
   return recap(6, sessions);
 }
 
+function pitCrewReport(): RecapReport {
+  const sessions: NormalizedSessionRecord[] = [];
+  const counts = [0, 3, 7, 15, 28, 62, 118];
+  for (let day = 0; day < 365; day += 3) {
+    const base = session(day % 6, day, day === 201 ? 30_000_000 : 20_000, 14);
+    const calls = counts[sessions.length % counts.length]!;
+    const heavy = sessions.length % 4 !== 0 ? Math.max(24, calls) : calls;
+    sessions.push({
+      ...base,
+      behavior: { peakLocalHour: 14, messageCount: 10, toolCalls: heavy > 0 ? { shell: heavy } : {} },
+    });
+  }
+  return recap(6, sessions);
+}
+
+function encoreReport(): RecapReport {
+  const sessions: NormalizedSessionRecord[] = [];
+  const bursts: readonly (readonly [number, number])[] = [[0, 3], [28, 31], [62, 65], [101, 104], [140, 143], [184, 187], [226, 229], [268, 271], [312, 315], [359, 364]];
+  for (const [start, end] of bursts) {
+    for (let day = start; day <= end; day += 1) {
+      sessions.push(session(sessions.length % 6, day, day === 185 ? 30_000_000 : 20_000, 14));
+    }
+  }
+  return recap(6, sessions);
+}
+
+function dispatcherReport(): RecapReport {
+  const sessions: NormalizedSessionRecord[] = [];
+  const children = [0, 1, 2, 3, 4, 6];
+  for (let day = 0; day < 365; day += 3) {
+    const isCodex = sessions.length % 2 === 0;
+    const base = session(isCodex ? 1 : (sessions.length % 5) + 1, day, day === 201 ? 30_000_000 : 20_000, 14);
+    sessions.push(
+      base.provider === "codex"
+        ? { ...base, run: { ancestorIds: [], directChildRunCount: children[sessions.length % children.length]! } }
+        : base,
+    );
+  }
+  return recap(6, sessions);
+}
+
 interface Rect {
   left: number;
   right: number;
@@ -210,6 +251,9 @@ const PERSONAS: Record<PersonaId | "not-drawn-yet", [string, string]> = {
   "weekend-warrior": ["Weekend Warrior", "100% of your active days fell on a weekend."],
   marathoner: ["Marathoner", "Median session 11h 52m. One session logged 23h 59m of activity."],
   sprinter: ["Sprinter", "128.4 sessions per active day, with a median of 9m 59s each."],
+  "pit-crew": ["Pit Crew", "Your agents logged 20+ tool calls in 100% of sessions with tool counts."],
+  "the-dispatcher": ["The Dispatcher", "You sent in two or more subagents in 100% of measured Codex sessions."],
+  "the-encore": ["The Encore", "You logged 12 returns after a week or more between active days."],
   loyalist: ["Loyalist", `${LONG_MODEL} wrote 100% of your output.`],
   "not-drawn-yet": ["Persona Added Later", "A persona without an emblem of its own."],
 };
@@ -236,6 +280,9 @@ describe.skipIf(!browser)("cards in Chrome", () => {
     ["6-agent Conductor", () => conductorReport(6), "multi-agent-conductor"],
     ["6-agent Relentless Shipper with a note", shipperReport, "relentless-shipper"],
     ["6-agent Night Owl with a note", nightOwlReport, "night-owl"],
+    ["6-agent Pit Crew with a note", pitCrewReport, "pit-crew"],
+    ["6-agent The Encore with a note", encoreReport, "the-encore"],
+    ["6-agent The Dispatcher with a note", dispatcherReport, "the-dispatcher"],
     ...(existsSync(builtAggregate) ? [["5-agent demo year", fiveAgentDemo, "multi-agent-conductor"] as [string, () => Promise<RecapReport>, string]] : []),
   ])("draws a %s with partial history on every view, format and theme without overlapping text", async (_, makeReport, persona) => {
     const report = await makeReport();

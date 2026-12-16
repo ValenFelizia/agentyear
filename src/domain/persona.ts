@@ -27,6 +27,17 @@ const WEEKEND_MIN_DAYS = 8;
 const MARATHON_MIN_MEASURED_SESSIONS = 10;
 const SPRINT_MIN_MEASURED_SESSIONS = 10;
 const SPRINT_MIN_DAYS = 5;
+const PIT_CREW_MIN_SESSIONS = 20;
+const PIT_CREW_CALL_THRESHOLD = 20;
+const ENCORE_MIN_ACTIVE_DAYS = 12;
+const ENCORE_MIN_INACTIVE_GAP_DAYS = 7;
+const DISPATCHER_MIN_SESSIONS = 20;
+const DISPATCHER_MIN_CHILDREN = 2;
+
+const TOOL_CALL_BUCKETS = ["0", "1–4", "5–9", "10–19", "20–49", "50–99", "100+"] as const;
+const TOOL_CALL_HIGHLIGHT_FROM = 4;
+const CHILD_RUN_BUCKETS = ["0", "1", "2–4", "5+"] as const;
+const CHILD_RUN_HIGHLIGHT_FROM = 2;
 
 const PROVIDER_LABELS: Readonly<Record<ProviderId, string>> = {
   claude: "Claude Code",
@@ -78,6 +89,14 @@ interface PersonaSignals {
   readonly durationsMs: readonly number[];
   readonly medianDurationMs: number | null;
   readonly modelOutputByProvider: ReadonlyMap<ProviderId, ReadonlyMap<string, number>>;
+  readonly toolMeasuredSessions: number;
+  readonly toolHeavySessions: number;
+  readonly toolCallBuckets: readonly number[];
+  readonly returnDayIndices: readonly number[];
+  readonly codexSessionCount: number;
+  readonly dispatcherMeasuredSessions: number;
+  readonly dispatcherDelegatedSessions: number;
+  readonly childRunBuckets: readonly number[];
 }
 
 /**
@@ -151,6 +170,31 @@ function weekendShare(s: PersonaSignals): number {
 
 function maxDurationMs(s: PersonaSignals): number {
   return s.durationsMs[0] ?? 0;
+}
+
+function toolHeavyShare(s: PersonaSignals): number {
+  return s.toolMeasuredSessions > 0 ? s.toolHeavySessions / s.toolMeasuredSessions : 0;
+}
+
+function dispatcherShare(s: PersonaSignals): number {
+  return s.dispatcherMeasuredSessions > 0 ? s.dispatcherDelegatedSessions / s.dispatcherMeasuredSessions : 0;
+}
+
+function toolCallBucketIndex(calls: number): number {
+  if (calls <= 0) return 0;
+  if (calls <= 4) return 1;
+  if (calls <= 9) return 2;
+  if (calls <= 19) return 3;
+  if (calls <= 49) return 4;
+  if (calls <= 99) return 5;
+  return 6;
+}
+
+function childRunBucketIndex(children: number): number {
+  if (children <= 0) return 0;
+  if (children === 1) return 1;
+  if (children <= 4) return 2;
+  return 3;
 }
 
 const MARATHON_SESSION_MS = 4 * 60 * MS_PER_MINUTE;
@@ -286,6 +330,67 @@ const PERSONA_RULES: readonly [PersonaPresentation, ...PersonaRule[]] = [
     },
   },
   {
+    id: "pit-crew",
+    title: "Pit Crew",
+    accent: "#d8c964",
+    measure: (s) =>
+      s.toolMeasuredSessions >= PIT_CREW_MIN_SESSIONS &&
+      s.sessionCount > 0 &&
+      s.toolMeasuredSessions / s.sessionCount >= 0.7
+        ? { value: toolHeavyShare(s), threshold: 0.4, full: 0.75 }
+        : null,
+    line: (s) => {
+      const sessions = s.toolMeasuredSessions === s.sessionCount ? "your sessions" : "sessions with tool counts";
+      return `Your agents logged 20+ tool calls in ${pct(toolHeavyShare(s))} of ${sessions}.`;
+    },
+    evidence: (s) => ({
+      kind: "tool-calls-per-session",
+      buckets: TOOL_CALL_BUCKETS.map((label, index) => ({ label, sessions: s.toolCallBuckets[index] ?? 0 })),
+      highlightFromIndex: TOOL_CALL_HIGHLIGHT_FROM,
+      measuredSessions: s.toolMeasuredSessions,
+    }),
+  },
+  {
+    id: "the-dispatcher",
+    title: "The Dispatcher",
+    accent: "#72b8d8",
+    measure: (s) =>
+      s.dispatcherMeasuredSessions >= DISPATCHER_MIN_SESSIONS &&
+      s.codexSessionCount > 0 &&
+      s.dispatcherMeasuredSessions / s.codexSessionCount >= 0.7
+        ? { value: dispatcherShare(s), threshold: 0.3, full: 0.65 }
+        : null,
+    line: (s) => {
+      const scope = s.dispatcherMeasuredSessions === s.codexSessionCount ? "Codex sessions" : "measured Codex sessions";
+      return `You sent in two or more subagents in ${pct(dispatcherShare(s))} of ${scope}.`;
+    },
+    evidence: (s) => ({
+      kind: "child-runs-per-session",
+      buckets: CHILD_RUN_BUCKETS.map((label, index) => ({ label, sessions: s.childRunBuckets[index] ?? 0 })),
+      highlightFromIndex: CHILD_RUN_HIGHLIGHT_FROM,
+      measuredSessions: s.dispatcherMeasuredSessions,
+    }),
+  },
+  {
+    id: "the-encore",
+    title: "The Encore",
+    accent: "#df8db3",
+    measure: (s) =>
+      s.activeDays >= ENCORE_MIN_ACTIVE_DAYS
+        ? { value: s.returnDayIndices.length, threshold: 4, full: 10 }
+        : null,
+    line: (s) =>
+      `You logged ${count(s.returnDayIndices.length)} ${s.returnDayIndices.length === 1 ? "return" : "returns"} after a week or more between active days.`,
+    evidence: (s) => ({
+      kind: "return-grid",
+      year: s.year,
+      dailyOutputTokens: s.dailyOutputTokens,
+      dailyActive: s.dailyActive,
+      lastDayIndex: s.lastDayIndex,
+      returnDayIndices: s.returnDayIndices,
+    }),
+  },
+  {
     id: "loyalist",
     title: "Loyalist",
     accent: "#c9906f",
@@ -361,6 +466,13 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
   const dailyAgentCounts = new Array<number>(daysInYear).fill(0);
   const durationsMs: number[] = [];
   const modelOutputByProvider = new Map<ProviderId, Map<string, number>>();
+  const toolCallBuckets = new Array<number>(TOOL_CALL_BUCKETS.length).fill(0);
+  let toolMeasuredSessions = 0;
+  let toolHeavySessions = 0;
+  const childRunBuckets = new Array<number>(CHILD_RUN_BUCKETS.length).fill(0);
+  let codexSessionCount = 0;
+  let dispatcherMeasuredSessions = 0;
+  let dispatcherDelegatedSessions = 0;
 
   for (const session of input.sessions) {
     const dayIndex = Math.round((utcDayMs(session.localDay) - yearStartMs) / MS_PER_DAY);
@@ -378,6 +490,28 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
     const ms = session.activeDurationMs;
     if (ms !== undefined && Number.isFinite(ms) && ms > 0) {
       durationsMs.push(ms);
+    }
+
+    if (session.behavior !== null) {
+      let totalCalls = 0;
+      for (const calls of Object.values(session.behavior.toolCalls)) {
+        if (Number.isFinite(calls) && calls > 0) totalCalls += calls;
+      }
+      toolMeasuredSessions += 1;
+      if (totalCalls >= PIT_CREW_CALL_THRESHOLD) toolHeavySessions += 1;
+      const bucket = toolCallBucketIndex(totalCalls);
+      toolCallBuckets[bucket] = (toolCallBuckets[bucket] ?? 0) + 1;
+    }
+
+    if (session.provider === "codex") {
+      codexSessionCount += 1;
+      const children = session.source === "codex" ? session.run?.directChildRunCount : undefined;
+      if (children !== undefined && Number.isInteger(children) && children >= 0) {
+        dispatcherMeasuredSessions += 1;
+        if (children >= DISPATCHER_MIN_CHILDREN) dispatcherDelegatedSessions += 1;
+        const bucket = childRunBucketIndex(children);
+        childRunBuckets[bucket] = (childRunBuckets[bucket] ?? 0) + 1;
+      }
     }
 
     let byModel = modelOutputByProvider.get(session.provider);
@@ -400,19 +534,23 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
     : (upperMiddle + lowerMiddle) / 2;
 
   const activeDaysByWeekday = new Array<number>(7).fill(0);
+  const returnDayIndices: number[] = [];
   let activeDays = 0;
   let multiAgentDays = 0;
   let firstDay = -1;
   let lastDay = -1;
   const activityByDay = input.activityByDay ?? collectActivityByDay(input.sessions, input.year);
   for (const [day, providers] of activityByDay) {
-    const index = (utcDayMs(day) - yearStartMs) / MS_PER_DAY;
+    const index = Math.round((utcDayMs(day) - yearStartMs) / MS_PER_DAY);
     if (!(index >= 0 && index < daysInYear)) continue;
     dailyAgentCounts[index] = providers.size;
     dailySessions[index] = [...providers.values()].reduce((sum, sessions) => sum + sessions, 0);
   }
   dailySessions.forEach((sessions, index) => {
     if (sessions === 0) return;
+    if (lastDay >= 0 && index - lastDay - 1 >= ENCORE_MIN_INACTIVE_GAP_DAYS) {
+      returnDayIndices.push(index);
+    }
     activeDays += 1;
     if ((dailyAgentCounts[index] ?? 0) >= 2) {
       multiAgentDays += 1;
@@ -442,6 +580,14 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
     durationsMs,
     medianDurationMs,
     modelOutputByProvider,
+    toolMeasuredSessions,
+    toolHeavySessions,
+    toolCallBuckets,
+    returnDayIndices,
+    codexSessionCount,
+    dispatcherMeasuredSessions,
+    dispatcherDelegatedSessions,
+    childRunBuckets,
   };
 }
 

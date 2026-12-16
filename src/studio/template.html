@@ -465,7 +465,9 @@
         link.type = "button";
         link.textContent = other.title;
         link.style.setProperty("--accent", other.accent);
-        link.title = "Show the " + other.title + " card";
+        const hasLeadingThe = function (title) { return /^the\s/i.test(title); };
+        const articlePrefix = function (title) { return hasLeadingThe(title) ? "" : article(title) + " "; };
+        link.title = "Show " + (hasLeadingThe(other.title) ? other.title : "the " + other.title) + " card";
         link.addEventListener("click", function () {
           state.showAlternate = !state.showAlternate;
           render();
@@ -473,17 +475,17 @@
         });
         const runnersUp = r.runnersUp || [];
         if (state.showAlternate || runnersUp.length === 0) {
-          altLine.append("You're also " + article(other.title) + " ", link);
+          altLine.append("You're also " + articlePrefix(other.title), link);
           return;
         }
         altLine.append(
-          "You were almost " + article(other.title) + " ",
+          "You were almost " + articlePrefix(other.title),
           link,
           ", " + runnersUp[0].closenessPercent + "% of the way",
         );
         const next = runnersUp[1];
         if (next) {
-          altLine.append(", and " + article(next.title) + " " + next.title + ", " + next.closenessPercent + "%");
+          altLine.append(", and " + articlePrefix(next.title) + next.title + ", " + next.closenessPercent + "%");
         }
         altLine.append(".");
       }

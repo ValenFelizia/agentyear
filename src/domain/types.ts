@@ -56,6 +56,12 @@ export interface SessionRun {
   readonly activitySpans?: readonly ActivitySpan[];
   /** Activity from archived children that had no usage or tool calls. */
   readonly childActivitySpans?: readonly ActivitySpan[];
+  /**
+   * Direct child runs launched by this root session in this record's local year
+   * (currently measured for Codex via `source.subagent.thread_spawn`).
+   * Omitted when unknown (e.g. older records or sources without spawn tracking).
+   */
+  readonly directChildRunCount?: number;
 }
 
 /**
@@ -208,6 +214,9 @@ export const PERSONA_IDS = [
   "weekend-warrior",
   "marathoner",
   "sprinter",
+  "pit-crew",
+  "the-dispatcher",
+  "the-encore",
   "loyalist",
   "daily-builder",
 ] as const;
@@ -263,6 +272,35 @@ export type PersonaEvidence =
       readonly provider: ProviderId;
       /** Top models within the provider; `share` is of that provider's output. */
       readonly models: readonly { readonly model: string; readonly share: number }[];
+    }
+  | {
+      readonly kind: "tool-calls-per-session";
+      /** Session counts per tool-call bucket (0, 1–4, 5–9, 10–19, 20–49, 50–99, 100+). */
+      readonly buckets: readonly { readonly label: string; readonly sessions: number }[];
+      /** Buckets at and above this index count as tool-heavy (20+ tool calls). */
+      readonly highlightFromIndex: number;
+      /** Sessions with recorded tool-call data (`behavior !== null`). */
+      readonly measuredSessions: number;
+    }
+  | {
+      readonly kind: "return-grid";
+      readonly year: number;
+      /** Output tokens attributed to session starts. Index 0 = Jan 1. */
+      readonly dailyOutputTokens: readonly (number | null)[];
+      readonly dailyActive?: readonly boolean[];
+      /** Days after this index have not happened yet. */
+      readonly lastDayIndex: number;
+      /** Active day indices (0 = Jan 1) following 7+ full inactive days. */
+      readonly returnDayIndices: readonly number[];
+    }
+  | {
+      readonly kind: "child-runs-per-session";
+      /** Codex sessions grouped by direct child-run count (0, 1, 2–4, 5+). */
+      readonly buckets: readonly { readonly label: string; readonly sessions: number }[];
+      /** Buckets at and above this index count as delegated (2+ child runs). */
+      readonly highlightFromIndex: number;
+      /** Codex sessions with a measured direct child-run count. */
+      readonly measuredSessions: number;
     }
   | {
       readonly kind: "day-grid";
