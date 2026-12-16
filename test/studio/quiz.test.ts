@@ -56,6 +56,16 @@ describe.skipIf(browser === null)("studio quiz browser flow", () => {
       await page.locator("#quiz-dialog[open]").waitFor();
       expect(await page.locator("#quiz-kicker").textContent()).toBe("Result 1 of 2");
       expect(await page.locator("#quiz-guess").textContent()).toBe("You said Opus");
+      const recapPayload = (await page.evaluate("fetch('/api/recap.json').then(r => r.json())")) as {
+        studioQuiz: {
+          catalog: { id: string }[];
+          quickPicks: { id: string }[];
+          questions: { id: string; answer: string; answerModel?: string }[];
+        };
+      };
+      expect(recapPayload.studioQuiz.catalog.length).toBeGreaterThanOrEqual(150);
+      expect(recapPayload.studioQuiz.quickPicks.length).toBeGreaterThanOrEqual(6);
+      expect(recapPayload.studioQuiz.questions.find((q) => q.id === "model")?.answerModel).toBeTruthy();
       await page.getByRole("button", { name: "Skip" }).click();
       expect(await visible("#quiz-dialog")).toBe(false);
       expect(await visible("#card")).toBe(true);

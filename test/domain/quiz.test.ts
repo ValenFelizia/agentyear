@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { displayModelName } from "../../src/domain/modelName.js";
 import {
+  buildStudioQuiz,
+  gradeModelGuess,
+  isQuizGuess,
+  MODEL_CATALOG,
+  MODEL_FAMILIES,
+  MODEL_QUICK_PICKS,
   modelFamily,
   parseGuess,
   quizQuestions,
@@ -7,6 +14,7 @@ import {
   type QuizReport,
 } from "../../src/domain/quiz.js";
 import type { ProviderId } from "../../src/domain/types.js";
+import { DEFAULT_PRICING_SNAPSHOT } from "../../src/pricing/pricing.js";
 
 function report(overrides: Partial<QuizReport> = {}): QuizReport {
   return {
@@ -48,6 +56,42 @@ describe("parseGuess", () => {
       /Invalid --guess "night,opus": expected three comma-separated values \(time, model, agent\)\.[\s\S]*morning, afternoon, evening, night, skip[\s\S]*opus, sonnet, haiku, fable, gpt, gemini, grok, other, skip[\s\S]*claude, codex, opencode, antigravity, grok-build, grok-bot, skip/,
     );
   });
+  it("accepts concrete model ids, free-text names, and rejects paths, control chars, or overly long names", () => {
+    expect(parseGuess("night,claude-opus-5-5,claude")).toEqual({
+      time: "night",
+      model: "claude-opus-5-5",
+      agent: "claude",
+    });
+    expect(parseGuess("night,CLAUDE-OPUS-5.5,claude")).toEqual({
+      time: "night",
+      model: "claude-opus-5-5",
+      agent: "claude",
+    });
+    expect(parseGuess("evening,gpt-6.2-sol,codex")).toEqual({
+      time: "evening",
+      model: "gpt-6.2-sol",
+      agent: "codex",
+    });
+    expect(parseGuess("morning,gemini-4-neon,antigravity")).toEqual({
+      time: "morning",
+      model: "gemini-4-neon",
+      agent: "antigravity",
+    });
+    expect(parseGuess("night,my-local-model,opencode")).toEqual({
+      time: "night",
+      model: "my-local-model",
+      agent: "opencode",
+    });
+
+    for (const bad of ["../etc/passwd", "a/b", "a\\b", "foo\nbar", "foo\x00bar", "   ", "a".repeat(81)]) {
+      expect(() => parseGuess(`night,${bad},claude`)).toThrow(/Invalid --guess model/);
+      expect(isQuizGuess({ time: "night", model: bad, agent: "claude" })).toBe(false);
+    }
+
+    expect(isQuizGuess({ time: "night", model: "claude-opus-5-5", agent: "claude" })).toBe(true);
+    expect(isQuizGuess({ time: "night", model: "opus", agent: "claude" })).toBe(true);
+    expect(isQuizGuess({ time: "night", model: "skip", agent: "skip" })).toBe(true);
+  });
 });
 
 describe("time of day and model family", () => {
@@ -64,7 +108,7 @@ describe("time of day and model family", () => {
     expect(timeOfDay(23)).toBe("night");
   });
 
-  it("maps model families, counts codex-* as gpt, and sends everything else to other", () => {
+  it("maps expanded model families, counts codex-* as gpt, and sends everything else to other", () => {
     expect(modelFamily("claude-opus-4.5")).toBe("opus");
     expect(modelFamily("claude-3-5-sonnet")).toBe("sonnet");
     expect(modelFamily("claude-haiku-4-5")).toBe("haiku");
@@ -74,8 +118,64 @@ describe("time of day and model family", () => {
     expect(modelFamily("o3")).toBe("gpt");
     expect(modelFamily("gemini-2.5-pro")).toBe("gemini");
     expect(modelFamily("grok-4")).toBe("grok");
+    expect(modelFamily("deepseek-v4.1-flash")).toBe("deepseek");
+    expect(modelFamily("kimi-k3.1-pro")).toBe("kimi");
+    expect(modelFamily("glm-5.3-flash")).toBe("glm");
+    expect(modelFamily("minimax-m3.1-flash")).toBe("minimax");
+    expect(modelFamily("qwen3.8-max")).toBe("qwen");
+    expect(modelFamily("muse-spark-1.3")).toBe("muse");
+    expect(modelFamily("codestral-2508")).toBe("mistral");
+    expect(modelFamily("mistral-large-4")).toBe("mistral");
     expect(modelFamily("Custom model 1")).toBe("other");
-    expect(modelFamily("deepseek-v4.1-flash")).toBe("other");
+  });
+});
+
+describe("gradeModelGuess", () => {
+  it("grades exact, same-family, and miss across concrete ids, variants, and legacy family slugs", () => {
+    expect(gradeModelGuess("claude-opus-5-5", "claude-opus-5-5")).toBe("exact");
+    expect(gradeModelGuess("CLAUDE-OPUS-5.5", "claude-opus-5-5-high")).toBe("exact");
+    expect(gradeModelGuess("gpt-6.2-sol", "gpt-6.2-sol")).toBe("exact");
+    expect(gradeModelGuess("my-custom-llm", "MY-CUSTOM-LLM")).toBe("exact");
+
+    expect(gradeModelGuess("claude-opus-4-6", "claude-opus-5-5")).toBe("family");
+    expect(gradeModelGuess("opus", "claude-opus-5-5")).toBe("family");
+    expect(gradeModelGuess("deepseek-v4-pro", "deepseek-v4.1-flash")).toBe("family");
+    expect(gradeModelGuess("qwen3.8-max", "qwen4-max")).toBe("family");
+    expect(gradeModelGuess("codestral", "mistral-large-4")).toBe("family");
+
+    expect(gradeModelGuess("claude-sonnet-5-5", "claude-opus-5-5")).toBe("miss");
+    expect(gradeModelGuess("skip", "claude-opus-5-5")).toBe("miss");
+    expect(gradeModelGuess("other", "Custom model 1")).toBe("miss");
+    expect(gradeModelGuess("Custom model 1", "Custom model 2")).toBe("miss");
+  });
+});
+
+describe("MODEL_CATALOG snapshot", () => {
+  it("is compact, normalized, deduplicated, and includes all tracked pricing models", () => {
+    expect(MODEL_CATALOG.length).toBeGreaterThanOrEqual(150);
+    expect(MODEL_CATALOG.length).toBeLessThanOrEqual(350);
+
+    const ids = new Set<string>();
+    const families = new Set<string>(MODEL_FAMILIES);
+    for (const entry of MODEL_CATALOG) {
+      expect(entry.id.length).toBeGreaterThan(0);
+      expect(entry.label.length).toBeGreaterThan(0);
+      expect(entry.provider.length).toBeGreaterThan(0);
+      expect(families.has(entry.family)).toBe(true);
+      expect(entry.family).toBe(modelFamily(entry.id));
+      expect(displayModelName(entry.id)).toBe(entry.id);
+      expect(ids.has(entry.id)).toBe(false);
+      ids.add(entry.id);
+    }
+
+    for (const pricedId of Object.keys(DEFAULT_PRICING_SNAPSHOT.models)) {
+      expect(ids.has(pricedId)).toBe(true);
+    }
+
+    expect(MODEL_QUICK_PICKS.length).toBeGreaterThanOrEqual(6);
+    for (const chip of MODEL_QUICK_PICKS) {
+      expect(ids.has(chip.id)).toBe(true);
+    }
   });
 });
 
@@ -105,8 +205,17 @@ describe("quizQuestions", () => {
     const model = questions.find((q) => q.id === "model");
     const agent = questions.find((q) => q.id === "agent");
     expect(time).toMatchObject({ answer: "night", detail: "04:00" });
-    expect(model).toMatchObject({ answer: "other", detail: "Custom model 2, 40% of your output" });
+    expect(model).toMatchObject({
+      answer: "other",
+      answerModel: "Custom model 2",
+      detail: "Custom model 2, 40% of your output",
+    });
     expect(agent).toMatchObject({ answer: "claude", detail: "62% of your output" });
+
+    const studioQuiz = buildStudioQuiz(report(), { time: "night", model: "claude-opus-4-5", agent: "claude" });
+    expect(studioQuiz.questions.find((q) => q.id === "model")?.answerModel).toBe("claude-opus-4-5");
+    expect(studioQuiz.catalog).toBe(MODEL_CATALOG);
+    expect(studioQuiz.quickPicks).toBe(MODEL_QUICK_PICKS);
     expect(agent?.choices.map((choice) => choice.label)).toContain("Claude Code");
     expect(agent?.choices.map((choice) => choice.id)).toEqual([
       "claude",
