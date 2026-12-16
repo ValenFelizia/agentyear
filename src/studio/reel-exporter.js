@@ -1926,7 +1926,18 @@ const ReelExporter = (function () {
           await nextTick();
         }
         while (encoder.encodeQueueSize > 8 && !encodeError) {
-          await nextTick();
+          await new Promise(function (resolve) {
+            let done = false;
+            const finish = function () {
+              if (done) return;
+              done = true;
+              encoder.ondequeue = null;
+              clearTimeout(timer);
+              resolve();
+            };
+            encoder.ondequeue = finish;
+            const timer = setTimeout(finish, 8);
+          });
         }
       }
       if (encodeError) throw encodeError;

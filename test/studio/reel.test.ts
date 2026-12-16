@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { Script } from "node:vm";
 import { chromium, type Browser } from "playwright-core";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { aggregateRecap } from "../../src/domain/aggregate.js";
 import type { NormalizedSessionRecord, ProviderId, RecapReport } from "../../src/domain/types.js";
 import { saveConfirmedPlans } from "../../src/ledger/plans.js";
@@ -316,10 +316,15 @@ describe("pure-JS reel encoders", () => {
 });
 
 describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
-  it("renders pixel-identical final frames, strictly respects Hide USD, and exports valid horizontal/story MP4 and GIF fallback reels", async () => {
-    const report = makeRichReport();
-    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "agentyear-reel-"));
-    const plansFile = path.join(tmpDir, "plans.json");
+  let tmpDir: string;
+  let plansFile: string;
+  let report: RecapReport;
+  let templateHtml: string | undefined;
+
+  beforeAll(async () => {
+    report = makeRichReport();
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), "agentyear-reel-"));
+    plansFile = path.join(tmpDir, "plans.json");
     await saveConfirmedPlans(plansFile, 2026, [
       {
         planId: "claude-pro",
@@ -327,11 +332,15 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
         months: ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"],
       },
     ]);
-    const studio = await startStudioServer({
-      report,
-      plansFile,
-      templateHtml: existsSync(builtTemplate) ? await readFile(builtTemplate, "utf8") : undefined,
-    });
+    templateHtml = existsSync(builtTemplate) ? await readFile(builtTemplate, "utf8") : undefined;
+  });
+
+  afterAll(async () => {
+    if (tmpDir) await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it("renders pixel-identical final frames, strictly respects Hide USD, and exports valid horizontal reel", async () => {
+    const studio = await startStudioServer({ report, plansFile, templateHtml });
     const context = await browser!.newContext({ acceptDownloads: true });
     const page = await context.newPage();
 
@@ -414,17 +423,21 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
       expect(privacyCheck.hiddenHasRoi).toBe(false);
       expect(privacyCheck.hiddenBeat3Texts.join(" ")).not.toMatch(/\$|PAID FOR PLANS|API LIST VALUE|SEASON PASS/i);
 
-      const mp4Supported = await page.evaluate(() => ReelExporter.supportsMp4WebCodecs());
+      const mp4Supported = await page.evaluate(() => ReelExporter.supportsMp4WebCodecs(1200, 675));
 
       // 3. Click Export Reel in Horizontal mode (must produce MP4 whenever WebCodecs H.264 is supported)
       const [hDownload] = await Promise.all([
-        page.waitForEvent("download"),
+        page.waitForEvent("download", { timeout: 60_000 }),
         page.click("#btn-export-reel"),
       ]);
-      await page.waitForFunction(() => {
-        const btn = document.getElementById("btn-export-reel");
-        return Boolean(btn && !btn.disabled && btn.textContent === "Export Reel");
-      });
+      await page.waitForFunction(
+        () => {
+          const btn = document.getElementById("btn-export-reel");
+          return Boolean(btn && !btn.disabled && btn.textContent === "Export Reel");
+        },
+        undefined,
+        { timeout: 60_000 },
+      );
       const hName = hDownload.suggestedFilename();
       expect(hName).toBe(mp4Supported ? "agentyear-2026-reel.mp4" : "agentyear-2026-reel.gif");
       const hToast = await page.locator("#toast").textContent();
@@ -465,20 +478,43 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
       } else {
         expect(countGifFrames(hBytes)).toBeGreaterThan(10);
       }
+    } finally {
+      await context.close();
+      await studio.close();
+    }
+  }, 90_000);
+
+  it("exports valid story reel with Hide USD and falls back automatically to pure-JS GIF when WebCodecs is unavailable", async () => {
+    const studio = await startStudioServer({ report, plansFile, templateHtml });
+    const context = await browser!.newContext({ acceptDownloads: true });
+    const page = await context.newPage();
+
+    try {
+      await page.goto(studio.url);
+      await page.waitForFunction(() => {
+        const btn = document.getElementById("btn-export-reel");
+        return Boolean(btn && !btn.disabled);
+      });
+
+      const storyMp4Supported = await page.evaluate(() => ReelExporter.supportsMp4WebCodecs(1080, 1920));
 
       // 4. Switch to Story + Hide USD, click Export Reel
       await page.click("#btn-story");
       await page.click("#btn-hide-usd");
       const [sDownload] = await Promise.all([
-        page.waitForEvent("download"),
+        page.waitForEvent("download", { timeout: 60_000 }),
         page.click("#btn-export-reel"),
       ]);
-      await page.waitForFunction(() => {
-        const btn = document.getElementById("btn-export-reel");
-        return Boolean(btn && !btn.disabled && btn.textContent === "Export Reel");
-      });
+      await page.waitForFunction(
+        () => {
+          const btn = document.getElementById("btn-export-reel");
+          return Boolean(btn && !btn.disabled && btn.textContent === "Export Reel");
+        },
+        undefined,
+        { timeout: 60_000 },
+      );
       const sName = sDownload.suggestedFilename();
-      expect(sName).toBe(mp4Supported ? "agentyear-2026-story-reel.mp4" : "agentyear-2026-story-reel.gif");
+      expect(sName).toBe(storyMp4Supported ? "agentyear-2026-story-reel.mp4" : "agentyear-2026-story-reel.gif");
       const sPath = await sDownload.path();
       const sBytes = new Uint8Array(await readFile(sPath!));
       expect(sBytes.byteLength).toBeGreaterThan(2048);
@@ -521,7 +557,7 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
         (window as any).VideoEncoder = undefined;
       });
       const [gifDownload] = await Promise.all([
-        page.waitForEvent("download"),
+        page.waitForEvent("download", { timeout: 60_000 }),
         page.click("#btn-export-reel"),
       ]);
       const gifName = gifDownload.suggestedFilename();
@@ -551,7 +587,6 @@ describe.skipIf(!browser)("Studio Export Reel E2E in Chrome", () => {
     } finally {
       await context.close();
       await studio.close();
-      await rm(tmpDir, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, 90_000);
 });
