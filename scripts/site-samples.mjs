@@ -13,6 +13,7 @@ const CLAUDE = { provider: "claude", models: ["claude-opus-5-5", "claude-sonnet-
 const CODEX = { provider: "codex", models: ["gpt-6.2-sol", "gpt-6-luna"] };
 const ANTIGRAVITY = { provider: "antigravity", models: ["gemini-4-neon", "gemini-4-argon"] };
 const OPENCODE = { provider: "opencode", models: ["deepseek-v4.1-flash", "grok-4.7"] };
+const PI = { provider: "pi", models: ["claude-sonnet-5-5", "gpt-6.2-sol"] };
 
 /**
  * One habit per persona. `agents` pairs an agent with its percent of the active
@@ -25,7 +26,7 @@ const OPENCODE = { provider: "opencode", models: ["deepseek-v4.1-flash", "grok-4
 const HABITS = {
   "night-owl": {
     seed: 22,
-    agents: [[CODEX, 64], [CLAUDE, 36]],
+    agents: [[CODEX, 46], [CLAUDE, 32], [PI, 22]],
     active: () => 58,
     sessions: [3, 6],
     hours: [22, 22, 23, 23, 23, 0, 0, 1, 2, 14, 16, 18, 20, 21],
@@ -203,7 +204,7 @@ function sampleReport(id) {
   });
 }
 
-/** What `CardRenderer.buildCard` and the persona themes read, and nothing else. */
+/** What the persona cards and the Wrapped beats read, and nothing else. */
 function trimReport(report) {
   return {
     year: report.year,
@@ -215,24 +216,27 @@ function trimReport(report) {
     longestStreakDays: report.longestStreakDays,
     peakActivityHour: report.peakActivityHour,
     longestStretch: { durationMs: report.longestStretch.durationMs },
-    topModel: { model: report.topModel.model },
+    topModel: { model: report.topModel.model, share: report.topModel.share },
     costUsd: report.costUsd,
     cacheSavingsUsd: report.cacheSavingsUsd,
-    providers: report.providers.map(({ provider, share, totalTokens, costUsd, cacheSavingsUsd }) =>
-      ({ provider, share, totalTokens, costUsd, cacheSavingsUsd })),
+    providers: report.providers.map(({ provider, share, tokens, totalTokens, costUsd, cacheSavingsUsd }) =>
+      ({ provider, share, tokens: { outputTokens: tokens.outputTokens }, totalTokens, costUsd, cacheSavingsUsd })),
     models: report.models.slice(0, 3).map(({ model, share }) => ({ model, share })),
     coverage: report.coverage.map(({ provider, earliestDay, latestDay, partial }) =>
       ({ provider, earliestDay, latestDay, partial })),
     notes: report.notes,
     persona: report.persona,
+    // The peak hour chart reads its hourly counts from either persona.
+    alternatePersona: report.alternatePersona,
   };
 }
 
 /**
  * One trimmed report per persona, in `PERSONA_IDS` order. Throws when the
- * sessions earn another persona, or when trimming changed what a card says.
+ * sessions earn another persona, or when trimming changed what a card or a
+ * Wrapped beat says.
  */
-export function createPersonaSamples(CardRenderer) {
+export function createPersonaSamples(CardRenderer, WrappedFlow) {
   return PERSONA_IDS.map((id) => {
     const report = sampleReport(id);
     if (report.persona.id !== id) {
@@ -244,6 +248,9 @@ export function createPersonaSamples(CardRenderer) {
         JSON.stringify(CardRenderer.buildCard(r, r.persona, false, format, null)));
       if (full !== kept) throw new Error(`Trimming the ${id} sample changed its ${format} card.`);
     }
+    const [full, kept] = [report, trimmed].map((r) =>
+      JSON.stringify(WrappedFlow.buildWrappedBeats(r, { persona: r.persona, helpers: CardRenderer })));
+    if (full !== kept) throw new Error(`Trimming the ${id} sample changed its Wrapped beats.`);
     return trimmed;
   });
 }
