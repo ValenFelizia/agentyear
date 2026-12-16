@@ -203,7 +203,9 @@ const byId = new Map();
 
 for (const { apiId, provider, allow } of PROVIDERS) {
   const entry = api[apiId];
-  if (!entry?.models) continue;
+  if (!entry?.models) {
+    throw new Error(`models.dev API is missing expected provider "${apiId}"`);
+  }
   for (const model of Object.values(entry.models)) {
     const rawId = String(model.id || "").trim();
     if (!rawId || rawId.includes("/")) continue;
@@ -226,7 +228,7 @@ for (const { apiId, provider, allow } of PROVIDERS) {
   }
 }
 
-for (const id of pricedSet) {
+for (const id of [...pricedSet, ...UNPRICED_MODELS]) {
   if (!byId.has(id)) {
     byId.set(id, {
       id,

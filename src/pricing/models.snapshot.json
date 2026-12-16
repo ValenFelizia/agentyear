@@ -1003,6 +1003,12 @@
       "label": "HY4 Flash",
       "provider": "tencent",
       "family": "other"
+    },
+    {
+      "id": "composer-2.5",
+      "label": "Composer 2.5",
+      "provider": "other",
+      "family": "other"
     }
   ]
 }

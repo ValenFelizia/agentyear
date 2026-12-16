@@ -18,6 +18,9 @@ export const LEGACY_MODEL_FAMILIES = [
   "grok",
   "other",
 ] as const;
+export type LegacyModelFamily = (typeof LEGACY_MODEL_FAMILIES)[number];
+
+const LEGACY_FAMILY_SET: ReadonlySet<string> = new Set(LEGACY_MODEL_FAMILIES);
 
 export const MODEL_FAMILIES = [
   "opus",
@@ -69,6 +72,24 @@ const QUICK_PICK_IDS: readonly string[] = [
 ];
 
 const catalogById = new Map<string, ModelCatalogEntry>(MODEL_CATALOG.map((entry) => [entry.id, entry]));
+const catalogByLabel = new Map<string, ModelCatalogEntry>(
+  MODEL_CATALOG.map((entry) => [entry.label.trim().toLowerCase(), entry]),
+);
+
+const CATALOG_DEDUPE_TAIL = /-(?:highspeed|ultraspeed|preview|latest)$/;
+
+function canonicalModelId(raw: string): string {
+  const trimmed = raw.trim();
+  const byLabel = catalogByLabel.get(trimmed.toLowerCase());
+  const base = byLabel ? byLabel.id : trimmed;
+  let normalized = displayModelName(base).trim().toLowerCase();
+  for (;;) {
+    const shorter = normalized.replace(CATALOG_DEDUPE_TAIL, "");
+    if (shorter === normalized) break;
+    normalized = displayModelName(shorter).trim().toLowerCase();
+  }
+  return normalized;
+}
 
 export const MODEL_QUICK_PICKS: readonly ModelCatalogEntry[] = QUICK_PICK_IDS.flatMap((id) => {
   const entry = catalogById.get(id);
@@ -108,9 +129,15 @@ export interface QuizReport {
   }[];
 }
 
+export interface StudioModelGuess {
+  readonly raw: string;
+  readonly grade: ModelGuessGrade;
+}
+
 export interface StudioQuiz {
   readonly questions: readonly QuizQuestion[];
   readonly guess: QuizGuess | null;
+  readonly modelGuess?: StudioModelGuess | null | undefined;
   readonly catalog: readonly ModelCatalogEntry[];
   readonly quickPicks: readonly ModelCatalogEntry[];
 }
@@ -190,9 +217,15 @@ export function modelFamily(name: string): ModelFamily {
   return "other";
 }
 
+/** Legacy 8-bucket family matching `MODEL_FAMILY_CHOICES` for backwards-compatible Studio/site choices. */
+export function legacyModelFamily(name: string): LegacyModelFamily {
+  const family = modelFamily(name);
+  return LEGACY_FAMILY_SET.has(family) ? (family as LegacyModelFamily) : "other";
+}
+
 /**
  * Two-tier grading for a model guess against the actual top model:
- * - `"exact"` when normalized `displayModelName` matches (case-insensitive)
+ * - `"exact"` when normalized `displayModelName` (minus preview/latest/speed tails) matches (case-insensitive)
  * - `"family"` when not exact, but both map to the same non-`"other"` family
  * - `"miss"` otherwise
  */
@@ -202,8 +235,8 @@ export function gradeModelGuess(guess: string, actualModel: string): ModelGuessG
   if (trimmedGuess.length === 0 || trimmedActual.length === 0) return "miss";
   if (trimmedGuess.toLowerCase() === "skip") return "miss";
 
-  const normalizedGuess = displayModelName(trimmedGuess).trim().toLowerCase();
-  const normalizedActual = displayModelName(trimmedActual).trim().toLowerCase();
+  const normalizedGuess = canonicalModelId(trimmedGuess);
+  const normalizedActual = canonicalModelId(trimmedActual);
   if (normalizedGuess === normalizedActual) return "exact";
 
   const guessFamily = modelFamily(normalizedGuess);
@@ -240,7 +273,7 @@ function parseModelPart(raw: string): string {
   }
   const lower = trimmed.toLowerCase();
   if (lower === "skip") return "skip";
-  return displayModelName(lower).toLowerCase();
+  return canonicalModelId(trimmed);
 }
 
 /** `--guess time,model,agent`. `skip` may stand in for any of the three. */
@@ -303,7 +336,7 @@ export function quizQuestions(report: QuizReport): QuizQuestion[] {
       id: "model",
       prompt: QUIZ_PROMPTS.model,
       choices: MODEL_FAMILY_CHOICES,
-      answer: modelFamily(modelName),
+      answer: legacyModelFamily(modelName),
       answerModel: displayModelName(modelName),
       detail: `${modelName}, ${formatShare(report.topModel.share)} of your output`,
     });
@@ -323,9 +356,32 @@ export function quizQuestions(report: QuizReport): QuizQuestion[] {
 }
 
 export function buildStudioQuiz(report: QuizReport, guess: QuizGuess | null): StudioQuiz {
+  const questions = quizQuestions(report);
+  const modelQuestion = questions.find((question) => question.id === "model");
+  if (guess === null || guess.model === "skip" || modelQuestion?.answerModel === undefined) {
+    return {
+      questions,
+      guess,
+      modelGuess: null,
+      catalog: MODEL_CATALOG,
+      quickPicks: MODEL_QUICK_PICKS,
+    };
+  }
+
+  const grade = gradeModelGuess(guess.model, modelQuestion.answerModel);
+  const compatModel =
+    grade !== "miss"
+      ? modelQuestion.answer
+      : guess.model === "other"
+        ? "other"
+        : legacyModelFamily(guess.model) === modelQuestion.answer
+          ? guess.model
+          : legacyModelFamily(guess.model);
+
   return {
-    questions: quizQuestions(report),
-    guess,
+    questions,
+    guess: { ...guess, model: compatModel },
+    modelGuess: { raw: guess.model, grade },
     catalog: MODEL_CATALOG,
     quickPicks: MODEL_QUICK_PICKS,
   };

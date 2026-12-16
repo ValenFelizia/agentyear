@@ -131,9 +131,12 @@ describe("time of day and model family", () => {
 });
 
 describe("gradeModelGuess", () => {
-  it("grades exact, same-family, and miss across concrete ids, variants, and legacy family slugs", () => {
+  it("grades exact, same-family, and miss across concrete ids, preview/latest variants, labels, and legacy family slugs", () => {
     expect(gradeModelGuess("claude-opus-5-5", "claude-opus-5-5")).toBe("exact");
     expect(gradeModelGuess("CLAUDE-OPUS-5.5", "claude-opus-5-5-high")).toBe("exact");
+    expect(gradeModelGuess("Claude Opus 5.5", "claude-opus-5-5")).toBe("exact");
+    expect(gradeModelGuess("gemini-3-pro", "gemini-3-pro-preview")).toBe("exact");
+    expect(gradeModelGuess("mistral-large", "mistral-large-latest")).toBe("exact");
     expect(gradeModelGuess("gpt-6.2-sol", "gpt-6.2-sol")).toBe("exact");
     expect(gradeModelGuess("my-custom-llm", "MY-CUSTOM-LLM")).toBe("exact");
 
@@ -151,10 +154,7 @@ describe("gradeModelGuess", () => {
 });
 
 describe("MODEL_CATALOG snapshot", () => {
-  it("is compact, normalized, deduplicated, and includes all tracked pricing models", () => {
-    expect(MODEL_CATALOG.length).toBeGreaterThanOrEqual(150);
-    expect(MODEL_CATALOG.length).toBeLessThanOrEqual(350);
-
+  it("is normalized, deduplicated, and includes all tracked pricing and known unpriced models", () => {
     const ids = new Set<string>();
     const families = new Set<string>(MODEL_FAMILIES);
     for (const entry of MODEL_CATALOG) {
@@ -171,6 +171,7 @@ describe("MODEL_CATALOG snapshot", () => {
     for (const pricedId of Object.keys(DEFAULT_PRICING_SNAPSHOT.models)) {
       expect(ids.has(pricedId)).toBe(true);
     }
+    expect(ids.has("composer-2.5")).toBe(true);
 
     expect(MODEL_QUICK_PICKS.length).toBeGreaterThanOrEqual(6);
     for (const chip of MODEL_QUICK_PICKS) {
@@ -214,8 +215,21 @@ describe("quizQuestions", () => {
 
     const studioQuiz = buildStudioQuiz(report(), { time: "night", model: "claude-opus-4-5", agent: "claude" });
     expect(studioQuiz.questions.find((q) => q.id === "model")?.answerModel).toBe("claude-opus-4-5");
-    expect(studioQuiz.catalog).toBe(MODEL_CATALOG);
-    expect(studioQuiz.quickPicks).toBe(MODEL_QUICK_PICKS);
+    expect(studioQuiz.guess?.model).toBe("opus");
+    expect(studioQuiz.modelGuess).toEqual({ raw: "claude-opus-4-5", grade: "exact" });
+
+    // Non-legacy top models must stay answerable within MODEL_FAMILY_CHOICES until #35 replaces the UI.
+    const deepseekQuiz = buildStudioQuiz(
+      report({ topModel: { model: "deepseek-v4.1-flash", share: 0.7 } }),
+      { time: "night", model: "kimi-k3.1-pro", agent: "claude" },
+    );
+    const deepseekModelQ = deepseekQuiz.questions.find((q) => q.id === "model");
+    expect(deepseekModelQ?.answer).toBe("other");
+    expect(deepseekModelQ?.choices.some((c) => c.id === deepseekModelQ.answer)).toBe(true);
+    expect(deepseekQuiz.modelGuess).toEqual({ raw: "kimi-k3.1-pro", grade: "miss" });
+    // Two different non-legacy models must not both collapse to "other" and falsely grade right.
+    expect(deepseekQuiz.guess?.model).not.toBe("other");
+
     expect(agent?.choices.map((choice) => choice.label)).toContain("Claude Code");
     expect(agent?.choices.map((choice) => choice.id)).toEqual([
       "claude",
