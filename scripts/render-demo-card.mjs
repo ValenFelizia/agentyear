@@ -21,11 +21,11 @@ let studio;
 try {
   studio = await startStudioServer({ report });
   const page = await browser.newPage();
-  const origin = studio.url;
+  const { origin } = new URL(studio.url);
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
   );
-  await page.goto(origin);
+  await page.goto(studio.url);
   await mkdir(new URL("../docs/assets/", import.meta.url), { recursive: true });
   async function saveCard(filename) {
     const save = page.waitForEvent("download");
@@ -36,15 +36,19 @@ try {
   await saveCard("card.png");
   await page.getByRole("button", { name: "Numbers" }).click();
   await saveCard("card-numbers.png");
+  await page.getByRole("button", { name: "API Cost" }).click();
+  await saveCard("card-api-cost.png");
   await page.getByRole("button", { name: "Persona" }).click();
   await page.locator("#alt button").click();
   await saveCard("card-alternate.png");
   await page.locator("#alt button").click();
-  await page.getByRole("button", { name: "Receipt" }).click();
+  await page.getByLabel("Theme").selectOption("receipt");
   await page.getByRole("button", { name: "Story" }).click();
   await saveCard("card-receipt.png");
+  await page.getByLabel("Theme").selectOption("trading-card");
+  await saveCard("card-trading-card.png");
   await page.getByRole("button", { name: "Horizontal" }).click();
-  await page.getByRole("button", { name: "Boring v0" }).click();
+  await page.getByLabel("Theme").selectOption("boring-v0");
   await saveCard("card-boring-v0.png");
 } finally {
   await Promise.all([browser.close(), studio?.close()]);

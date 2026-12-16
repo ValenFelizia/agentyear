@@ -1,0 +1,18 @@
+{
+  "numStartups": 42,
+  "userID": "fixture-user-id-6f1c9e",
+  "projects": {
+    "/home/dev/secret-plans-repo": {
+      "allowedTools": []
+    }
+  },
+  "oauthAccount": {
+    "accountUuid": "fixture-account-uuid-81d2",
+    "emailAddress": "fixture.person@example.com",
+    "organizationUuid": "fixture-org-uuid-55aa",
+    "organizationName": "Fixture Secret Org LLC",
+    "displayName": "Fixture Person",
+    "billingType": "stripe_subscription",
+    "subscriptionCreatedAt": "2026-08-10T15:04:05.000Z"
+  }
+}

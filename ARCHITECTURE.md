@@ -132,7 +132,7 @@ Codex and OpenCode apply precedence to each provider-native run ID before groupi
 
 ## 4. Pricing engine (offline-first, drift-safe)
 
-- Bundle a pruned LiteLLM model-pricing snapshot in `src/pricing/rates.snapshot.json` tagged with `pricingVersion` (for example, `litellm-2026-12-06`).
+- Bundle a pruned LiteLLM model-pricing snapshot in `src/pricing/rates.snapshot.json` tagged with `pricingVersion` (for example, `litellm-2026-12-06`). `node scripts/update-rates.mjs` generates it; run it before each release and never edit the rates by hand.
 - Every `NormalizedSessionRecord` stores its computed `costUsd`, `cacheSavingsUsd`, and `pricingVersion` at snapshot time. Never silently rewrite historical ledger costs when a new pricing table ships.
 - Optional `--refresh-rates` flag updates a local 24-hour cache in `~/.agentyear/rates-cache.json` from LiteLLM without blocking default offline runs.
 - Label all dollar outputs as **Est. API value** everywhere in terminal and UI so subscription users never confuse them with billing statements.

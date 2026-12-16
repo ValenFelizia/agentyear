@@ -62,8 +62,8 @@ describe("antigravityAdapter", () => {
       "gemini-4-neon-high": session.totals,
     });
 
-    expect(session.costUsd).toBeCloseTo(0.07096, 6);
-    expect(session.cacheSavingsUsd).toBeCloseTo(0.09504, 6);
+    expect(session.costUsd).toBeCloseTo(0.09462, 6);
+    expect(session.cacheSavingsUsd).toBeCloseTo(0.15048, 6);
 
     expect(session.activeDurationMs).toBe(600_000);
     expect(session.behavior).toEqual({
@@ -72,7 +72,6 @@ describe("antigravityAdapter", () => {
         run_command: 1,
         edit_file: 1,
       },
-      durationMs: 600_000,
       messageCount: 5,
       peakLocalHour: 11,
     });

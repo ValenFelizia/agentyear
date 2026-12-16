@@ -1,18 +1,38 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { runCli, sanitizeWarning } from "../../src/cli.js";
-import type { RecapReport } from "../../src/domain/types.js";
+import type { HookLauncher } from "../../src/ledger/keep.js";
+import type { PeriodTokens, RecapReport } from "../../src/domain/types.js";
 
 const PACKAGE_JSON_URL = new URL("../../package.json", import.meta.url);
 const BUILT_CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const distCliPath = path.join(repoRoot, "dist", "cli.js");
+// A synthetic global install, so in-process keep --hook never spawns npm.
+const globalRoot = path.join(os.tmpdir(), `agentyear-cli-install-${process.pid}`, "lib", "node_modules");
+const installedLauncher: HookLauncher = {
+  runtimePath: process.execPath,
+  platform: process.platform,
+  version: "0.1.3",
+  globalRoot: async () => globalRoot,
+  cwd: repoRoot,
+  tempDir: path.join(repoRoot, "no-temp-here"),
+};
+
+beforeAll(async () => {
+  await mkdir(path.join(globalRoot, "agentyear", "dist"), { recursive: true });
+  await writeFile(path.join(globalRoot, "agentyear", "dist", "cli.js"), "", "utf8");
+});
+
+afterAll(async () => {
+  await rm(path.join(os.tmpdir(), `agentyear-cli-install-${process.pid}`), { recursive: true, force: true });
+});
 
 async function readPackageVersion(): Promise<string> {
   const pkg = JSON.parse(await readFile(PACKAGE_JSON_URL, "utf8")) as {
@@ -33,7 +53,7 @@ async function createFixtureIo(overrides?: {
   readonly now?: Date;
   readonly hostTimeZone?: string;
   readonly isTTY?: boolean;
-  readonly openUrl?: (url: string) => void;
+  readonly openLaunchFile?: (url: string) => void;
   readonly keepAlive?: boolean;
 }) {
   const emptyHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-cli-"));
@@ -65,7 +85,7 @@ async function createFixtureIo(overrides?: {
       isTTY: overrides?.isTTY ?? false,
       now: overrides?.now ?? new Date("2026-12-06T12:00:00Z"),
       hostTimeZone: overrides?.hostTimeZone ?? "UTC",
-      openUrl: overrides?.openUrl,
+      openLaunchFile: overrides?.openLaunchFile,
       keepAlive: overrides?.keepAlive,
     },
     getStdout: () => stdoutText,
@@ -178,7 +198,7 @@ describe("agentyear CLI E2E", () => {
     expect(output).not.toContain("113.3K");
     expect(output).toContain("Est. API value");
     expect(output).toMatch(/Top tools:\s+shell \(5\), edit \(3\), read \(3\)/);
-    expect(output).toContain("Top model: gemini-4-neon-high (33.9%)");
+    expect(output).toContain("Top model: gemini-4-neon (33.9%)");
     expect(output).toContain("Coverage (share of output tokens)");
     const coverageRows = output
       .split("Coverage (share of output tokens)")[1]!
@@ -212,6 +232,127 @@ describe("agentyear CLI E2E", () => {
     const report = JSON.parse(ctx.getStdout()) as RecapReport;
     expect(report.year).toBe(2026);
     expect(report.sessionCount).toBeGreaterThanOrEqual(4);
+  });
+
+  it("buckets processed tokens into host-time-zone ISO weeks and calendar months in --json", async () => {
+    const ctx = await createFixtureIo({ hostTimeZone: "America/New_York" });
+    const claudeDir = path.join(ctx.io.homeDir, "claude");
+    const projects = path.join(claudeDir, "projects", "fixture");
+    await mkdir(projects, { recursive: true });
+    const sessions = [
+      ["new-year", "2026-01-01T17:00:00Z", 1],
+      ["tuesday", "2026-06-30T17:00:00Z", 10],
+      ["sunday-night", "2026-07-06T02:00:00Z", 100],
+      ["monday", "2026-07-06T17:00:00Z", 1_000],
+    ] as const;
+    for (const [sessionId, timestamp, output] of sessions) {
+      const line = JSON.stringify({
+        type: "assistant",
+        sessionId,
+        timestamp,
+        message: {
+          id: `msg-${sessionId}`,
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 0, output_tokens: output },
+        },
+      });
+      await writeFile(path.join(projects, `${sessionId}.jsonl`), line);
+    }
+
+    const io = {
+      ...ctx.io,
+      env: { AGENTYEAR_HOME: path.join(ctx.io.homeDir, "agentyear"), CLAUDE_CONFIG_DIR: claudeDir },
+    };
+    expect(await runCli(["--json", "--year", "2026"], io)).toBe(0);
+    const stdout = ctx.getStdout();
+    expect(stdout).not.toContain(ctx.io.homeDir);
+    expect(stdout).not.toContain(JSON.stringify(ctx.io.homeDir).slice(1, -1));
+    const report = JSON.parse(stdout) as RecapReport;
+    const week = (period: string) => report.byWeek.find((b) => b.period === period);
+    const month = (period: string) => report.byMonth.find((b) => b.period === period);
+
+    expect(report.byWeek).toHaveLength(53);
+    expect(report.byWeek[0]).toEqual({
+      period: "2026-W01",
+      startDay: "2026-01-01",
+      endDay: "2026-01-04",
+      totalTokens: 1,
+      providerTokens: { claude: 1 },
+    });
+    expect(week("2026-W27")).toEqual({
+      period: "2026-W27",
+      startDay: "2026-06-29",
+      endDay: "2026-07-05",
+      totalTokens: 110,
+      providerTokens: { claude: 110 },
+    });
+    expect(week("2026-W28")).toMatchObject({ startDay: "2026-07-06", totalTokens: 1_000 });
+    expect(report.byWeek.at(-1)).toMatchObject({
+      period: "2026-W53",
+      startDay: "2026-12-28",
+      endDay: "2026-12-31",
+    });
+
+    expect(report.byMonth.map((b) => b.period)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`),
+    );
+    expect(month("2026-01")).toMatchObject({ startDay: "2026-01-01", endDay: "2026-01-31", totalTokens: 1 });
+    expect(month("2026-06")).toMatchObject({ endDay: "2026-06-30", totalTokens: 10 });
+    expect(month("2026-07")).toMatchObject({ totalTokens: 1_100, providerTokens: { claude: 1_100 } });
+    for (const buckets of [report.byWeek, report.byMonth]) {
+      expect(buckets.reduce((sum, b) => sum + b.totalTokens, 0)).toBe(report.totalTokens);
+      for (const provider of report.providers) {
+        expect(buckets.reduce((sum, b) => sum + (b.providerTokens[provider.provider] ?? 0), 0)).toBe(
+          provider.totalTokens,
+        );
+      }
+    }
+  });
+
+  it("flags periods before a partial agent's history starts with partialProviders in --json", async () => {
+    const ctx = await createFixtureIo({ hostTimeZone: "America/New_York" });
+    const claudeDir = path.join(ctx.io.homeDir, "claude");
+    const projects = path.join(claudeDir, "projects", "fixture");
+    await mkdir(projects, { recursive: true });
+    const sessions = [
+      ["first-kept", "2026-03-04T17:00:00Z"],
+      ["later", "2026-06-10T17:00:00Z"],
+    ] as const;
+    for (const [sessionId, timestamp] of sessions) {
+      const line = JSON.stringify({
+        type: "assistant",
+        sessionId,
+        timestamp,
+        message: {
+          id: `msg-${sessionId}`,
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 0, output_tokens: 10 },
+        },
+      });
+      await writeFile(path.join(projects, `${sessionId}.jsonl`), line);
+    }
+    await writeFile(path.join(projects, "damaged.jsonl"), "{not json\n");
+
+    const io = {
+      ...ctx.io,
+      env: { AGENTYEAR_HOME: path.join(ctx.io.homeDir, "agentyear"), CLAUDE_CONFIG_DIR: claudeDir },
+    };
+    expect(await runCli(["--json", "--year", "2026"], io)).toBe(0);
+    const report = JSON.parse(ctx.getStdout()) as RecapReport;
+    expect(report.coverage).toMatchObject([{ provider: "claude", partial: true, earliestDay: "2026-03-04" }]);
+
+    const flagged = (buckets: readonly PeriodTokens[]) =>
+      buckets.filter((b) => b.partialProviders !== undefined).map((b) => b.period);
+    expect(flagged(report.byWeek)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `2026-W${String(i + 1).padStart(2, "0")}`),
+    );
+    expect(report.byWeek.find((b) => b.period === "2026-W10")).toMatchObject({
+      startDay: "2026-03-02",
+      partialProviders: ["claude"],
+      totalTokens: 10,
+    });
+    expect(flagged(report.byMonth)).toEqual(["2026-01", "2026-02", "2026-03"]);
+    expect(report.byMonth.find((b) => b.period === "2026-04")).not.toHaveProperty("partialProviders");
   });
 
   it("reports active time for a resumed session and backfills its archived copy without repricing", async () => {
@@ -305,6 +446,47 @@ describe("agentyear CLI E2E", () => {
     });
   });
 
+  it("never lets a session reopened months later win longest session or Marathoner on its elapsed span (#4)", async () => {
+    const ctx = await createFixtureIo();
+    const claudeDir = path.join(ctx.io.homeDir, "claude");
+    const projects = path.join(claudeDir, "projects", "fixture");
+    await mkdir(projects, { recursive: true });
+    const writeSession = (sessionId: string, timestamps: readonly string[]) =>
+      writeFile(
+        path.join(projects, `${sessionId}.jsonl`),
+        timestamps.map((timestamp, index) => JSON.stringify({
+          type: "assistant",
+          sessionId,
+          timestamp,
+          message: {
+            id: `${sessionId}-${index}`,
+            model: "claude-sonnet-4-6",
+            usage: { input_tokens: 100, output_tokens: 100 },
+          },
+        })).join("\n"),
+      );
+    await writeSession("reopened", [
+      "2026-02-02T09:00:00Z",
+      "2026-02-02T09:05:00Z",
+      "2026-06-20T09:00:00Z",
+      "2026-06-20T09:05:00Z",
+    ]);
+    for (let day = 10; day < 20; day += 1) {
+      await writeSession(`hour-${day}`, [
+        `2026-03-${day}T10:00:00Z`,
+        `2026-03-${day}T10:30:00Z`,
+        `2026-03-${day}T11:00:00Z`,
+      ]);
+    }
+
+    const io = { ...ctx.io, env: { AGENTYEAR_HOME: path.join(ctx.io.homeDir, "agentyear"), CLAUDE_CONFIG_DIR: claudeDir } };
+    expect(await runCli(["--json"], io)).toBe(0);
+    const report = JSON.parse(ctx.getStdout()) as RecapReport;
+    expect(report.sessionCount).toBe(11);
+    expect(report.longestSession).toMatchObject({ durationMs: 60 * 60_000 });
+    expect(report.personaScores).toContainEqual({ id: "marathoner", qualified: false });
+  });
+
   it("explains which sessions the USD estimate excludes and names their most common models", async () => {
     const ctx = await createFixtureIo();
     const projects = path.join(ctx.io.homeDir, "projects", "fixture");
@@ -360,11 +542,11 @@ describe("agentyear CLI E2E", () => {
     expect(output).not.toContain("unpriced-omega");
   });
 
-  it("starts loopback studio server and opens URL when --no-open is not set", async () => {
-    const openedUrls: string[] = [];
+  it("opens Studio through a private launch file so the secret never reaches the launcher", async () => {
+    const opened: { readonly file: string; readonly page: string; readonly mode: number }[] = [];
     const ctx = await createFixtureIo({
-      openUrl: (url) => {
-        openedUrls.push(url);
+      openLaunchFile: (file) => {
+        opened.push({ file, page: readFileSync(file, "utf8"), mode: statSync(file).mode });
       },
       keepAlive: false,
     });
@@ -373,9 +555,35 @@ describe("agentyear CLI E2E", () => {
 
     expect(exitCode).toBe(0);
     expectOnlySanitizedWarnings(ctx.getStderr(), ctx.fixturesRoot);
-    expect(openedUrls).toHaveLength(1);
-    expect(openedUrls[0]).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(ctx.getStdout()).toContain(openedUrls[0]!);
+    const launchUrl = /Studio running at (http:\/\/127\.0\.0\.1:\d+\/\?token=([A-Za-z0-9_-]{43}))\n/.exec(
+      ctx.getStdout(),
+    );
+    expect(launchUrl).not.toBeNull();
+    expect(ctx.getStdout()).toContain("The link works once");
+    expect(opened).toHaveLength(1);
+    const { file, page, mode } = opened[0]!;
+    expect(file).not.toContain(launchUrl![2]!);
+    expect(path.dirname(file)).toBe(path.join(ctx.io.homeDir, ".agentyear", "studio"));
+    expect(page).toContain(`location.replace(${JSON.stringify(launchUrl![1]!)})`);
+    // Windows has no POSIX modes; the file inherits the user profile's ACLs instead.
+    if (process.platform !== "win32") {
+      expect(mode & 0o777).toBe(0o600);
+    }
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("writes the launch file at an absolute path when AGENTYEAR_HOME is relative", async () => {
+    const opened: string[] = [];
+    const ctx = await createFixtureIo({ openLaunchFile: (file) => opened.push(file), keepAlive: false });
+    const relativeHome = path.relative(process.cwd(), path.join(ctx.io.homeDir, "relative-home"));
+
+    const exitCode = await runCli(["--year", "2026"], {
+      ...ctx.io,
+      env: { ...ctx.io.env, AGENTYEAR_HOME: relativeHome },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(opened).toEqual([path.join(ctx.io.homeDir, "relative-home", "studio", path.basename(opened[0]!))]);
   });
 
   it.skipIf(!existsSync(distCliPath))(
@@ -458,14 +666,22 @@ describe("agentyear CLI E2E", () => {
         expect(stdout).toContain("Output tokens");
         expectOnlySanitizedWarnings(stderr, fixturesRoot);
 
-        const urlMatch = /Studio running at (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout);
+        const urlMatch =
+          /Studio running at (http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]{43}) /.exec(stdout);
         expect(urlMatch).not.toBeNull();
         expect(studioPid).not.toBeNull();
         const studioUrl = urlMatch![1]!;
 
+        const unauthenticated = await fetch(`${new URL(studioUrl).origin}/api/recap.json`);
+        expect(unauthenticated.status).toBe(404);
+        await unauthenticated.text();
+
+        const launch = await fetch(studioUrl, { redirect: "manual" });
+        expect(launch.status).toBe(303);
+        const cookie = (launch.headers.get("set-cookie") ?? "").split(";")[0]!;
         const [htmlRes, apiRes] = await Promise.all([
-          fetch(`${studioUrl}/`),
-          fetch(`${studioUrl}/api/recap.json`),
+          fetch(`${new URL(studioUrl).origin}/`, { headers: { Cookie: cookie } }),
+          fetch(`${new URL(studioUrl).origin}/api/recap.json`, { headers: { Cookie: cookie } }),
         ]);
         expect(htmlRes.status).toBe(200);
         expect(htmlRes.headers.get("content-security-policy")).toContain(
@@ -535,6 +751,13 @@ describe("agentyear CLI E2E", () => {
     const unknownFlagCtx = await createFixtureIo();
     expect(await runCli(["--bogus-flag"], unknownFlagCtx.io)).toBe(1);
     expect(unknownFlagCtx.getStderr().length).toBeGreaterThan(0);
+
+    const badGuess = await createFixtureIo();
+    expect(await runCli(["--guess", "night,nope,claude"], badGuess.io)).toBe(1);
+    expect(badGuess.getStdout()).toBe("");
+    expect(badGuess.getStderr()).toBe(
+      'agentyear: Invalid --guess model "nope": expected one of opus, sonnet, haiku, fable, gpt, gemini, grok, other, skip.\n',
+    );
   });
 
   it("keeps raw home paths out of fatal error messages", async () => {
@@ -559,6 +782,7 @@ describe("agentyear CLI E2E", () => {
 
     expect(exitCode).toBe(1);
     expect(stderr).toContain("agentyear: Invalid JSON in settings file");
+    expect(stderr).toContain("at line 2, column 3.");
     expect(stderr).not.toContain(home);
     expect(stderr).not.toContain(home.replaceAll("\\", "/"));
   });
@@ -577,7 +801,7 @@ describe("agentyear CLI E2E", () => {
     },
   );
 
-  it("runs keep --dry-run, keep --yes --hook, snapshot --quiet, recovers pruned sessions from ledger, and reverts cleanly on --uninstall", async () => {
+  it("runs keep --dry-run, keep --yes --raise-retention, snapshot --quiet, recovers pruned sessions from ledger, and reverts cleanly on --uninstall", async () => {
     const tempHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-m4-cli-"));
     tempDirs.push(tempHome);
 
@@ -614,6 +838,7 @@ describe("agentyear CLI E2E", () => {
           isTTY: false,
           now: new Date("2026-12-06T20:00:00.000Z"),
           hostTimeZone: "UTC",
+          hookLauncher: installedLauncher,
         },
         getStdout: () => stdoutBuf,
         getStderr: () => stderrBuf,
@@ -622,14 +847,14 @@ describe("agentyear CLI E2E", () => {
 
     // 1. Dry-run plans edits without modifying settings.json
     const dryRun = makeIo();
-    expect(await runCli(["keep", "--dry-run", "--hook"], dryRun.io)).toBe(0);
+    expect(await runCli(["keep", "--dry-run", "--raise-retention"], dryRun.io)).toBe(0);
     expect(dryRun.getStdout()).toContain("Dry run complete");
     const afterDryRun = JSON.parse(await readFile(claudeSettingsPath, "utf8")) as Record<string, unknown>;
     expect(afterDryRun["cleanupPeriodDays"]).toBe(30);
 
-    // 2. Apply keep --yes --hook and archive fixtures into ledger
+    // 2. Apply keep --yes --raise-retention (the hook is on by default) and archive fixtures into ledger
     const apply = makeIo();
-    expect(await runCli(["keep", "--yes", "--hook"], apply.io)).toBe(0);
+    expect(await runCli(["keep", "--yes", "--raise-retention"], apply.io)).toBe(0);
     expect(apply.getStdout()).toContain("Ledger snapshot: +");
     const afterKeep = JSON.parse(await readFile(claudeSettingsPath, "utf8")) as Record<string, unknown>;
     expect(afterKeep["cleanupPeriodDays"]).toBe(365);
@@ -672,7 +897,95 @@ describe("agentyear CLI E2E", () => {
     expect(reportAfter.sessionCount).toBe(report.sessionCount);
   });
 
-  async function createKeepFixture() {
+  it("keeps a malformed settings file's contents out of the parse error", async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "agentyear-badjson-"));
+    tempDirs.push(home);
+    await mkdir(path.join(home, ".claude"), { recursive: true });
+    const settings = JSON.stringify(
+      { hooks: { SessionEnd: [{ hooks: [{ type: "command", command: "X" }] }] } },
+      null,
+      2,
+    ).replace('"X"', "position 21 tok_7f3a9c");
+    await writeFile(path.join(home, ".claude", "settings.json"), settings);
+    let output = "";
+    const write = (text: string) => {
+      output += text;
+    };
+
+    const exitCode = await runCli(["keep", "--dry-run", "--hook"], {
+      env: { AGENTYEAR_HOME: path.join(home, "agentyear") },
+      homeDir: home,
+      stdout: write,
+      stderr: write,
+      isTTY: false,
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("agentyear: Invalid JSON in settings file");
+    expect(output).not.toContain("tok_7f3a9c");
+    expect(output).not.toContain(" at line");
+  });
+
+  it("previews keep --hook without printing the user's existing hook commands", async () => {
+    const secretToken = "sk-fake-agentyear-secret-4b1d";
+    const fixture = await createKeepFixture({
+      cleanupPeriodDays: 30,
+      hooks: {
+        SessionEnd: [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: `curl -s https://hooks.example.test/end?token=${secretToken}`,
+              },
+              { type: "command", command: `notify --key ${secretToken}` },
+            ],
+          },
+          {
+            hooks: [
+              {
+                type: "http",
+                url: "https://hooks.example.test/session",
+                headers: { Authorization: `Bearer ${secretToken}` },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const prompts: string[] = [];
+    const runs = [
+      { argv: ["keep", "--dry-run", "--hook"], ctx: fixture.makeIo() },
+      {
+        argv: ["keep", "--hook"],
+        ctx: fixture.makeIo({
+          isTTY: true,
+          confirm: async (prompt) => {
+            prompts.push(prompt);
+            return false;
+          },
+        }),
+      },
+    ];
+
+    for (const { argv, ctx } of runs) {
+      expect(await runCli(argv, ctx.io)).toBe(0);
+      const output = ctx.getStdout() + ctx.getStderr();
+      expect(output).not.toContain(secretToken);
+      expect(output).not.toContain("hooks.example.test");
+      expect(output).not.toContain("Authorization");
+      expect(output).toContain('{"existingHooks":3}');
+      expect(output).toContain("snapshot --quiet");
+    }
+    expect(prompts).toEqual(["Apply these settings changes?"]);
+    const settings = JSON.stringify(await fixture.readClaudeSettings());
+    expect(settings).toContain(secretToken);
+    expect(settings).not.toContain("snapshot --quiet");
+  });
+
+  async function createKeepFixture(
+    claudeSettings: Record<string, unknown> = { cleanupPeriodDays: 30, theme: "dark" },
+  ) {
     const tempHome = await mkdtemp(path.join(os.tmpdir(), "agentyear-keep-nontty-"));
     tempDirs.push(tempHome);
 
@@ -683,7 +996,7 @@ describe("agentyear CLI E2E", () => {
     const claudeSettingsPath = path.join(claudeDir, "settings.json");
     await writeFile(
       claudeSettingsPath,
-      `${JSON.stringify({ cleanupPeriodDays: 30, theme: "dark" }, null, 2)}\n`,
+      `${JSON.stringify(claudeSettings, null, 2)}\n`,
       "utf8",
     );
     await writeFile(
@@ -705,6 +1018,7 @@ describe("agentyear CLI E2E", () => {
       readonly isTTY?: boolean;
       readonly isStdinTTY?: boolean;
       readonly confirm?: (prompt: string) => Promise<boolean>;
+      readonly hookLauncher?: HookLauncher;
     }) => {
       let stdoutBuf = "";
       let stderrBuf = "";
@@ -731,6 +1045,7 @@ describe("agentyear CLI E2E", () => {
           confirm: overrides?.confirm,
           now: new Date("2026-12-06T20:00:00.000Z"),
           hostTimeZone: "UTC",
+          hookLauncher: overrides?.hookLauncher ?? installedLauncher,
         },
         getStdout: () => stdoutBuf,
         getStderr: () => stderrBuf,
@@ -740,20 +1055,62 @@ describe("agentyear CLI E2E", () => {
     const readClaudeSettings = async () =>
       JSON.parse(await readFile(claudeSettingsPath, "utf8")) as Record<string, unknown>;
 
-    return { tempHome, makeIo, readClaudeSettings };
+    return { tempHome, claudeSettingsPath, makeIo, readClaudeSettings };
   }
 
-  it("exits 2 on non-interactive keep without --yes, keeps settings unchanged, and still snapshots the ledger", async () => {
+  it("asks npm for the global root once per keep --hook, so the preview shows the hook it writes", async () => {
+    const fixture = await createKeepFixture();
+    let lookups = 0;
+    const run = fixture.makeIo({
+      hookLauncher: { ...installedLauncher, globalRoot: async () => (lookups++ === 0 ? globalRoot : null) },
+    });
+
+    expect(await runCli(["keep", "--yes", "--hook"], run.io)).toBe(0);
+    expect(lookups).toBe(1);
+    expect(run.getStdout()).toContain('Install Claude Code SessionEnd hook "<node> <agentyear>/dist/cli.js snapshot --quiet"');
+    const settings = (await fixture.readClaudeSettings()) as { hooks: { SessionEnd: { hooks: { args?: string[] }[] }[] } };
+    expect(settings.hooks.SessionEnd[0]!.hooks[0]!.args).toHaveLength(3);
+  });
+
+  it("recognizes and masks an agentyear hook in the preview whatever its shell field or home path", async () => {
+    const fixture = await createKeepFixture();
+    const privateHome = path.join(fixture.tempHome, "private home-marker", ".agentyear");
+    await writeFile(
+      fixture.claudeSettingsPath,
+      JSON.stringify({
+        cleanupPeriodDays: 30,
+        hooks: {
+          SessionEnd: [{
+            hooks: [{
+              type: "command",
+              command: `npx --prefer-offline --yes --prefix '${privateHome}' agentyear@0.1.3 snapshot --quiet`,
+              shell: "bash",
+            }],
+          }],
+        },
+      }),
+      "utf8",
+    );
+
+    const run = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run", "--hook"], run.io)).toBe(0);
+    expect(run.getStdout()).toContain("Replace the existing agentyear SessionEnd hook");
+    expect(run.getStdout()).not.toContain("home-marker");
+  });
+
+  it("exits 2 on non-interactive keep without --yes, plans only the hook by default, keeps settings unchanged, and still snapshots the ledger", async () => {
     const fixture = await createKeepFixture();
     const run = fixture.makeIo();
 
     expect(await runCli(["keep"], run.io)).toBe(2);
     expect(run.getStdout()).toContain("Planned settings changes:");
-    expect(run.getStdout()).toContain("cleanupPeriodDays");
+    expect(run.getStdout()).toContain("SessionEnd hook");
+    expect(run.getStdout()).not.toContain("cleanupPeriodDays");
+    expect(run.getStdout()).not.toContain("keeps full transcripts");
     expect(run.getStdout()).toContain("Ledger snapshot: +1 added");
     expect(run.getStderr()).toContain("Not applied");
     expect(run.getStderr()).toContain("npx agentyear keep --yes");
-    expect(run.getStderr()).not.toContain("--hook");
+    expect(run.getStderr()).not.toContain("--raise-retention");
     expect(run.getStderr()).not.toContain(fixture.tempHome);
     expect(await fixture.readClaudeSettings()).toEqual({
       cleanupPeriodDays: 30,
@@ -778,19 +1135,19 @@ describe("agentyear CLI E2E", () => {
     });
   });
 
-  it("exits 2 on non-interactive keep --hook without --yes and names --yes --hook on stderr", async () => {
+  it("exits 2 on non-interactive keep --raise-retention without --yes and names --yes --raise-retention on stderr", async () => {
     const fixture = await createKeepFixture();
     const run = fixture.makeIo();
 
-    expect(await runCli(["keep", "--hook"], run.io)).toBe(2);
+    expect(await runCli(["keep", "--raise-retention"], run.io)).toBe(2);
     expect(run.getStderr()).toContain("Not applied");
-    expect(run.getStderr()).toContain("npx agentyear keep --yes --hook");
+    expect(run.getStderr()).toContain("npx agentyear keep --yes --raise-retention");
     const settings = await fixture.readClaudeSettings();
     expect(settings["cleanupPeriodDays"]).toBe(30);
     expect(settings["hooks"]).toBeUndefined();
   });
 
-  it("applies settings with --yes, exits 0 when nothing is planned, and still exits 2 when only --hook is planned", async () => {
+  it("applies the default hook with --yes, exits 0 when nothing is planned, and still exits 2 when only retention is planned", async () => {
     const fixture = await createKeepFixture();
 
     const declined = fixture.makeIo({ isTTY: true, confirm: async () => false });
@@ -804,21 +1161,72 @@ describe("agentyear CLI E2E", () => {
     const applied = fixture.makeIo();
     expect(await runCli(["keep", "--yes"], applied.io)).toBe(0);
     expect(applied.getStderr()).toBe("");
-    expect(await fixture.readClaudeSettings()).toEqual({
-      cleanupPeriodDays: 365,
-      theme: "dark",
-    });
+    const afterApply = await fixture.readClaudeSettings();
+    expect(afterApply["cleanupPeriodDays"]).toBe(30);
+    expect(afterApply["theme"]).toBe("dark");
+    expect(JSON.stringify(afterApply["hooks"])).toContain("snapshot\",\"--quiet");
 
+    // --hook is the default now but still accepted for older instructions.
     const nothingPlanned = fixture.makeIo();
-    expect(await runCli(["keep"], nothingPlanned.io)).toBe(0);
+    expect(await runCli(["keep", "--hook"], nothingPlanned.io)).toBe(0);
     expect(nothingPlanned.getStdout()).toContain("No external settings changes needed.");
     expect(nothingPlanned.getStderr()).toBe("");
 
-    const hookOnly = fixture.makeIo();
-    expect(await runCli(["keep", "--hook"], hookOnly.io)).toBe(2);
-    expect(hookOnly.getStderr()).toContain("Not applied");
-    expect(hookOnly.getStderr()).toContain("npx agentyear keep --yes --hook");
-    expect((await fixture.readClaudeSettings())["hooks"]).toBeUndefined();
+    const retentionOnly = fixture.makeIo();
+    expect(await runCli(["keep", "--raise-retention"], retentionOnly.io)).toBe(2);
+    expect(retentionOnly.getStderr()).toContain("Not applied");
+    expect(retentionOnly.getStderr()).toContain("npx agentyear keep --yes --raise-retention");
+    expect((await fixture.readClaudeSettings())["cleanupPeriodDays"]).toBe(30);
+  });
+
+  it("keeps retention opt-in with a Claude Code transcript warning, warns when --no-hook leaves nothing protected, and --uninstall reverts only the hook", async () => {
+    const fixture = await createKeepFixture();
+    const claudeSettingsPath = path.join(fixture.tempHome, "claude-config", "settings.json");
+    const t3SettingsPath = path.join(fixture.tempHome, "empty-t3", "userdata", "settings.json");
+    await mkdir(path.dirname(t3SettingsPath), { recursive: true });
+    const t3SettingsText = `${JSON.stringify({ usageHistoryRetentionDays: 30 }, null, 2)}\n`;
+    await writeFile(t3SettingsPath, t3SettingsText, "utf8");
+
+    const retentionPlan = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run", "--raise-retention"], retentionPlan.io)).toBe(0);
+    expect(retentionPlan.getStdout()).toContain("cleanupPeriodDays");
+    expect(retentionPlan.getStdout()).toContain("usageHistoryRetentionDays");
+    expect(retentionPlan.getStdout()).toContain("keeps full transcripts");
+
+    const defaultPlan = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run"], defaultPlan.io)).toBe(0);
+    expect(defaultPlan.getStdout()).toContain("SessionEnd hook");
+    expect(defaultPlan.getStdout()).not.toContain("cleanupPeriodDays");
+    expect(defaultPlan.getStdout()).not.toContain("usageHistoryRetentionDays");
+    expect(defaultPlan.getStdout()).not.toContain("keeps full transcripts");
+    expect(defaultPlan.getStdout()).not.toContain("Without the hook");
+
+    const noHookPlan = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run", "--no-hook"], noHookPlan.io)).toBe(0);
+    expect(noHookPlan.getStdout()).toContain("No external settings changes needed.");
+    expect(noHookPlan.getStdout()).toContain("Without the hook, only the sessions on disk now are saved");
+
+    const applied = fixture.makeIo();
+    expect(await runCli(["keep", "--yes"], applied.io)).toBe(0);
+    expect(applied.getStdout()).toContain("Applied 1 settings change(s). Ledger snapshot: +1 added");
+    const afterKeep = await fixture.readClaudeSettings();
+    expect(afterKeep["cleanupPeriodDays"]).toBe(30);
+    expect(JSON.stringify(afterKeep["hooks"])).toContain("snapshot\",\"--quiet");
+    expect(await readFile(t3SettingsPath, "utf8")).toBe(t3SettingsText);
+
+    const uninstall = fixture.makeIo();
+    expect(await runCli(["keep", "--uninstall"], uninstall.io)).toBe(0);
+    expect(uninstall.getStdout()).toContain("reverted 1 change(s) (including Claude Code hook)");
+    expect(await fixture.readClaudeSettings()).toEqual({ cleanupPeriodDays: 30, theme: "dark" });
+    expect(await readFile(t3SettingsPath, "utf8")).toBe(t3SettingsText);
+
+    // T3 Code's retention covers usage numbers, not transcripts, so a T3-only plan carries no transcript warning.
+    await writeFile(claudeSettingsPath, `${JSON.stringify({ cleanupPeriodDays: 365 })}\n`, "utf8");
+    const t3OnlyPlan = fixture.makeIo();
+    expect(await runCli(["keep", "--dry-run", "--raise-retention", "--no-hook"], t3OnlyPlan.io)).toBe(0);
+    expect(t3OnlyPlan.getStdout()).toContain("usageHistoryRetentionDays");
+    expect(t3OnlyPlan.getStdout()).not.toContain("cleanupPeriodDays");
+    expect(t3OnlyPlan.getStdout()).not.toContain("keeps full transcripts");
   });
 
   it("reports scan warnings on stderr without raw filesystem paths, and stays silent for --json and snapshot --quiet", async () => {
@@ -926,7 +1334,7 @@ describe("agentyear CLI E2E", () => {
         now: new Date("2026-12-06T12:00:00Z"),
         hostTimeZone: "UTC",
         keepAlive: false,
-        openUrl: (url) => {
+        openLaunchFile: (url) => {
           openedUrls.push(url);
         },
       });
@@ -1046,7 +1454,7 @@ describe("agentyear CLI E2E", () => {
   it("hints at available years when history exists only in other years", async () => {
     const openedUrls: string[] = [];
     const ctx = await createFixtureIo({
-      openUrl: (url) => {
+      openLaunchFile: (url) => {
         openedUrls.push(url);
       },
     });
@@ -1097,7 +1505,7 @@ describe("agentyear CLI E2E", () => {
       isTTY: false,
       now: new Date("2026-12-06T12:00:00Z"),
       hostTimeZone: "UTC",
-      openUrl: (url) => {
+      openLaunchFile: (url) => {
         ledgerOpened.push(url);
       },
     });

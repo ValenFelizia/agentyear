@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { aggregateRecap } from "../../src/domain/aggregate.js";
@@ -12,6 +14,7 @@ import {
   type DetachedStudioOptions,
   type StudioServerHandle,
 } from "../../src/studio/server.js";
+import { openStudioSession } from "./session.js";
 
 const handles: StudioServerHandle[] = [];
 const builtTemplate = new URL("../../dist/studio/template.html", import.meta.url);
@@ -65,7 +68,6 @@ function createSampleReport(): RecapReport {
         activeDurationMs: 1_200_000,
         behavior: {
           toolCalls: { Read: 5, Bash: 3, CustomProbe: 1 },
-          durationMs: 2_700_000,
           messageCount: 12,
           peakLocalHour: 14,
         },
@@ -98,10 +100,12 @@ function getWithHost(
   });
 }
 
+const LAUNCH_URL_PATTERN = /^http:\/\/127\.0\.0\.1:(\d+)\/\?token=[A-Za-z0-9_-]{43}$/;
+
 describe("studio loopback server E2E", () => {
   it.skipIf(!existsSync(builtTemplate))("ships a self-contained studio with valid scripts and embedded fonts", async () => {
     const html = await readFile(builtTemplate, "utf8");
-    expect(html).not.toMatch(/\/\*@(fonts|duration)\*\//);
+    expect(html).not.toMatch(/\/\*@(fonts|duration|providers|card-renderer)\*\//);
     const externalUrls = [...html.matchAll(/https?:\/\/[^\s"'<>]+/gi)].map(([url]) => url);
     expect(externalUrls.sort()).toEqual([
       "https://github.com/ValenFelizia/agentyear",
@@ -139,9 +143,10 @@ describe("studio loopback server E2E", () => {
     const handle = await startStudioServer({ report });
     handles.push(handle);
 
+    const studioFetch = await openStudioSession(handle.url);
     const [htmlRes, apiRes] = await Promise.all([
-      fetch(`${handle.url}/`),
-      fetch(`${handle.url}/api/recap.json`),
+      studioFetch("/"),
+      studioFetch("/api/recap.json"),
     ]);
     expect(htmlRes.status).toBe(200);
     expect(apiRes.status).toBe(200);
@@ -186,7 +191,7 @@ describe("studio loopback server E2E", () => {
     expect(altText).not.toContain("$");
   });
 
-  it("serves studio HTML and exact RecapReport JSON on 127.0.0.1 with no-store headers, 404/405 handling, and clean shutdown", async () => {
+  it("serves studio HTML and RecapReport JSON on 127.0.0.1 with no-store headers, 404/405 handling, and clean shutdown", async () => {
     const report = createSampleReport();
     const customHtml = "<!doctype html><html><body>agentyear-test-studio</body></html>";
     const handle = await startStudioServer({
@@ -195,30 +200,31 @@ describe("studio loopback server E2E", () => {
     });
     handles.push(handle);
 
-    expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(handle.url).toMatch(LAUNCH_URL_PATTERN);
     expect(handle.port).toBeGreaterThan(0);
-    expect(handle.url).toBe(`http://127.0.0.1:${handle.port}`);
+    expect(LAUNCH_URL_PATTERN.exec(handle.url)?.[1]).toBe(String(handle.port));
+    const studioFetch = await openStudioSession(handle.url);
 
-    const rootRes = await fetch(`${handle.url}/`);
+    const rootRes = await studioFetch("/");
     expect(rootRes.status).toBe(200);
     expect(rootRes.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(rootRes.headers.get("cache-control")).toBe("no-store");
     expect(await rootRes.text()).toBe(customHtml);
 
-    const indexRes = await fetch(`${handle.url}/index.html`);
+    const indexRes = await studioFetch("/index.html");
     expect(indexRes.status).toBe(200);
     expect(indexRes.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(indexRes.headers.get("cache-control")).toBe("no-store");
     expect(await indexRes.text()).toBe(customHtml);
 
-    const apiRes = await fetch(`${handle.url}/api/recap.json`);
+    const apiRes = await studioFetch("/api/recap.json");
     expect(apiRes.status).toBe(200);
     expect(apiRes.headers.get("content-type")).toBe(
       "application/json; charset=utf-8",
     );
     expect(apiRes.headers.get("cache-control")).toBe("no-store");
     const payload = (await apiRes.json()) as RecapReport;
-    expect(payload).toEqual(report);
+    expect(payload).toMatchObject(report);
     expect(payload.persona).toMatchObject({
       id: "loyalist",
       line: "claude-sonnet-4-5 wrote 100% of your output.",
@@ -232,7 +238,7 @@ describe("studio loopback server E2E", () => {
       { name: "CustomProbe", calls: 1 },
     ]);
 
-    const missingRes = await fetch(`${handle.url}/missing`);
+    const missingRes = await studioFetch("/missing");
     expect(missingRes.status).toBe(404);
     expect(missingRes.headers.get("content-type")).toBe(
       "application/json; charset=utf-8",
@@ -240,9 +246,7 @@ describe("studio loopback server E2E", () => {
     expect(missingRes.headers.get("cache-control")).toBe("no-store");
     expect(await missingRes.json()).toEqual({ error: "Not Found" });
 
-    const methodRes = await fetch(`${handle.url}/api/recap.json`, {
-      method: "POST",
-    });
+    const methodRes = await studioFetch("/api/recap.json", { method: "POST" });
     expect(methodRes.status).toBe(405);
     expect(methodRes.headers.get("content-type")).toBe(
       "application/json; charset=utf-8",
@@ -255,7 +259,25 @@ describe("studio loopback server E2E", () => {
     // Subsequent close calls remain idempotent.
     await handle.close();
 
-    await expect(fetch(`${handle.url}/api/recap.json`)).rejects.toThrow();
+    await expect(studioFetch("/api/recap.json")).rejects.toThrow();
+  });
+
+  it("does not let requests without the session cookie keep an idle Studio alive", async () => {
+    const handle = await startStudioServer({
+      report: createSampleReport(),
+      idleTimeoutMs: 150,
+      templateHtml: "<!doctype html><title>idle-auth-test</title>",
+    });
+    handles.push(handle);
+    const studioFetch = await openStudioSession(handle.url);
+    const origin = new URL(handle.url).origin;
+
+    for (let i = 0; i < 8; i += 1) {
+      await fetch(`${origin}/api/recap.json`).then((res) => res.text()).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    await expect(studioFetch("/api/recap.json")).rejects.toThrow();
   });
 
   it("closes automatically after idleTimeoutMs expires", async () => {
@@ -267,13 +289,14 @@ describe("studio loopback server E2E", () => {
     });
     handles.push(handle);
 
-    const firstRes = await fetch(`${handle.url}/api/recap.json`);
+    const studioFetch = await openStudioSession(handle.url);
+    const firstRes = await studioFetch("/api/recap.json");
     expect(firstRes.status).toBe(200);
     await firstRes.text();
 
     await new Promise((resolve) => setTimeout(resolve, 200));
 
-    await expect(fetch(`${handle.url}/api/recap.json`)).rejects.toThrow();
+    await expect(studioFetch("/api/recap.json")).rejects.toThrow();
   });
 
   it.skipIf(!existsSync(builtDetached) || !existsSync(builtServer))(
@@ -289,15 +312,30 @@ describe("studio loopback server E2E", () => {
         report,
         idleTimeoutMs: 400,
         templateHtml: "<!doctype html><title>detached-idle-test</title>",
+        guess: { time: "morning", model: "opus", agent: "skip" },
       });
 
       try {
-        expect(handle.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+        expect(handle.url).toMatch(LAUNCH_URL_PATTERN);
         expect(handle.pid).toBeGreaterThan(0);
 
-        const res = await fetch(`${handle.url}/api/recap.json`);
+        const studioFetch = await openStudioSession(handle.url);
+        const res = await studioFetch("/api/recap.json");
         expect(res.status).toBe(200);
-        expect((await res.json()) as RecapReport).toEqual(report);
+        const payload = (await res.json()) as RecapReport & {
+          studioQuiz: {
+            guess: { time: string; model: string; agent: string };
+            questions: { id: string; answer: string }[];
+          };
+        };
+        expect(payload).toMatchObject(report);
+        expect(payload.studioQuiz).toMatchObject({
+          guess: { time: "morning", model: "opus", agent: "skip" },
+          questions: [
+            { id: "time", answer: "afternoon" },
+            { id: "model", answer: "sonnet" },
+          ],
+        });
 
         const deadline = Date.now() + 5_000;
         let stopped = false;
@@ -311,7 +349,7 @@ describe("studio loopback server E2E", () => {
           }
         }
         expect(stopped).toBe(true);
-        await expect(fetch(`${handle.url}/api/recap.json`)).rejects.toThrow();
+        await expect(studioFetch("/api/recap.json")).rejects.toThrow();
       } finally {
         try {
           process.kill(handle.pid);
@@ -322,14 +360,6 @@ describe("studio loopback server E2E", () => {
     },
     10_000,
   );
-
-  it("refuses to launch non-loopback URLs in openBrowser", () => {
-    expect(() => openBrowser("https://example.com")).toThrow(/127\.0\.0\.1/);
-    expect(() => openBrowser("http://0.0.0.0:3000")).toThrow(/127\.0\.0\.1/);
-    expect(() => openBrowser("http://127.0.0.1:3000 & calc")).toThrow(
-      /Invalid studio URL/,
-    );
-  });
 
   it("rejects requests whose Host header is not the exact bound loopback origin", async () => {
     const handle = await startStudioServer({
@@ -347,29 +377,121 @@ describe("studio loopback server E2E", () => {
       expect(localhostAlias.status).toBe(403);
     }
 
-    const html = await getWithHost(handle.port, "/", `127.0.0.1:${handle.port}`);
+    const studioFetch = await openStudioSession(handle.url);
+    const html = await studioFetch("/");
     expect(html.status).toBe(200);
-    expect(html.headers["x-content-type-options"]).toBe("nosniff");
-    expect(html.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(html.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(html.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
 
-    const api = await getWithHost(handle.port, "/api/recap.json", `127.0.0.1:${handle.port}`);
+    const api = await studioFetch("/api/recap.json");
     expect(api.status).toBe(200);
-    expect(api.headers["x-content-type-options"]).toBe("nosniff");
+    expect(api.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
-  it("rejects studio URLs with paths, whitespace, or out-of-range ports in openBrowser", () => {
-    expect(() => openBrowser("http://127.0.0.1:3000/%COMSPEC%")).toThrow(
-      /Invalid studio URL/,
-    );
-    expect(() => openBrowser("http://127.0.0.1:3000/a b")).toThrow(
-      /Invalid studio URL/,
-    );
-    expect(() => openBrowser("http://127.0.0.1:3000/?q=1")).toThrow(
-      /Invalid studio URL/,
-    );
-    expect(() => openBrowser("http://127.0.0.1:0")).toThrow(/Invalid studio URL/);
-    expect(() => openBrowser("http://127.0.0.1:65536")).toThrow(
-      /Invalid studio URL/,
+  it("serves no page or recap to a request without the launch secret", async () => {
+    const report = createSampleReport();
+    const handle = await startStudioServer({
+      report,
+      templateHtml: "<!doctype html><title>secret-test</title>",
+    });
+    handles.push(handle);
+    const origin = `http://127.0.0.1:${handle.port}`;
+    const wrongToken = "A".repeat(43);
+    const cookieName = `agentyear_studio_${handle.port}`;
+
+    const denied: Response[] = await Promise.all([
+      fetch(`${origin}/`),
+      fetch(`${origin}/index.html`),
+      fetch(`${origin}/api/recap.json`),
+      fetch(`${origin}/?token=${wrongToken}`, { redirect: "manual" }),
+      fetch(`${origin}/?token=`, { redirect: "manual" }),
+      fetch(`${origin}/api/recap.json`, { headers: { Cookie: `${cookieName}=${wrongToken}` } }),
+      fetch(`${origin}/api/recap.json?token=${new URL(handle.url).searchParams.get("token")}`),
+    ]);
+    for (const res of denied) {
+      expect(res.status).toBe(404);
+      expect(res.headers.get("set-cookie")).toBeNull();
+      const body = await res.text();
+      expect(JSON.parse(body)).toEqual({ error: "Not Found" });
+      expect(body).not.toContain(report.topTools[0]!.name);
+    }
+
+    const studioFetch = await openStudioSession(handle.url);
+    const granted = await studioFetch("/api/recap.json");
+    expect(granted.status).toBe(200);
+    expect((await granted.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object), studioApiCost: expect.any(Object), studioPlans: expect.any(Object) });
+  });
+
+  it("redeems the launch link once for a separate session cookie", async () => {
+    const report = createSampleReport();
+    const handle = await startStudioServer({
+      report,
+      templateHtml: "<!doctype html><title>single-use-test</title>",
+    });
+    handles.push(handle);
+    const token = new URL(handle.url).searchParams.get("token")!;
+
+    const launch = await fetch(handle.url, { redirect: "manual" });
+    expect(launch.status).toBe(303);
+    expect(launch.headers.get("set-cookie")).toMatch(/; HttpOnly; SameSite=Lax; Path=\/$/);
+    const cookie = (launch.headers.get("set-cookie") ?? "").split(";")[0]!;
+    expect(cookie.slice(cookie.indexOf("=") + 1)).not.toBe(token);
+
+    const replay = await fetch(handle.url, { redirect: "manual" });
+    expect(replay.status).toBe(404);
+    expect(replay.headers.get("set-cookie")).toBeNull();
+    expect(await replay.text()).not.toContain(report.topTools[0]!.name);
+
+    const reopened = await fetch(handle.url, { headers: { Cookie: cookie } });
+    expect(reopened.status).toBe(200);
+    expect(await reopened.text()).toContain("single-use-test");
+
+    const api = await fetch(`${new URL(handle.url).origin}/api/recap.json`, {
+      headers: { Cookie: cookie },
+    });
+    expect(api.status).toBe(200);
+    expect((await api.json()) as RecapReport).toEqual({ ...report, studioNames: expect.any(Object), studioApiCost: expect.any(Object), studioPlans: expect.any(Object) });
+  });
+
+  it("writes a private launch file that redirects to the link and is deleted once redeemed", async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "agentyear-launch-"));
+    try {
+      const launchDir = path.join(home, "studio");
+      const handle = await startStudioServer({
+        report: createSampleReport(),
+        templateHtml: "<!doctype html><title>launch-file-test</title>",
+        launchDir,
+      });
+      handles.push(handle);
+
+      const launchFile = handle.launchFile!;
+      expect(path.dirname(launchFile)).toBe(launchDir);
+      const page = await readFile(launchFile, "utf8");
+      expect(page).toContain(`location.replace(${JSON.stringify(handle.url)})`);
+      expect(page).toContain(`<meta http-equiv="refresh" content="0;url=${handle.url}">`);
+      // Windows has no POSIX modes; the file inherits the user profile's ACLs instead.
+      if (process.platform !== "win32") {
+        expect((await stat(launchDir)).mode & 0o777).toBe(0o700);
+        expect((await stat(launchFile)).mode & 0o777).toBe(0o600);
+      }
+
+      await openStudioSession(handle.url);
+      expect(existsSync(launchFile)).toBe(false);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("opens only a launch file, never the secret link itself", () => {
+    const launchUrl = `http://127.0.0.1:3000/?token=${"A".repeat(43)}`;
+    expect(() => openBrowser(launchUrl)).toThrow(/Invalid studio launch file/);
+    expect(() => openBrowser(`file://${launchUrl}`)).toThrow(/Invalid studio launch file/);
+    for (const url of ["https://example.com/x.html", "http://127.0.0.1:3000 & calc.html"]) {
+      expect(() => openBrowser(url)).toThrow(/Invalid studio launch file/);
+    }
+    expect(() => openBrowser("launch-abc.html")).toThrow(/Invalid studio launch file/);
+    expect(() => openBrowser(path.resolve("launch-abc.exe"))).toThrow(
+      /Invalid studio launch file/,
     );
   });
 
@@ -384,6 +506,7 @@ describe("studio loopback server E2E", () => {
     height: number;
     title: string;
     type: string;
+    value: string;
     readonly dataset: Record<string, string>;
     readonly attributes: Map<string, string>;
     readonly styleProps: Map<string, string>;
@@ -410,14 +533,15 @@ describe("studio loopback server E2E", () => {
     return node.children.map(collectText).join("");
   };
 
-  const runStudioPage = async (report: RecapReport) => {
+  const runStudioPage = async (report: RecapReport, plansFile?: string) => {
     const templateHtml = existsSync(builtTemplate)
       ? await readFile(builtTemplate, "utf8")
       : undefined;
-    const handle = await startStudioServer({ report, templateHtml });
+    const handle = await startStudioServer({ report, templateHtml, plansFile });
     handles.push(handle);
 
-    const htmlRes = await fetch(`${handle.url}/`);
+    const studioFetch = await openStudioSession(handle.url);
+    const htmlRes = await studioFetch("/");
     expect(htmlRes.status).toBe(200);
     const html = await htmlRes.text();
 
@@ -425,6 +549,12 @@ describe("studio loopback server E2E", () => {
     const drawnTexts: { text: string; font: string }[] = [];
     const drawnRoundRects: { x: number; y: number; w: number; h: number; fillStyle: string }[] = [];
     const drawnFillRects: { x: number; w: number; h: number; fillStyle: string }[] = [];
+    // Filled paths with the horizontal extent of their points, and strokes drawn with a dash.
+    const drawnPaths: { minX: number; maxX: number; points: number; fillStyle: string }[] = [];
+    const drawnStrokes: { strokeStyle: string; dashed: boolean }[] = [];
+    let pathXs: number[] = [];
+    let lineDash: number[] = [];
+    const savedDashes: number[][] = [];
     const openedUrls: string[] = [];
     const canvasCtx: Record<string, unknown> = {
       fillStyle: "",
@@ -435,21 +565,50 @@ describe("studio loopback server E2E", () => {
       textBaseline: "alphabetic",
       lineWidth: 1,
       lineCap: "butt",
+      createLinearGradient: () => {
+        const colors = new Set<string>();
+        return {
+          addColorStop: (_offset: number, color: string) => colors.add(color),
+          toString: () => [...colors].join(" "),
+        };
+      },
       fillRect: (x: number, _y: number, w: number, h: number) => {
         drawnFillRects.push({ x, w, h, fillStyle: String(canvasCtx.fillStyle) });
       },
-      beginPath: () => {},
+      beginPath: () => {
+        pathXs = [];
+      },
       roundRect: (x: number, y: number, w: number, h: number) => {
         drawnRoundRects.push({ x, y, w, h, fillStyle: String(canvasCtx.fillStyle) });
       },
       arc: () => {},
-      fill: () => {},
-      stroke: () => {},
-      moveTo: () => {},
-      lineTo: () => {},
+      fill: () => {
+        if (pathXs.length > 0) {
+          drawnPaths.push({
+            minX: Math.min(...pathXs),
+            maxX: Math.max(...pathXs),
+            points: new Set(pathXs).size,
+            fillStyle: String(canvasCtx.fillStyle),
+          });
+        }
+      },
+      stroke: () => {
+        drawnStrokes.push({ strokeStyle: String(canvasCtx.strokeStyle), dashed: lineDash.length > 0 });
+      },
+      setLineDash: (dash: number[]) => {
+        lineDash = dash;
+      },
+      clip: () => {},
+      moveTo: (x: number) => pathXs.push(x),
+      lineTo: (x: number) => pathXs.push(x),
+      bezierCurveTo: (_c1x: number, _c1y: number, _c2x: number, _c2y: number, x: number) => pathXs.push(x),
       closePath: () => {},
-      save: () => {},
-      restore: () => {},
+      save: () => {
+        savedDashes.push(lineDash);
+      },
+      restore: () => {
+        lineDash = savedDashes.pop() ?? [];
+      },
       translate: () => {},
       rotate: () => {},
       measureText: (str: string) => ({
@@ -481,6 +640,7 @@ describe("studio loopback server E2E", () => {
         height: 0,
         title: "",
         type: "",
+        value: "",
         dataset: {},
         attributes,
         styleProps,
@@ -559,7 +719,7 @@ describe("studio loopback server E2E", () => {
         fonts: { add: () => {} },
       },
       fetch: (input: string, init?: RequestInit) => {
-        const p = fetch(`${handle.url}${input}`, init);
+        const p = studioFetch(input, init);
         fetchPromises.push(p);
         return p;
       },
@@ -585,7 +745,17 @@ describe("studio loopback server E2E", () => {
     await Promise.all(fetchPromises);
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    return { elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, openedUrls };
+    const picker = elementsById.get("theme-picker")!;
+    const themeOptions = () =>
+      elementsById.get("theme-picker-field")!.hidden
+        ? []
+        : picker.children.flatMap((option) => (typeof option === "string" ? [] : [option.value]));
+    const pickTheme = (id: string) => {
+      picker.value = id;
+      for (const fn of picker.listeners.get("change") ?? []) fn();
+    };
+
+    return { html, elementsById, drawnCanvasStrings, drawnTexts, drawnRoundRects, drawnFillRects, drawnPaths, drawnStrokes, openedUrls, picker, themeOptions, pickTheme };
   };
 
   it("draws the longest stretch duration on the card", async () => {
@@ -596,6 +766,58 @@ describe("studio loopback server E2E", () => {
       longestStretch: { ...report.longestStretch, durationMs: 7 * 60_000 },
     });
     expect(drawnCanvasStrings.join("\n")).toContain("Longest stretch\n7m");
+  });
+
+  it("lists every qualifying note on What's on this card and marks the one the card shows", async () => {
+    const base = createSampleReport();
+    const restated = `You used 2 or more agents on 40 days. Quite the ensemble.`;
+    const shown = "Jun 12, your busiest day, ran 4× a typical one. What happened there?";
+    const page = await runStudioPage({
+      ...base,
+      notes: [
+        { id: "multi-agent-days", line: restated, value: 40, strength: 0.9, restates: base.persona.id },
+        { id: "peak-vs-typical", line: shown, value: 4, strength: 0.3 },
+      ],
+    });
+    expect(page.drawnCanvasStrings).toContain(shown);
+    expect(page.drawnCanvasStrings).not.toContain(restated);
+
+    page.elementsById.get("btn-whats-on-card")!.click();
+    const body = page.elementsById.get("privacy-body")!;
+    const rows = body.children.flatMap((row) =>
+      typeof row !== "string" && row.className === "row" ? [row.children.map(collectText)] : [],
+    );
+    expect(rows).toContainEqual(["Note", restated]);
+    expect(rows).toContainEqual(["Note · on this card", shown]);
+  });
+
+  it("drops a note that cites USD under Hide USD and shows the next qualifying note instead", async () => {
+    const base = createSampleReport();
+    // June's usage is worth $0.42 at API prices against a five-cent plan: 8.4× over.
+    const home = await mkdtemp(path.join(os.tmpdir(), "agentyear-roi-note-"));
+    const plansFile = path.join(home, "plans.json");
+    await writeFile(plansFile, JSON.stringify({ version: 1, plans: [{ planId: "claude-pro", months: ["2026-06"], monthlyUsd: 0.05 }] }));
+    const roi = "Claude Pro gave you 8.4× what it cost, at API prices.";
+    const peak = "Jun 12, your busiest day, ran 4× a typical one. What happened there?";
+    const page = await runStudioPage({
+      ...base,
+      notes: [{ id: "peak-vs-typical", line: peak, value: 4, strength: 0.3 }],
+    }, plansFile).finally(() => rm(home, { recursive: true, force: true }));
+    const privacyRows = () =>
+      page.elementsById.get("privacy-body")!.children.flatMap((row) =>
+        typeof row !== "string" && row.className === "row" ? [row.children.map(collectText)] : [],
+      );
+    expect(page.drawnCanvasStrings).toContain(roi);
+    page.elementsById.get("btn-whats-on-card")!.click();
+    expect(privacyRows()).toContainEqual(["Note · on this card", roi]);
+
+    page.drawnCanvasStrings.length = 0;
+    page.elementsById.get("btn-hide-usd")!.click();
+    expect(page.drawnCanvasStrings).toContain(peak);
+    expect(page.drawnCanvasStrings).not.toContain(roi);
+    page.elementsById.get("btn-whats-on-card")!.click();
+    expect(privacyRows()).toContainEqual(["Note · on this card", peak]);
+    expect(privacyRows().flat()).not.toContain(roi);
   });
 
   it("renders token breakdown below the card preview, respects Hide USD, and never double-counts reasoning", async () => {
@@ -854,6 +1076,34 @@ describe("studio loopback server E2E", () => {
   });
 
   it.skipIf(!existsSync(builtAggregate))(
+    "draws a dotted baseline, not outlines, under Numbers chart periods with missing agent history",
+    async () => {
+      const { createDemoReport } = (await import(demoHistoryModule.href)) as {
+        createDemoReport: (options?: { claudeHistoryFrom?: string }) => RecapReport;
+      };
+      const { elementsById, drawnCanvasStrings, drawnStrokes } = await runStudioPage(
+        createDemoReport({ claudeHistoryFrom: "2026-03-04" }),
+      );
+      for (const [button, label] of [
+        ["btn-view-numbers", "Horizontal weekly"],
+        ["btn-period-month", "Horizontal monthly"],
+        ["btn-story", "Story monthly"],
+        ["btn-period-week", "Story weekly"],
+      ] as const) {
+        drawnCanvasStrings.length = 0;
+        drawnStrokes.length = 0;
+        elementsById.get(button)!.click();
+        expect(drawnCanvasStrings, label).toContain("NO FULL HISTORY BEFORE MAR 4");
+        // No outline stands in for a period: the one stroke is the dotted baseline.
+        expect(drawnStrokes, label).toEqual([{ strokeStyle: "#77746e", dashed: true }]);
+        if (label === "Horizontal weekly") {
+          expect(drawnCanvasStrings).toContain("Highest observed day: 7.7M tokens on Apr 9, 1.4× your typical day.");
+        }
+      }
+    },
+  );
+
+  it.skipIf(!existsSync(builtAggregate))(
     "renders the Numbers card in Horizontal and Story formats, respects Hide USD, and omits zero cache-write legends",
     async () => {
       const { createDemoReport } = (await import(demoHistoryModule.href)) as {
@@ -861,45 +1111,63 @@ describe("studio loopback server E2E", () => {
       };
       const report = createDemoReport();
 
-      const { elementsById, drawnCanvasStrings, drawnFillRects, openedUrls } = await runStudioPage(report);
+      const { html, elementsById, drawnCanvasStrings, drawnPaths, openedUrls } = await runStudioPage(report);
+      for (const period of ["week", "month"]) {
+        expect(html).toMatch(new RegExp(`<button id="btn-period-${period}"[^>]*\\bdisabled\\b`));
+        expect(elementsById.get(`btn-period-${period}`)!.disabled).toBe(true);
+      }
       const numbersBtn = elementsById.get("btn-view-numbers")!;
       const storyBtn = elementsById.get("btn-story")!;
       const hideUsdBtn = elementsById.get("btn-hide-usd")!;
       const privacyBtn = elementsById.get("btn-whats-on-card")!;
       const privacyBody = elementsById.get("privacy-body")!;
-      const agentColors = { "Claude Code": "#d4a27f", Codex: "#e9e7e1", Antigravity: "#a397d6", OpenCode: "#86a9b8" };
+      const agentColors = { "Claude Code": "#d97757", Codex: "#7875f0", Antigravity: "#00b95c", OpenCode: "#a8a8a8" };
 
-      const assertNumbersCardDrawn = (strings: readonly string[]) => {
+      const assertNumbersCardDrawn = (strings: readonly string[], format: "horizontal" | "story") => {
         const joined = strings.join(" ");
         expect(strings).toContain("YOUR 2026 IN NUMBERS");
         expect(strings).toContain("1.35B");
         expect(joined).toContain("96% of what your agents read came from cache.");
         expect(joined).toContain("OpenCode handled 12% of the tokens for 3% of the bill.");
-        expect(joined).toContain("Read 35 tokens for every one written.");
         for (const label of Object.keys(agentColors)) {
           expect(strings).toContain(label);
         }
         expect(strings).toContain("WEEKLY PROCESSED TOKENS");
-        expect(strings).toContain("TOKENS BY TYPE");
         expect(strings).toContain("EST. USD");
+        expect(strings).toContain("npx agentyear");
+        expect(joined).not.toContain("Coverage:");
+        // Story keeps a primary and a secondary sentence; the rest stays in Horizontal.
+        const horizontalOnly = ["Read 35 tokens for every one written.", "7.7M tokens on Apr 9, 1.4× your typical day.", "TOKENS BY TYPE"];
+        for (const text of horizontalOnly) {
+          if (format === "horizontal") expect(joined).toContain(text);
+          else expect(joined).not.toContain(text);
+        }
       };
-      const weeklyBarXs = (color: string) =>
-        drawnFillRects.filter((r) => r.fillStyle === color && r.h > 0 && r.w < 40).map((r) => r.x);
+      // Horizontal stacks one smooth band per agent across the whole chart, one point per period.
+      const assertAgentBands = (periods: number) => {
+        for (const color of Object.values(agentColors)) {
+          const bands = drawnPaths.filter((p) => p.fillStyle === color);
+          expect(bands, color).toHaveLength(1);
+          expect(bands[0]!.minX).toBeLessThan(70);
+          expect(bands[0]!.maxX).toBeGreaterThan(720);
+          expect(bands[0]!.points).toBe(periods);
+        }
+      };
 
       drawnCanvasStrings.length = 0;
-      drawnFillRects.length = 0;
+      drawnPaths.length = 0;
       numbersBtn.click();
       expect(elementsById.get("token-breakdown")!.hidden).toBe(true);
       expect(elementsById.get("alt")!.textContent).toBe("");
-      assertNumbersCardDrawn(drawnCanvasStrings);
-      // The demo is active through Dec 31, so every agent stacks into the first and the final weekly bar.
-      for (const color of Object.values(agentColors)) {
-        const xs = weeklyBarXs(color);
-        expect(Math.min(...xs)).toBeLessThan(70);
-        expect(Math.max(...xs)).toBeGreaterThan(720);
-        expect(new Set(xs).size).toBeGreaterThanOrEqual(45);
-        expect(new Set(xs).size).toBeLessThanOrEqual(52);
-      }
+      assertNumbersCardDrawn(drawnCanvasStrings, "horizontal");
+      assertAgentBands(report.byWeek.length);
+
+      drawnCanvasStrings.length = 0;
+      drawnPaths.length = 0;
+      elementsById.get("btn-period-month")!.click();
+      expect(drawnCanvasStrings).toContain("MONTHLY PROCESSED TOKENS");
+      assertAgentBands(12);
+      elementsById.get("btn-period-week")!.click();
 
       privacyBtn.click();
       const privacyWithUsd = collectText(privacyBody);
@@ -908,6 +1176,7 @@ describe("studio loopback server E2E", () => {
       expect(privacyWithUsd).toContain("OpenCode handled 12% of the tokens for 3% of the bill.");
       expect(privacyWithUsd).toMatch(/OpenCode 158M \(12%, [\d,]+ sessions\)/);
       expect(privacyWithUsd).toContain("Weekly processed tokens");
+      expect(privacyWithUsd).toContain("Daily peak7.7M tokens on Apr 9, 1.4× your typical day.");
       expect(privacyWithUsd).toContain("Read 35 tokens for every one written.");
 
       elementsById.get("btn-share-x")!.click();
@@ -917,7 +1186,12 @@ describe("studio loopback server E2E", () => {
 
       drawnCanvasStrings.length = 0;
       storyBtn.click();
-      assertNumbersCardDrawn(drawnCanvasStrings);
+      assertNumbersCardDrawn(drawnCanvasStrings, "story");
+      const privacyStory = collectText(privacyBody);
+      expect(privacyStory).toContain("OpenCode handled 12% of the tokens for 3% of the bill.");
+      expect(privacyStory).not.toContain("Read 35 tokens for every one written.");
+      expect(privacyStory).not.toContain("Tokens by type");
+      expect(privacyStory).not.toContain("Daily peak");
 
       drawnCanvasStrings.length = 0;
       hideUsdBtn.click();
@@ -926,7 +1200,9 @@ describe("studio loopback server E2E", () => {
       expect(drawnCanvasStrings).not.toContain("EST. USD");
       expect(hiddenUsdJoined).not.toContain("of the bill.");
       expect(hiddenUsdJoined).toContain("96% of what your agents read came from cache.");
-      expect(hiddenUsdJoined).toContain("Read 35 tokens for every one written.");
+      // Without the cost sentence, the daily peak becomes the secondary one.
+      expect(hiddenUsdJoined).toContain("7.7M tokens on Apr 9, 1.4× your typical day.");
+      expect(hiddenUsdJoined).not.toContain("Read 35 tokens for every one written.");
       expect(collectText(privacyBody)).not.toContain("$");
       expect(collectText(privacyBody)).not.toContain("of the bill.");
 
@@ -940,6 +1216,18 @@ describe("studio loopback server E2E", () => {
       partlyUnpriced.drawnCanvasStrings.length = 0;
       partlyUnpriced.elementsById.get("btn-view-numbers")!.click();
       expect(partlyUnpriced.drawnCanvasStrings.join(" ")).not.toContain("OpenCode handled");
+
+      // Sparse data shows the peak on its own; no dated usage shows no peak.
+      const sparse = await runStudioPage({
+        ...report,
+        dailyPeak: { ...report.dailyPeak!, typicalDayTokens: null, ratio: null, comparableDays: 3 },
+      });
+      sparse.elementsById.get("btn-view-numbers")!.click();
+      expect(sparse.drawnCanvasStrings).toContain("Busiest day: 7.7M tokens on Apr 9.");
+      const undated = await runStudioPage({ ...report, dailyPeak: null });
+      undated.drawnCanvasStrings.length = 0;
+      undated.elementsById.get("btn-view-numbers")!.click();
+      expect(undated.drawnCanvasStrings.join(" ")).not.toContain("tokens on");
 
       // Output above input never reads as "Read 0 tokens".
       const outputHeavy = await runStudioPage({
@@ -977,36 +1265,39 @@ describe("studio loopback server E2E", () => {
     },
   );
 
-  it("switches the persona card between the Poster, Receipt and Boring v0 themes", async () => {
+  it("switches the persona card between its themes", async () => {
     const report = createSampleReport();
     const page = await runStudioPage(report);
     const title = report.persona.title;
     const titleFont = () => page.drawnTexts.find((d) => d.text.toLowerCase() === title.toLowerCase())?.font ?? "";
-    const pressed = () => ["poster", "receipt", "boring-v0"].filter((id) => page.elementsById.get(`btn-theme-${id}`)!.getAttribute("aria-pressed") === "true");
-
-    expect(pressed()).toEqual(["poster"]);
+    expect(page.themeOptions()).toEqual(["poster", "receipt", "trading-card", "boring-v0"]);
+    expect(page.picker.value).toBe("poster");
     expect(page.drawnCanvasStrings).toContain(title.toUpperCase());
     expect(titleFont()).toContain("Big Shoulders Display");
 
     page.drawnTexts.length = 0;
     page.drawnCanvasStrings.length = 0;
-    page.elementsById.get("btn-theme-boring-v0")!.click();
-    expect(pressed()).toEqual(["boring-v0"]);
+    page.pickTheme("boring-v0");
+    expect(page.picker.value).toBe("boring-v0");
     expect(page.drawnCanvasStrings).toContain(title);
     expect(titleFont()).toContain("Instrument Serif");
     expect(page.drawnTexts.some((d) => d.font.includes("Big Shoulders"))).toBe(false);
 
     page.drawnTexts.length = 0;
-    page.elementsById.get("btn-theme-receipt")!.click();
-    expect(pressed()).toEqual(["receipt"]);
+    page.pickTheme("receipt");
+    expect(page.picker.value).toBe("receipt");
     expect(page.drawnTexts.some((d) => d.font.includes("Instrument Serif"))).toBe(false);
 
-    // Numbers keeps its own look whatever theme was picked last.
-    page.elementsById.get("btn-theme-boring-v0")!.click();
+    page.pickTheme("boring-v0");
     page.drawnTexts.length = 0;
     page.elementsById.get("btn-view-numbers")!.click();
-    expect(pressed()).toEqual([]);
+    expect(page.themeOptions()).toEqual([]);
+    expect(page.picker.value).toBe("poster");
     expect(page.drawnTexts.some((d) => d.font.includes("Geist") || d.font.includes("Instrument Serif"))).toBe(false);
+
+    page.elementsById.get("btn-view-persona")!.click();
+    expect(page.themeOptions()).toEqual(["poster", "receipt", "trading-card", "boring-v0"]);
+    expect(page.picker.value).toBe("boring-v0");
   });
 
   it("prints the Receipt theme for every evidence kind in both formats, and Hide USD drops every price line", async () => {
@@ -1037,13 +1328,12 @@ describe("studio loopback server E2E", () => {
     };
     for (const evidence of evidences) {
       const page = await runStudioPage({ ...base, persona: { ...base.persona, evidence } });
-      const receipt = page.elementsById.get("btn-theme-receipt")!;
       for (const format of ["btn-horizontal", "btn-story"]) {
         page.elementsById.get(format)!.click();
         page.drawnCanvasStrings.length = 0;
         page.drawnFillRects.length = 0;
-        receipt.click();
-        expect(receipt.getAttribute("aria-pressed")).toBe("true");
+        page.pickTheme("receipt");
+        expect(page.picker.value).toBe("receipt");
         expect(page.drawnCanvasStrings).toEqual(expect.arrayContaining(["AGENTYEAR", "CLAUDE CODE", "SUBTOTAL", "TOTAL", "SERVED BY"]));
         expect(page.drawnCanvasStrings.some((s) => s.startsWith("$"))).toBe(true);
         expect(page.drawnCanvasStrings).toContain(titles[evidence.kind]);
@@ -1068,7 +1358,7 @@ describe("studio loopback server E2E", () => {
       cacheSavingsUsd: sixAgents.reduce((sum, p) => sum + p.cacheSavingsUsd, 0),
     });
     six.drawnCanvasStrings.length = 0;
-    six.elementsById.get("btn-theme-receipt")!.click();
+    six.pickTheme("receipt");
     const cents = (str: string) => Math.round(Number(str.replace(/[$,]/g, "")) * 100);
     const printed = six.drawnCanvasStrings;
     expect(printed).toEqual(expect.arrayContaining(["CLAUDE CODE", "CODEX", "OPENCODE", "ANTIGRAVITY", "GROK BUILD", "GROK BOT"]));
@@ -1088,7 +1378,7 @@ describe("studio loopback server E2E", () => {
       cacheSavingsUsd: 1.035,
     });
     halfCent.drawnCanvasStrings.length = 0;
-    halfCent.elementsById.get("btn-theme-receipt")!.click();
+    halfCent.pickTheme("receipt");
     const hc = halfCent.drawnCanvasStrings;
     const [claudeLine, codexLine, hcSubtotal, hcTotal] = hc.filter((str) => /^\$\d+\.\d\d$/.test(str)).map(cents);
     expect(codexLine).toBe(0);
@@ -1098,7 +1388,7 @@ describe("studio loopback server E2E", () => {
     expect(hcSubtotal! - cents(hc.find((str) => str.startsWith("-$"))!.slice(1))).toBe(hcTotal);
 
     const page = await runStudioPage(base);
-    page.elementsById.get("btn-theme-receipt")!.click();
+    page.pickTheme("receipt");
     page.elementsById.get("btn-story")!.click();
     page.drawnCanvasStrings.length = 0;
     page.elementsById.get("btn-hide-usd")!.click();
@@ -1113,11 +1403,67 @@ describe("studio loopback server E2E", () => {
     expect(privacy).not.toContain("$");
 
     page.elementsById.get("btn-view-numbers")!.click();
-    expect(page.elementsById.get("btn-theme-receipt")!.disabled).toBe(true);
-    expect(page.elementsById.get("btn-theme-receipt")!.getAttribute("aria-pressed")).toBe("false");
+    expect(page.themeOptions()).toEqual([]);
   });
 
-  it("renders Grok Build and Grok Bot labels and distinct colors in the studio", async () => {
+  it("never leaves a lone word on the last line of the Receipt persona line, in either format", async () => {
+    const base = createSampleReport();
+    const lines = {
+      "btn-story": "You ran 2+ agents on 98% of your active days, and on most of those you kept three or more busy at once.",
+      "btn-horizontal": "You ran 2+ agents on 98% of your active days across nearly every week.",
+    };
+    for (const [format, line] of Object.entries(lines)) {
+      const page = await runStudioPage({ ...base, persona: { ...base.persona, line } });
+      page.elementsById.get(format)!.click();
+      page.drawnCanvasStrings.length = 0;
+      page.pickTheme("receipt");
+      const printed = page.drawnCanvasStrings;
+      const start = printed.findIndex((s) => s.length > 0 && line.startsWith(s));
+      const wrapped: string[] = [];
+      for (let i = start; i >= 0 && wrapped.join(" ").length < line.length; i++) wrapped.push(printed[i]!);
+      expect(wrapped.join(" ")).toBe(line);
+      expect(wrapped).toHaveLength(2);
+      expect(wrapped.at(-1)).toContain(" ");
+    }
+  });
+
+  it("folds agents past the fourth into one row so the agent mix always adds up to 100%", async () => {
+    const providers = ["grok-build", "claude", "codex", "grok-bot", "antigravity", "opencode"] as const;
+    const outputs = [39, 16, 14, 12, 10, 9];
+    const sessions = providers.map((provider, i) => {
+      const tokens = { uncachedInputTokens: 0, cachedInputTokens: 0, cacheCreationTokens: 0, outputTokens: outputs[i]! * 1_000, reasoningTokens: 0 };
+      const localDay = `2026-09-${String(10 + i).padStart(2, "0")}`;
+      return {
+        schemaVersion: 1 as const,
+        hostId: "host-1",
+        hostTimeZone: "UTC",
+        provider,
+        source: provider === "grok-build" || provider === "grok-bot" ? ("t3-cache" as const) : provider,
+        sessionId: `mix-${i}`,
+        workspaceHash: null,
+        startedAtUtc: `${localDay}T10:00:00.000Z`,
+        endedAtUtc: `${localDay}T10:05:00.000Z`,
+        localDay,
+        primaryModel: `${provider}-model`,
+        models: { [`${provider}-model`]: tokens },
+        totals: tokens,
+        tokenDefinitionApplied: "anthropic-split" as const,
+        costUsd: null,
+        cacheSavingsUsd: null,
+        pricingVersion: "test",
+        behavior: null,
+      };
+    });
+    const report = aggregateRecap({ year: 2026, hostTimeZone: "UTC", generatedAtUtc: "2026-12-06T12:00:00.000Z", sessions });
+    const page = await runStudioPage(report);
+
+    page.elementsById.get("btn-whats-on-card")!.click();
+    const mixRow = collectText(page.elementsById.get("privacy-body")!);
+    expect(mixRow).toContain("Grok Build 39%, Claude Code 16%, Codex 14%, 3 others 31%");
+    expect(page.drawnCanvasStrings).toContain("6");
+  });
+
+  it("renders Grok Build as a black band and Grok Bot as a white band, both rimmed, in Numbers", async () => {
     const grokReport = aggregateRecap({
       year: 2026,
       hostTimeZone: "UTC",
@@ -1198,12 +1544,114 @@ describe("studio loopback server E2E", () => {
 
     const page = await runStudioPage(grokReport);
     page.drawnCanvasStrings.length = 0;
-    page.drawnFillRects.length = 0;
+    page.drawnPaths.length = 0;
+    page.drawnStrokes.length = 0;
     page.elementsById.get("btn-view-numbers")!.click();
 
     expect(page.drawnCanvasStrings).toContain("Grok Build");
     expect(page.drawnCanvasStrings).toContain("Grok Bot");
-    expect(page.drawnFillRects.some((r) => r.fillStyle === "#8db89a")).toBe(true);
-    expect(page.drawnFillRects.some((r) => r.fillStyle === "#d68f9e")).toBe(true);
+    const bands = page.drawnPaths.filter((p) => p.maxX - p.minX > 600).map((p) => p.fillStyle);
+    expect(bands).toEqual(["#000000", "#ffffff"]);
+    expect(page.drawnStrokes.filter((s) => s.strokeStyle === "#8c8c8c" && !s.dashed)).toHaveLength(2);
+  });
+
+  it("draws the API Cost card in both formats, lists it on What's on this card, and shares the estimate", async () => {
+    const base = createSampleReport();
+    const page = await runStudioPage({
+      ...base,
+      costUsd: 1234.4,
+      cacheSavingsUsd: 3332.9,
+      unpricedSessionCount: 2,
+      coverage: base.coverage.map((c) => ({ ...c, partial: true })),
+    });
+    page.elementsById.get("btn-view-api-cost")!.click();
+    expect(page.themeOptions()).toEqual([]);
+
+    for (const format of ["btn-horizontal", "btn-story"]) {
+      page.drawnCanvasStrings.length = 0;
+      page.elementsById.get(format)!.click();
+      expect(page.drawnCanvasStrings).toEqual(
+        expect.arrayContaining([
+          "ESTIMATED API COST",
+          "$1,234",
+          "Estimated API cost",
+          "If cache reads were billed as regular input",
+          "$4,567",
+          "Cheaper cache reads cut the estimate by $3,333.",
+          "* Estimates at API list prices · partial history",
+          "npx agentyear",
+        ]),
+      );
+      // The estimate's caveats and the coverage live below the card, not on it.
+      const drawn = page.drawnCanvasStrings.join(" ");
+      expect(drawn).not.toContain("Coverage:");
+      expect(drawn).not.toContain("Leaves out");
+      const context = collectText(page.elementsById.get("card-context")!);
+      expect(context).toContain("Both amounts are estimates at public API list prices.");
+      expect(context).toContain("Leaves out 2 sessions on models without known pricing.");
+      expect(context).toContain("Logs are incomplete for Claude Code.");
+      expect(context).toContain("Jun 15");
+    }
+
+    page.elementsById.get("btn-whats-on-card")!.click();
+    const privacy = collectText(page.elementsById.get("privacy-body")!);
+    expect(privacy).toContain("Estimated API cost$1,234");
+    expect(privacy).toContain("If cache reads were billed as regular input$4,567");
+    expect(privacy).toContain("Difference$3,333");
+    expect(privacy).toContain("Footer* Estimates at API list prices · partial history · npx agentyear");
+    expect(privacy).not.toContain("Leaves out");
+    expect(privacy).toContain("This card shows no model names.");
+
+    page.elementsById.get("btn-share-x")!.click();
+    const text = new URL(page.openedUrls.at(-1)!).searchParams.get("text") ?? "";
+    expect(text).toContain("an estimated $1,234 in API cost, or $4,567 if cache reads were billed as regular input");
+  });
+
+  it("keeps API Cost unavailable while USD is hidden and returns to the last non-cost view", async () => {
+    const page = await runStudioPage(createSampleReport());
+    const canvas = page.elementsById.get("card")!;
+    const apiCost = page.elementsById.get("btn-view-api-cost")!;
+    const hideUsd = page.elementsById.get("btn-hide-usd")!;
+
+    for (const view of ["numbers", "persona"]) {
+      page.elementsById.get(`btn-view-${view}`)!.click();
+      apiCost.click();
+      expect(canvas.dataset["view"]).toBe("api-cost");
+      page.drawnCanvasStrings.length = 0;
+      hideUsd.click();
+      expect(canvas.dataset["view"]).toBe(view);
+      expect(apiCost.disabled).toBe(true);
+      expect(page.drawnCanvasStrings.filter((str) => str.includes("$"))).toEqual([]);
+
+      apiCost.click();
+      expect(canvas.dataset["view"]).toBe(view);
+      page.elementsById.get("btn-share-x")!.click();
+      expect(new URL(page.openedUrls.at(-1)!).searchParams.get("text")).not.toContain("$");
+      hideUsd.click();
+      expect(apiCost.disabled).toBe(false);
+    }
+  });
+
+  it("prints a genuine zero and says when the estimate or the comparison is unavailable", async () => {
+    const base = createSampleReport();
+    const cases = [
+      { costUsd: 0, cacheSavingsUsd: 0, hero: "$0.00", amounts: ["$0.00", "$0.00"], callout: "No difference" },
+      { costUsd: null, cacheSavingsUsd: null, hero: "Unavailable", amounts: ["Unavailable", "Unavailable"], callout: "so there is no estimate" },
+      { costUsd: 5, cacheSavingsUsd: null, hero: "$5.00", amounts: ["$5.00", "Unavailable"], callout: "The cache comparison is unavailable" },
+    ];
+    for (const c of cases) {
+      const page = await runStudioPage({ ...base, costUsd: c.costUsd, cacheSavingsUsd: c.cacheSavingsUsd });
+      for (const format of ["btn-horizontal", "btn-story"]) {
+        page.elementsById.get(format)!.click();
+        page.drawnCanvasStrings.length = 0;
+        page.elementsById.get("btn-view-api-cost")!.click();
+        const printed = page.drawnCanvasStrings;
+        const hero = printed.indexOf("ESTIMATED API COST") + 1;
+        expect(printed[hero]).toBe(c.hero);
+        expect(printed.filter((str) => str === c.amounts[0] || str === c.amounts[1]).length).toBeGreaterThanOrEqual(2);
+        expect(printed.join(" ")).toContain(c.callout);
+        page.elementsById.get("btn-view-persona")!.click();
+      }
+    }
   });
 });

@@ -19,6 +19,8 @@ export interface ProviderScanResult {
   readonly sessionRuns?: readonly NormalizedSessionRecord[];
   readonly coverage: readonly ProviderCoverage[];
   readonly warnings: readonly string[];
+  /** Codex `rate_limits.plan_type` event counts per local month. */
+  readonly codexPlanTypes?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 
 export interface ProviderAdapter {

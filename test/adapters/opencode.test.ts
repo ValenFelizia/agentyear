@@ -385,7 +385,6 @@ describe("opencodeAdapter", () => {
     expect(v1.activeDurationMs).toBe(12 * 60_000);
     expect(v1.behavior).toEqual({
       toolCalls: { grep: 2, edit: 1 },
-      durationMs: 12 * 60 * 1000,
       messageCount: 2,
       peakLocalHour: 15,
     });
@@ -418,7 +417,6 @@ describe("opencodeAdapter", () => {
     });
     expect(v2.behavior).toEqual({
       toolCalls: { bash: 2, read: 1 },
-      durationMs: 20 * 60 * 1000,
       messageCount: 3,
       peakLocalHour: 18,
     });
@@ -448,7 +446,6 @@ describe("opencodeAdapter", () => {
     expect(legacy.activeDurationMs).toBe(8 * 60_000);
     expect(legacy.behavior).toMatchObject({
       toolCalls: { glob: 1 },
-      durationMs: 8 * 60 * 1000,
     });
 
     expect(result.coverage).toEqual([
@@ -462,6 +459,75 @@ describe("opencodeAdapter", () => {
         partialReason: null,
       },
     ]);
+  });
+
+  it("prices muse-spark and free-tier OpenCode models at their list API rates", async () => {
+    const rootDir = await makeTempDir("agentyear-opencode-muse-");
+    const start = Date.UTC(2026, 10, 20, 9, 0, 0);
+    const end = Date.UTC(2026, 10, 20, 9, 30, 0);
+    await mkdir(path.join(rootDir, "storage", "session", "proj_1"), { recursive: true });
+    await mkdir(path.join(rootDir, "storage", "message", "ses_muse"), { recursive: true });
+    await writeFile(
+      path.join(rootDir, "storage", "session", "proj_1", "ses_muse.json"),
+      JSON.stringify({ id: "ses_muse", directory: "/workspace/muse", time: { created: start, updated: end } }),
+      "utf8",
+    );
+    const messages = [
+      { id: "msg_muse_1", modelID: "muse-spark", tokens: { input: 1_000_000, output: 60_000, reasoning: 40_000, cache: { read: 2_000_000, write: 0 } } },
+      { id: "msg_muse_2", modelID: "minimax-m3.1-flash-free", tokens: { input: 1_000_000, output: 1_000_000, reasoning: 0, cache: { read: 0, write: 0 } } },
+    ];
+    for (const message of messages) {
+      await writeFile(
+        path.join(rootDir, "storage", "message", "ses_muse", `${message.id}.json`),
+        JSON.stringify({ ...message, sessionID: "ses_muse", role: "assistant", providerID: "opencode", time: { created: start, completed: end } }),
+        "utf8",
+      );
+    }
+
+    const result = await opencodeAdapter.scan({
+      roots: [rootDir],
+      sinceUtcMs: Date.UTC(2026, 0, 1),
+      untilUtcMs: Date.UTC(2026, 11, 31, 23, 59, 59),
+      hostId: "host-test-01",
+      hostTimeZone: "UTC",
+    });
+
+    const [session] = result.sessions;
+    expect(session?.models["muse-spark"]?.outputTokens).toBe(100_000);
+    expect(session?.costUsd).toBeCloseTo(1.25 + 0.3 + 0.425 + 0.15 + 0.6, 9);
+  });
+
+  it("dates usage by the message's own time, never by the row's last write", async () => {
+    const rootDir = await makeTempDir("agentyear-opencode-dates-");
+    const db = new DatabaseSync(path.join(rootDir, "opencode.db"));
+    try {
+      db.exec(`
+        CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, time_created INTEGER, time_updated INTEGER);
+        CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER, time_updated INTEGER, data TEXT NOT NULL);
+      `);
+      const day1 = Date.UTC(2026, 5, 1, 12);
+      const day9 = Date.UTC(2026, 5, 9, 12);
+      db.prepare("INSERT INTO session (id, directory, time_created, time_updated) VALUES (?, ?, ?, ?)")
+        .run("ses_dates", "/workspace/dates", day1, day9);
+      const insert = db.prepare("INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)");
+      const tokens = (output: number) => ({ input: 0, output, reasoning: 0, cache: { read: 0, write: 0 } });
+      insert.run("msg_timed", "ses_dates", day1, day1, JSON.stringify({ role: "assistant", modelID: "gpt-5", time: { created: day1 }, tokens: tokens(100) }));
+      // No message time and no row creation time: only the row's write time on Jun 9.
+      insert.run("msg_untimed", "ses_dates", null, day9, JSON.stringify({ role: "assistant", modelID: "gpt-5", tokens: tokens(5_000) }));
+    } finally {
+      db.close();
+    }
+
+    const result = await opencodeAdapter.scan({
+      roots: [rootDir],
+      sinceUtcMs: Date.UTC(2026, 0, 1),
+      untilUtcMs: Date.UTC(2026, 11, 31, 23, 59, 59),
+      hostId: "host-test-01",
+      hostTimeZone: "UTC",
+    });
+    const [session] = result.sessions;
+    expect(session?.totals.outputTokens).toBe(5_100);
+    expect(session?.dailyTokens).toEqual({ "2026-06-01": 100 });
   });
 
   it("emits a descriptive warning and continues when opencode.db is corrupt", async () => {
@@ -540,5 +606,38 @@ describe("opencodeAdapter", () => {
       appDataOpencode,
       macOpencode,
     ]);
+  });
+
+  it("counts writes still in the WAL while OpenCode has the database open", async () => {
+    const rootDir = await makeTempDir("agentyear-opencode-wal-");
+    const writer = new DatabaseSync(path.join(rootDir, "opencode.db"));
+    try {
+      const at = Date.UTC(2026, 5, 1, 12);
+      writer.exec(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA wal_autocheckpoint = 0;
+        CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, time_created INTEGER, time_updated INTEGER);
+        CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER, time_updated INTEGER, data TEXT NOT NULL);
+      `);
+      writer.prepare("INSERT INTO session VALUES (?, ?, ?, ?)").run("ses_live", "/workspace/live", at, at);
+      writer.prepare("INSERT INTO message VALUES (?, ?, ?, ?, ?)").run(
+        "msg_live",
+        "ses_live",
+        at,
+        at,
+        JSON.stringify({ role: "assistant", modelID: "gpt-5", time: { created: at }, tokens: { input: 0, output: 42, reasoning: 0, cache: { read: 0, write: 0 } } }),
+      );
+
+      const result = await opencodeAdapter.scan({
+        roots: [rootDir],
+        sinceUtcMs: Date.UTC(2026, 0, 1),
+        untilUtcMs: Date.UTC(2026, 11, 31, 23, 59, 59),
+        hostId: "host-test-01",
+        hostTimeZone: "UTC",
+      });
+      expect(result.sessions.map((session) => session.totals.outputTokens)).toEqual([42]);
+    } finally {
+      writer.close();
+    }
   });
 });

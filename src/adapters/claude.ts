@@ -1,11 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { normalizeTokens } from "../domain/normalize.js";
-import { sumTokens } from "../domain/tokens.js";
-import type {
-  NormalizedSessionRecord,
-  NormalizedTokens,
-} from "../domain/types.js";
+import type { NormalizedSessionRecord } from "../domain/types.js";
 import type {
   ProviderAdapter,
   ProviderScanOptions,
@@ -13,12 +9,14 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   recordHourHit,
   walkFiles,
+  type UsageEntry,
 } from "./shared.js";
+import { fileStem, isRecord, parseTimestampMs } from "../domain/parse.js";
 
 interface ClaudeRawUsage {
   readonly inputTokens: number | undefined;
@@ -49,10 +47,6 @@ interface ClaudeSessionAccumulator {
   readonly assistantTurns: Map<string, ClaudeAssistantTurn>;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readNonEmptyString(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
@@ -66,27 +60,6 @@ function readOptionalNumber(value: unknown): number | undefined {
     return undefined;
   }
   return Math.floor(value);
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim().length > 0) {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return null;
-}
-
-function extractFileStem(filePath: string): string {
-  const base = path.basename(filePath);
-  if (base.endsWith(".jsonl")) {
-    return base.slice(0, -".jsonl".length);
-  }
-  return base;
 }
 
 function extractClaudeUsage(raw: unknown): ClaudeRawUsage | null {
@@ -271,7 +244,7 @@ export const claudeAdapter: ProviderAdapter = {
     for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
       const filePath = files[fileIndex]!;
       const fileLabel = path.basename(filePath);
-      const fallbackSessionId = extractFileStem(filePath);
+      const fallbackSessionId = fileStem(filePath, [".jsonl"]);
 
       let content: string;
       try {
@@ -321,7 +294,7 @@ export const claudeAdapter: ProviderAdapter = {
           session.rawWorkspacePath = cwd;
         }
 
-        const timestampMs = parseTimestampMs(parsed.timestamp);
+        const timestampMs = parseTimestampMs(parsed.timestamp, "milliseconds");
         if (isUser || isAssistant) {
           updateTimestampBounds(session, timestampMs);
         }
@@ -447,7 +420,7 @@ export const claudeAdapter: ProviderAdapter = {
         continue;
       }
 
-      const models: Record<string, NormalizedTokens> = {};
+      const usage: UsageEntry[] = [];
       const toolCalls: Record<string, number> = { ...session.toolCalls };
       const hourCounts: Record<number, number> = { ...session.userHourCounts };
       let messageCount = session.userMessageCount;
@@ -461,15 +434,15 @@ export const claudeAdapter: ProviderAdapter = {
           toolCalls[toolName] = (toolCalls[toolName] ?? 0) + 1;
         }
         if (turn.usage !== null) {
-          const normalized = normalizeTokens(turn.usage, "anthropic-split");
-          const existing = models[turn.model];
-          models[turn.model] = existing
-            ? sumTokens(existing, normalized)
-            : normalized;
+          usage.push({
+            atMs: turn.timestampMs,
+            model: turn.model,
+            tokens: normalizeTokens(turn.usage, "anthropic-split"),
+          });
         }
       }
 
-      const record = buildSessionRecord({
+      sessions.push(...buildSessionRecords({
         hostId: options.hostId,
         hostTimeZone: options.hostTimeZone,
         provider: "claude",
@@ -479,18 +452,14 @@ export const claudeAdapter: ProviderAdapter = {
         startedAtMs: session.startedAtMs,
         endedAtMs: session.endedAtMs,
         activityTimestampsMs: session.activityTimestampsMs,
-        models,
+        usage,
         tokenDefinitionApplied: "anthropic-split",
         behavior: {
           toolCalls,
           messageCount,
           hourCounts,
         },
-      });
-
-      if (record !== null) {
-        sessions.push(record);
-      }
+      }));
     }
 
     sessions.sort((a, b) => {

@@ -1,6 +1,6 @@
 {
   "name": "agentyear",
-  "version": "0.1.3",
+  "version": "0.1.9",
   "description": "Local-first year-in-review and retention ledger for AI coding agents.",
   "keywords": [
     "ai",
@@ -38,7 +38,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "build": "node scripts/build.mjs",

@@ -1,8 +1,9 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { normalizeTokens } from "../domain/normalize.js";
 import { groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
-import { sumTokens, totalTokenCount } from "../domain/tokens.js";
+import { totalTokenCount } from "../domain/tokens.js";
 import type {
   NormalizedSessionRecord,
   NormalizedTokens,
@@ -14,14 +15,16 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   pathExists,
   recordHourHit,
   walkFiles,
   withSessionAncestors,
+  type UsageEntry,
 } from "./shared.js";
+import { isRecord, parseTimestampMs } from "../domain/parse.js";
 
 interface SessionAccumulator {
   readonly sessionId: string;
@@ -31,7 +34,7 @@ interface SessionAccumulator {
   startedAtMs: number | null;
   endedAtMs: number | null;
   readonly activityTimestampsMs: number[];
-  readonly models: Record<string, NormalizedTokens>;
+  readonly usage: UsageEntry[];
   readonly toolCalls: Record<string, number>;
   messageCount: number;
   readonly hourCounts: Record<number, number>;
@@ -39,10 +42,6 @@ interface SessionAccumulator {
 }
 
 type JsonRecord = Record<string, unknown>;
-
-function isJsonRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function firstNonEmptyString(...values: readonly unknown[]): string | null {
   for (const value of values) {
@@ -52,32 +51,6 @@ function firstNonEmptyString(...values: readonly unknown[]): string | null {
         return trimmed;
       }
     }
-  }
-  return null;
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "bigint") {
-    const asNumber = Number(value);
-    return parseTimestampMs(asNumber);
-  }
-  if (typeof value === "number") {
-    if (!Number.isFinite(value) || value <= 0) {
-      return null;
-    }
-    // Treat Unix seconds (< 1e11, i.e. before year 5138 in seconds / before 1973 in ms) as seconds.
-    return value < 1e11 ? Math.floor(value * 1000) : Math.floor(value);
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-      return null;
-    }
-    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-      return parseTimestampMs(Number(trimmed));
-    }
-    const parsed = Date.parse(trimmed);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   }
   return null;
 }
@@ -107,7 +80,7 @@ function getOrCreateAccumulator(
       startedAtMs: null,
       endedAtMs: null,
       activityTimestampsMs: [],
-      models: {},
+      usage: [],
       toolCalls: {},
       messageCount: 0,
       hourCounts: {},
@@ -160,7 +133,7 @@ function extractModelId(data: JsonRecord): string {
     if (trimmed.length > 0) {
       return trimmed;
     }
-  } else if (isJsonRecord(rawModel)) {
+  } else if (isRecord(rawModel)) {
     const nested = firstNonEmptyString(
       rawModel["id"],
       rawModel["modelID"],
@@ -177,11 +150,11 @@ function extractModelId(data: JsonRecord): string {
 
 function extractNormalizedTokens(data: JsonRecord): NormalizedTokens | null {
   const rawTokens = data["tokens"];
-  if (!isJsonRecord(rawTokens)) {
+  if (!isRecord(rawTokens)) {
     return null;
   }
 
-  const cache = isJsonRecord(rawTokens["cache"]) ? rawTokens["cache"] : null;
+  const cache = isRecord(rawTokens["cache"]) ? rawTokens["cache"] : null;
   const rawOutput = sanitizeNonNegInt(rawTokens["output"]);
   const rawReasoning = sanitizeNonNegInt(rawTokens["reasoning"]);
 
@@ -208,12 +181,12 @@ function applyMessageData(
   rowUpdatedMs: number | null,
   hostTimeZone: string,
 ): void {
-  const timeObj = isJsonRecord(data["time"]) ? data["time"] : null;
-  const createdMs = parseTimestampMs(timeObj?.["created"]) ?? rowCreatedMs;
-  const completedMs =
-    parseTimestampMs(timeObj?.["completed"]) ??
-    parseTimestampMs(timeObj?.["updated"]) ??
-    rowUpdatedMs;
+  const timeObj = isRecord(data["time"]) ? data["time"] : null;
+  const createdMs = parseTimestampMs(timeObj?.["created"], "secondsOrMillisecondsLoose") ?? rowCreatedMs;
+  const messageCompletedMs =
+    parseTimestampMs(timeObj?.["completed"], "secondsOrMillisecondsLoose") ??
+    parseTimestampMs(timeObj?.["updated"], "secondsOrMillisecondsLoose");
+  const completedMs = messageCompletedMs ?? rowUpdatedMs;
 
   recordTimestamp(acc, createdMs);
   recordTimestamp(acc, completedMs);
@@ -227,9 +200,9 @@ function applyMessageData(
 
   const tokens = extractNormalizedTokens(data);
   if (tokens !== null) {
-    const modelId = extractModelId(data);
-    const existing = acc.models[modelId];
-    acc.models[modelId] = existing ? sumTokens(existing, tokens) : tokens;
+    // The row's write time can be much later than the request, so it dates no day.
+    const estimatedTime = createdMs === null && messageCompletedMs === null;
+    acc.usage.push({ atMs: hitMs, estimatedTime, model: extractModelId(data), tokens });
     acc.hasTokens = true;
   }
 }
@@ -259,7 +232,7 @@ interface SqliteDatabase {
   close(): void;
 }
 
-type SqliteOpener = (dbPath: string) => SqliteDatabase;
+type SqliteOpener = (location: string) => SqliteDatabase;
 
 let sqliteOpenerPromise: Promise<SqliteOpener | null> | null = null;
 
@@ -269,24 +242,45 @@ function loadSqliteOpener(): Promise<SqliteOpener | null> {
   sqliteOpenerPromise ??= (async (): Promise<SqliteOpener | null> => {
     try {
       const { DatabaseSync } = await import("node:sqlite");
-      return (dbPath) => new DatabaseSync(dbPath, { readOnly: true });
+      return (location) => new DatabaseSync(location, { readOnly: true });
     } catch {
       // Fall through to Bun.
     }
     try {
       const bunSqliteSpecifier = "bun:sqlite";
       const mod = (await import(bunSqliteSpecifier)) as {
-        Database: new (
-          dbPath: string,
-          options: { readonly: boolean },
-        ) => SqliteDatabase;
+        Database: new (location: string, flags: number) => SqliteDatabase;
       };
-      return (dbPath) => new mod.Database(dbPath, { readonly: true });
+      // bun:sqlite reads URIs only with SQLITE_OPEN_URI, so pass the flags SQLite defines.
+      const SQLITE_OPEN_READONLY = 0x01;
+      const SQLITE_OPEN_URI = 0x40;
+      return (location) => new mod.Database(location, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI);
     } catch {
       return null;
     }
   })();
   return sqliteOpenerPromise;
+}
+
+/**
+ * Without a `-wal` or `-journal` file no write is pending, and opening the
+ * database `immutable` keeps SQLite from creating `-wal` and `-shm` files that
+ * a read-only connection can never remove. If OpenCode starts writing during
+ * that read, only a checkpoint changes the main file, so a torn read is rare
+ * and surfaces as a read warning. While OpenCode runs, its `-wal` file holds
+ * recent writes, so the database opens normally. Node before 22.15 and UNC
+ * paths reject the URI, and they also open normally.
+ */
+async function openReadOnly(openSqlite: SqliteOpener, dbPath: string): Promise<SqliteDatabase> {
+  const pending = (await pathExists(`${dbPath}-wal`)) || (await pathExists(`${dbPath}-journal`));
+  if (!pending) {
+    try {
+      return openSqlite(`${pathToFileURL(dbPath).href}?immutable=1`);
+    } catch {
+      // Fall through to a plain read-only open.
+    }
+  }
+  return openSqlite(dbPath);
 }
 
 function listTableColumns(db: SqliteDatabase, tableName: string): Set<string> {
@@ -313,7 +307,7 @@ function parseJsonString(
   }
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!isJsonRecord(parsed)) {
+    if (!isRecord(parsed)) {
       warnings.push(`Skipping non-object JSON in ${contextLabel}.`);
       return null;
     }
@@ -370,7 +364,8 @@ function readSqliteSchema(
         acc.rawWorkspacePath = workspacePath;
       }
       acc.sessionTimestampMs =
-        parseTimestampMs(row["time_created"]) ?? parseTimestampMs(row["time_updated"]);
+        parseTimestampMs(row["time_created"], "secondsOrMillisecondsLoose") ??
+        parseTimestampMs(row["time_updated"], "secondsOrMillisecondsLoose");
     }
   }
 
@@ -406,8 +401,8 @@ function readSqliteSchema(
     applyMessageData(
       acc,
       data,
-      parseTimestampMs(row["time_created"]),
-      parseTimestampMs(row["time_updated"]),
+      parseTimestampMs(row["time_created"], "secondsOrMillisecondsLoose"),
+      parseTimestampMs(row["time_updated"], "secondsOrMillisecondsLoose"),
       hostTimeZone,
     );
   }
@@ -467,7 +462,7 @@ async function scanSqliteDatabase(
 
   let db: SqliteDatabase | null = null;
   try {
-    db = openSqlite(dbPath);
+    db = await openReadOnly(openSqlite, dbPath);
     try {
       db.prepare("PRAGMA busy_timeout = 2000").all();
     } catch {
@@ -592,9 +587,10 @@ async function scanLegacyStorage(
         if (workspacePath !== null) {
           acc.rawWorkspacePath = workspacePath;
         }
-        const timeObj = isJsonRecord(parsed["time"]) ? parsed["time"] : null;
+        const timeObj = isRecord(parsed["time"]) ? parsed["time"] : null;
         acc.sessionTimestampMs =
-          parseTimestampMs(timeObj?.["created"]) ?? parseTimestampMs(timeObj?.["updated"]);
+          parseTimestampMs(timeObj?.["created"], "secondsOrMillisecondsLoose") ??
+          parseTimestampMs(timeObj?.["updated"], "secondsOrMillisecondsLoose");
       } else if (category === "message") {
         const parentDirName = path.basename(path.dirname(filePath));
         const sessionId = firstNonEmptyString(
@@ -714,7 +710,7 @@ export const opencodeAdapter: ProviderAdapter = {
         continue;
       }
 
-      const record = buildSessionRecord({
+      records.push(...buildSessionRecords({
         hostId: options.hostId,
         hostTimeZone: options.hostTimeZone,
         provider: "opencode",
@@ -725,18 +721,14 @@ export const opencodeAdapter: ProviderAdapter = {
         endedAtMs,
         activityTimestampsMs: acc.activityTimestampsMs,
         trackRun: true,
-        models: acc.models,
+        usage: acc.usage,
         tokenDefinitionApplied: "anthropic-split",
         behavior: {
           toolCalls: acc.toolCalls,
           messageCount: acc.messageCount,
           hourCounts: acc.hourCounts,
         },
-      });
-
-      if (record !== null) {
-        records.push(record);
-      }
+      }));
     }
 
     const sessionRuns = withSessionAncestors(records, parents);

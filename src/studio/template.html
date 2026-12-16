@@ -39,6 +39,14 @@
     .seg button:first-child { border-radius: 7px 0 0 7px; }
     .seg button:last-child { border-radius: 0 7px 7px 0; }
     .seg button + button { border-left: 1px solid var(--line); }
+    .picker { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    .picker[hidden] { display: none; }
+    .picker select {
+      font: inherit; color: var(--text); background: var(--panel);
+      border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; cursor: pointer;
+    }
+    .picker select:hover { border-color: #3a3940; }
+    .picker select:focus-visible { outline: 2px solid #8fa8e0; outline-offset: 2px; }
     .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 0; }
     #card { display: block; border-radius: 10px; box-shadow: 0 0 0 1px #1d1c20, 0 24px 60px rgba(0, 0, 0, .45); }
     #card[hidden] { display: none; }
@@ -51,6 +59,9 @@
       text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 4px;
     }
     .status { color: var(--muted); font-size: 14px; }
+    .card-context { width: min(100%, 1200px); margin: 0; font-size: 12px; line-height: 1.5; color: var(--faint); text-align: center; display: flex; flex-direction: column; gap: 2px; }
+    .card-context[hidden] { display: none; }
+    .card-context p { margin: 0; }
     .foot { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: var(--faint); }
     .foot code { color: var(--muted); }
     dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(640px, calc(100vw - 32px)); }
@@ -87,6 +98,103 @@
     .breakdown-swatch[data-bucket="cache-read"] { --seg-color: #6d8f7b; }
     .breakdown-swatch[data-bucket="cache-write"] { --seg-color: #c29b73; }
     .breakdown-swatch[data-bucket="output"] { --seg-color: var(--text); }
+    .plans-entry { margin: -4px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--faint); }
+    .plans-entry[hidden] { display: none; }
+    .linkish {
+      font-size: inherit; padding: 0; border: 0; background: none; color: var(--muted);
+      text-decoration: underline; text-decoration-color: #3a3940; text-underline-offset: 4px;
+    }
+    .linkish:hover:not(:disabled) { color: var(--text); text-decoration-color: var(--muted); }
+    .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--text); background: var(--bg); }
+    .plans {
+      width: min(100%, 1200px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px;
+    }
+    .plans[hidden] { display: none; }
+    .plans-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+    .plans-sub { font-size: 12px; color: var(--faint); }
+    .plans-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .plan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 10px; border: 1px solid #1d1c20; border-radius: 8px; }
+    .plan-row.is-suggested { border-style: dashed; border-color: #3a3940; }
+    .plan-src { flex: 1 1 140px; font-size: 12px; color: var(--faint); }
+    .plan-price { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+    .plans select, .plans input {
+      font: inherit; font-size: 13px; color: var(--text); background: var(--bg);
+      border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px;
+    }
+    .plans select:focus-visible, .plans input:focus-visible { outline: 2px solid #8fa8e0; outline-offset: 1px; }
+    .plan-price input { width: 72px; text-align: right; }
+    .plan-price input.is-edited { border-color: #8fa8e0; }
+    .plan-months { display: inline-flex; gap: 2px; }
+    .plan-months button { padding: 3px 0; width: 34px; font-size: 11px; border-radius: 5px; color: var(--faint); background: var(--bg); }
+    .plan-months button[aria-pressed="true"] { color: var(--bg); background: var(--text); border-color: var(--text); }
+    .plan-months button[aria-pressed="true"].is-inferred { background: var(--muted); border-color: var(--muted); }
+    .plan-months button.is-idle:not([aria-pressed="true"]) { opacity: .45; }
+    .plan-actions { display: inline-flex; gap: 6px; }
+    .plan-actions button { padding: 4px 10px; font-size: 12px; }
+    .plans-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .plans-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; font-size: 12px; color: var(--faint); border-top: 1px solid #1d1c20; padding-top: 8px; }
+    .plans-foot strong { color: var(--text); font-weight: 500; }
+    #quiz-dialog[open] {
+      display: flex; flex-direction: column;
+      width: min(36rem, calc(100vw - 1.5rem));
+      max-height: calc(100dvh - 1.5rem);
+      margin: auto; padding: 0; overflow: hidden;
+      border: 1px solid var(--line); border-radius: 16px;
+      background: var(--panel); color: var(--text);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, .55);
+    }
+    /* Opaque: the card behind the questions shows the answers. */
+    #quiz-dialog::backdrop { background: var(--bg); }
+    .quiz-body { overflow: auto; padding: 1.75rem; display: flex; flex-direction: column; gap: .75rem; }
+    .quiz-kicker { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: #e3b25a; }
+    .quiz-guess, .quiz-detail { margin: 0; font-size: 1.05rem; color: var(--muted); }
+    #quiz-dialog h1 {
+      font-family: "Big Shoulders Display", Impact, sans-serif;
+      font-weight: 800; font-size: clamp(2.5rem, 10vw, 4.25rem);
+      line-height: .95; letter-spacing: .01em; margin: 0 0 .5rem; text-wrap: balance;
+    }
+    #quiz-dialog h1:focus { outline: none; }
+    .quiz-choices { display: flex; flex-direction: column; gap: .5rem; }
+    .quiz-choices button {
+      min-height: 3rem; padding: .85rem 1rem; font-size: 1.05rem;
+      text-align: start; border-radius: 12px; background: var(--bg);
+    }
+    .quiz-verdict {
+      margin: 0; font-family: "Big Shoulders Display", Impact, sans-serif;
+      font-weight: 800; font-size: 2rem; line-height: 1; letter-spacing: .04em; text-transform: uppercase;
+    }
+    .quiz-verdict.is-right { color: #e3b25a; }
+    .quiz-verdict.is-wrong { color: var(--text); }
+    .quiz-actions {
+      display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: .75rem;
+      padding: .85rem 1.75rem 1.15rem; border-top: 1px solid var(--line);
+    }
+    #quiz-next[hidden] + #quiz-skip { margin-inline-end: auto; }
+    .quiz-actions button { min-height: 2.75rem; padding: .55rem 1rem; font-size: .95rem; }
+    #quiz-dialog button:focus-visible { outline: 3px solid #e3b25a; outline-offset: 3px; }
+    .quiz-choices button:hover:not(:disabled),
+    .quiz-actions button:hover:not(:disabled) { border-color: #e3b25a; }
+    .quiz-choices[hidden], .quiz-guess[hidden], .quiz-detail[hidden], .quiz-verdict[hidden], #quiz-next[hidden], #quiz-skip[hidden] { display: none; }
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important;
+      width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important;
+      border: 0 !important; white-space: nowrap !important;
+    }
+    @media (max-width: 420px) {
+      .quiz-body { padding: 1.25rem 1.1rem; }
+      .quiz-actions { padding: .75rem 1.1rem 1rem; }
+    }
+    @media (pointer: coarse) {
+      .quiz-choices button { min-height: 3.25rem; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .quiz-body.is-entering { animation: quiz-in 160ms ease-out; }
+    }
+    @keyframes quiz-in {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: none; }
+    }
   </style>
 </head>
 <body>
@@ -97,15 +205,18 @@
         <div class="seg" role="group" aria-label="Card view">
           <button id="btn-view-persona" type="button" aria-pressed="true">Persona</button>
           <button id="btn-view-numbers" type="button" aria-pressed="false">Numbers</button>
+          <button id="btn-view-api-cost" type="button" aria-pressed="false">API Cost</button>
         </div>
         <div class="seg" role="group" aria-label="Card format">
           <button id="btn-horizontal" type="button" aria-pressed="true">Horizontal</button>
           <button id="btn-story" type="button" aria-pressed="false">Story</button>
         </div>
-        <div class="seg" role="group" aria-label="Card theme">
-          <button id="btn-theme-poster" type="button" aria-pressed="true">Poster</button>
-          <button id="btn-theme-receipt" type="button" aria-pressed="false">Receipt</button>
-          <button id="btn-theme-boring-v0" type="button" aria-pressed="false" title="The launch look">Boring v0</button>
+        <label id="theme-picker-field" class="picker">Theme
+          <select id="theme-picker"></select>
+        </label>
+        <div class="seg" role="group" aria-label="Chart period">
+          <button id="btn-period-week" type="button" aria-pressed="false" disabled>Weekly</button>
+          <button id="btn-period-month" type="button" aria-pressed="false" disabled>Monthly</button>
         </div>
         <button id="btn-hide-usd" type="button" aria-pressed="false">Hide USD</button>
       </div>
@@ -121,6 +232,9 @@
       <p id="status" class="status">Loading local recap…</p>
       <canvas id="card" data-format="horizontal" role="img" aria-label="Recap card" hidden></canvas>
       <p id="alt" class="alt"></p>
+      <section id="card-context" class="card-context" aria-label="About this card" hidden></section>
+      <p id="plans-entry" class="plans-entry" hidden></p>
+      <section id="plans-panel" class="plans" aria-label="What you paid for plans" hidden></section>
       <section id="token-breakdown" class="breakdown" hidden>
         <div class="breakdown-head">
           <span class="breakdown-title">Token breakdown</span>
@@ -137,6 +251,22 @@
     </footer>
   </div>
 
+  <dialog id="quiz-dialog" aria-labelledby="quiz-heading">
+    <div id="quiz-body" class="quiz-body">
+      <p id="quiz-kicker" class="quiz-kicker"></p>
+      <p id="quiz-guess" class="quiz-guess" hidden></p>
+      <h1 id="quiz-heading" tabindex="-1"></h1>
+      <p id="quiz-detail" class="quiz-detail" hidden></p>
+      <div id="quiz-choices" class="quiz-choices" role="group" aria-labelledby="quiz-heading"></div>
+      <p id="quiz-verdict" class="quiz-verdict" hidden aria-hidden="true"></p>
+    </div>
+    <p id="quiz-status" class="visually-hidden" role="status"></p>
+    <div class="quiz-actions">
+      <button id="quiz-next" class="primary" type="button" hidden>Next</button>
+      <button id="quiz-skip" type="button">Skip</button>
+    </div>
+  </dialog>
+
   <dialog id="privacy-dialog" closedby="any" aria-labelledby="privacy-title">
     <div class="dialog-head">
       <h2 id="privacy-title">What's on this card</h2>
@@ -147,13 +277,8 @@
 
   <script>/*@duration*/</script>
   <script>
-    function fmtTokens(n) {
-      const v = typeof n === "number" && Number.isFinite(n) ? n : 0;
-      if (v >= 1e9) return (v / 1e9).toFixed(2) + "B";
-      if (v >= 1e6) return (v / 1e6).toFixed(v >= 100e6 ? 0 : 1) + "M";
-      if (v >= 1e3) return (v / 1e3).toFixed(v >= 100e3 ? 0 : 1) + "K";
-      return Math.round(v).toLocaleString("en-US");
-    }
+    /*@card-renderer*/
+    const { fmtTokens } = CardRenderer;
     function xIntentUrl(text) {
       const url = new URL("https://x.com/intent/post");
       url.searchParams.set("text", text);
@@ -197,1748 +322,71 @@
       // scripts/build.mjs replaces this marker with the embedded woff2 fonts.
       const EMBEDDED_FONTS = /*@fonts*/[]/*@end*/;
 
-      const FORMATS = {
-        horizontal: { width: 1200, height: 675, file: "" },
-        story: { width: 1080, height: 1920, file: "-story" },
-      };
-      const C = {
-        bg: "#0b0b0c",
-        text: "#ecebe6",
-        muted: "#9a978f",
-        label: "#7d7a74",
-        statKey: "#8a877f",
-        axis: "#77746e",
-        foot: "#837f77",
-        rule: "#26252a",
-        footRule: "#1d1c20",
-        bar: "#2e2e33",
-        cellIdle: "#1a1a1d",
-        cellBase: "#17171a",
-      };
-      // Type themes: fonts and the type specs for persona titles, hero numbers and prose lines.
-      // "poster" backs the Poster and Receipt themes; "boring-v0" is the launch look (Geist + Instrument Serif).
-      const TYPE_THEMES = {
-        poster: {
-          families: {
-            sans: '"Schibsted Grotesk", system-ui, sans-serif',
-            mono: '"Martian Mono", ui-monospace, monospace',
-            display: '"Big Shoulders Display", Impact, sans-serif',
-          },
-          upperTitles: true,
-          eyebrowGap: 10,
-          titleH: { max: 96, min: 60, weight: 800, family: "display", spacingEm: 0, lineHeightEm: 0.92 },
-          titleS: { size: 150, weight: 800, family: "display", lineHeight: 150 * 0.9 },
-          heroH: { size: 140, weight: 900, family: "display", lineHeight: 140 * 0.82 },
-          heroS: { size: 260, weight: 900, family: "display", lineHeight: 260 * 0.8 },
-          heroTechH: { size: 136, weight: 900, family: "display", lineHeight: 136 * 0.82 },
-          heroTechS: { size: 250, weight: 900, family: "display", lineHeight: 250 * 0.8 },
-          prose: { family: "sans", weight: 500 },
-        },
-        "boring-v0": {
-          families: {
-            sans: '"Geist", system-ui, sans-serif',
-            mono: '"Geist Mono", ui-monospace, monospace',
-            display: '"Instrument Serif", Georgia, serif',
-          },
-          upperTitles: false,
-          eyebrowGap: 0,
-          titleH: { max: 74, min: 52, weight: 400, family: "display", spacingEm: -0.01, lineHeightEm: 0.95 },
-          titleS: { size: 124, weight: 400, family: "display", spacing: -1.24, lineHeight: 124 * 0.92 },
-          heroH: { size: 116, weight: 600, spacing: -116 * 0.05, lineHeight: 116 * 0.9 },
-          heroS: { size: 212, weight: 600, spacing: -212 * 0.055, lineHeight: 212 * 0.85 },
-          heroTechH: { size: 112, weight: 600, spacing: -112 * 0.05, lineHeight: 112 * 0.9 },
-          heroTechS: { size: 204, weight: 600, spacing: -204 * 0.055, lineHeight: 204 * 0.88 },
-          prose: { family: "display", weight: 400 },
-        },
-      };
-      // Swapped by renderCard for the active theme; the draw functions read these.
-      let TYPE = TYPE_THEMES.poster;
-      let FAMILY = TYPE.families;
-      const PROVIDERS = {
-        claude: { label: "Claude Code", color: "#d4a27f" },
-        codex: { label: "Codex", color: "#e9e7e1" },
-        opencode: { label: "OpenCode", color: "#86a9b8" },
-        antigravity: { label: "Antigravity", color: "#a397d6" },
-        "grok-build": { label: "Grok Build", color: "#8db89a" },
-        "grok-bot": { label: "Grok Bot", color: "#d68f9e" },
-      };
-      const TOKEN_BUCKETS = [
-        { key: "cache-read", field: "cachedInputTokens", label: "Cache read", color: "#6d8f7b" },
-        { key: "uncached-input", field: "uncachedInputTokens", label: "Uncached input", color: "#86a9b8" },
-        { key: "cache-write", field: "cacheCreationTokens", label: "Cache write", color: "#c29b73" },
-        { key: "output", field: "outputTokens", label: "Output", color: C.text },
-      ];
-      const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-      const MS_PER_DAY = 86400000;
+      const {
+        FORMATS,
+        MONTHS,
+        VIEWS,
+        THEMES,
+        themesFor,
+        renderCard,
+        buildCard,
+        buildNumbersCard,
+        buildApiCostCard,
+        num,
+        fmtUsd,
+        fmtPct,
+        fmtMonths,
+        fmtMultiple,
+        providerLabel,
+        article,
+        visibleNotes,
+        evidenceTitle,
+        receiptEvidenceText,
+        tradingStats,
+        showsTopModels,
+      } = CardRenderer;
 
-      const state = { report: null, view: "persona", format: "horizontal", theme: "poster", hideUsd: false, showAlternate: false };
-
-      // ---------- formatting ----------
-
-      function num(n) {
-        return typeof n === "number" && Number.isFinite(n) ? n : 0;
-      }
-      function fmtCount(n) {
-        return Math.round(num(n)).toLocaleString("en-US");
-      }
-      function fmtUsd(n) {
-        if (typeof n !== "number" || !Number.isFinite(n)) return null;
-        if (n >= 100) return "$" + Math.round(n).toLocaleString("en-US");
-        return "$" + n.toFixed(2);
-      }
-      function fmtPct(ratio) {
-        const v = num(ratio);
-        if (v > 0 && v < 0.005) return "<1%";
-        return Math.round(v * 100) + "%";
-      }
-      function fmtHour(hour) {
-        return Number.isInteger(hour) && hour >= 0 && hour < 24 ? String(hour).padStart(2, "0") + ":00" : null;
-      }
-      function fmtDay(isoDay) {
-        const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(isoDay || "");
-        return m ? MONTHS[Number(m[1]) - 1] + " " + Number(m[2]) : "";
-      }
-      function fmtSpan(earliest, latest) {
-        const a = fmtDay(earliest);
-        const b = fmtDay(latest);
-        if (!a && !b) return "";
-        return !b || a === b ? a || b : a + " to " + b;
-      }
-      function providerLabel(id) {
-        return PROVIDERS[id] ? PROVIDERS[id].label : String(id);
-      }
-      function providerColor(id) {
-        return PROVIDERS[id] ? PROVIDERS[id].color : C.muted;
-      }
-      function article(title) {
-        return /^[aeiou]/i.test(title) ? "an" : "a";
-      }
-
-      // ---------- card model: every string and series the card draws ----------
-
-      function buildCoverage(report) {
-        const coverage = (Array.isArray(report.coverage) ? report.coverage : []).map(function (c) {
-          return providerLabel(c.provider) + " " + (fmtSpan(c.earliestDay, c.latestDay) || "none") + (c.partial ? " (partial)" : "");
-        });
-        return coverage.length > 0 ? "Coverage: " + coverage.join(" · ") : "Coverage: no agent history found";
-      }
-
-      function fmtCents(cents) {
-        return (cents < 0 ? "-$" : "$") + (Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      }
-      // Snaps float noise first, so $0.145 is 14.5 cents and rounds up instead of to 14.499999.
-      function exactCents(usd) {
-        return Math.round(usd * 1e8) / 1e6;
-      }
-      function finiteOrNull(n) {
-        return typeof n === "number" && Number.isFinite(n) ? n : null;
-      }
-
-      // Lines are priced before cache and rounded by largest remainder, so on paper they add up to the
-      // subtotal to the cent, and subtotal minus the cache discount is exactly the total.
-      function buildReceiptMoney(report, hideUsd) {
-        const rows = (Array.isArray(report.providers) ? report.providers : [])
-          .filter(function (p) { return num(p.totalTokens) > 0; })
-          .slice()
-          .sort(function (a, b) { return num(b.totalTokens) - num(a.totalTokens); });
-        const exact = rows.map(function (p) {
-          const cost = finiteOrNull(p.costUsd);
-          return cost === null ? null : exactCents(Math.max(0, cost + num(p.cacheSavingsUsd)));
-        });
-        const totalUsd = finiteOrNull(report.costUsd);
-        const total = totalUsd === null ? null : Math.round(exactCents(totalUsd));
-        const subtotal = totalUsd === null ? null : Math.round(exactCents(totalUsd + num(report.cacheSavingsUsd)));
-        const discount = subtotal === null ? 0 : subtotal - total;
-        const cents = exact.map(function (v) { return v === null ? null : Math.floor(v); });
-        if (subtotal !== null) {
-          const priced = exact.map(function (v, i) { return i; }).filter(function (i) { return exact[i] !== null; })
-            .sort(function (a, b) { return (exact[b] - cents[b]) - (exact[a] - cents[a]); });
-          let left = subtotal - priced.reduce(function (sum, i) { return sum + cents[i]; }, 0);
-          for (let k = 0; left > 0 && k < priced.length && exact[priced[k]] > cents[priced[k]]; k += 1, left -= 1) cents[priced[k]] += 1;
-        }
-        return {
-          lineItems: rows.map(function (p, i) {
-            return {
-              label: providerLabel(p.provider),
-              tokens: fmtTokens(p.totalTokens),
-              price: hideUsd ? null : (cents[i] === null ? "—" : fmtCents(cents[i])),
-            };
-          }),
-          bill: hideUsd ? null : {
-            subtotal: subtotal === null ? "—" : fmtCents(subtotal),
-            discount: subtotal !== null && discount > 0 ? fmtCents(-discount) : null,
-            total: total === null ? "—" : fmtCents(total),
-          },
-        };
-      }
-
-      function buildCard(report, persona, hideUsd, format) {
-        const providers = Array.isArray(report.providers) ? report.providers.filter(function (p) { return num(p.share) > 0; }) : [];
-        const activity = [
-          ["Sessions", fmtCount(report.sessionCount)],
-          ["Active days", fmtCount(report.activeDays)],
-          ["Best streak", fmtCount(report.longestStreakDays) + (report.longestStreakDays === 1 ? " day" : " days")],
-          ["Peak activity hour", fmtHour(report.peakActivityHour) ?? "—"],
-          ["Longest stretch", formatActiveDuration(report.longestStretch?.durationMs) ?? "—"],
-          ["Top model", report.topModel?.model ?? "—"],
-        ];
-        const stats = activity.slice();
-        const money = buildReceiptMoney(report, hideUsd);
-        if (!hideUsd) stats.push(["Est. API value", fmtUsd(report.costUsd) ?? "—"]);
-        if (!hideUsd && format === "story") stats.push(["Cache savings", fmtUsd(report.cacheSavingsUsd) ?? "—"]);
-        return {
-          year: report.year,
-          span: fmtSpan(report.dateSpan && report.dateSpan.earliestDay, report.dateSpan && report.dateSpan.latestDay) || "No sessions yet",
-          persona: persona,
-          hero: fmtTokens(report.totals && report.totals.outputTokens),
-          stats: stats,
-          activityStats: activity,
-          lineItems: money.lineItems,
-          processed: fmtTokens(report.totalTokens),
-          bill: money.bill,
-          mix: providers.slice(0, 4).map(function (p) {
-            return { id: p.provider, label: providerLabel(p.provider), color: providerColor(p.provider), share: num(p.share) };
-          }),
-          agentCount: providers.length,
-          topModels: (Array.isArray(report.models) ? report.models : []).slice(0, 3).map(function (m) {
-            return { model: m.model, share: num(m.share) };
-          }),
-          coverage: buildCoverage(report),
-        };
-      }
-
-      function buildNumbersCard(report, persona, hideUsd) {
-        const t = report.totals || {};
-        const uncached = num(t.uncachedInputTokens);
-        const cacheRead = num(t.cachedInputTokens);
-        const cacheWrite = num(t.cacheCreationTokens);
-        const output = num(t.outputTokens);
-        const totalTokens = typeof report.totalTokens === "number" && Number.isFinite(report.totalTokens)
-          ? report.totalTokens
-          : uncached + cacheRead + cacheWrite + output;
-        const inputTotal = uncached + cacheRead + cacheWrite;
-        const cacheInsight = inputTotal > 0
-          ? fmtPct(cacheRead / inputTotal) + " of what your agents read came from cache."
-          : null;
-
-        const activeProviders = (Array.isArray(report.providers) ? report.providers : [])
-          .filter(function (p) { return num(p.totalTokens) > 0; })
-          .slice()
-          .sort(function (a, b) {
-            return num(b.totalTokens) - num(a.totalTokens) || (a.provider < b.provider ? -1 : a.provider > b.provider ? 1 : 0);
-          });
-
-        const agents = activeProviders.map(function (p) {
-          const tokens = num(p.totalTokens);
-          const share = totalTokens > 0 ? tokens / totalTokens : 0;
-          const sessions = num(p.sessionCount);
-          const costUsd = typeof p.costUsd === "number" && Number.isFinite(p.costUsd) ? p.costUsd : null;
-          return {
-            id: p.provider,
-            label: providerLabel(p.provider),
-            color: providerColor(p.provider),
-            sessions: sessions,
-            sessionsText: fmtCount(sessions) + (sessions === 1 ? " session" : " sessions"),
-            tokens: tokens,
-            tokensText: fmtTokens(tokens),
-            share: share,
-            shareText: fmtPct(share),
-            costUsd: costUsd,
-            fullyPriced: costUsd !== null && num(p.unpricedSessionCount) === 0,
-            costText: hideUsd ? null : (fmtUsd(costUsd) ?? "—"),
-            dailyTokens: Array.isArray(p.dailyTokens) ? p.dailyTokens : [],
-          };
-        });
-
-        let costInsight = null;
-        if (!hideUsd && totalTokens > 0) {
-          const priced = agents.filter(function (a) { return a.costUsd !== null && a.costUsd >= 0 && a.share > 0; });
-          const totalCost = priced.reduce(function (sum, a) { return sum + a.costUsd; }, 0);
-          if (priced.length >= 2 && totalCost > 0) {
-            let best = null;
-            // An agent with unpriced sessions would look cheaper than it is, so it can never be the one credited.
-            priced.filter(function (a) { return a.fullyPriced; }).forEach(function (a) {
-              const costShare = a.costUsd / totalCost;
-              const ratio = costShare / a.share;
-              if (!best || ratio < best.ratio) {
-                best = { agent: a, tokenShare: a.share, costShare: costShare, ratio: ratio };
-              }
-            });
-            if (best && best.ratio < 0.5) {
-              costInsight =
-                best.agent.label + " handled " + fmtPct(best.tokenShare) +
-                " of the tokens for " + fmtPct(best.costShare) + " of the bill.";
-            }
-          }
-        }
-
-        // The last week absorbs Dec 31 (and Dec 30 in leap years) so the year never ends on a one-day sliver.
-        const weekCount = 52;
-        const weeks = [];
-        for (let w = 0; w < weekCount; w += 1) {
-          weeks.push({ total: 0, segments: [] });
-        }
-        agents.forEach(function (a) {
-          const byWeek = new Array(weekCount).fill(0);
-          a.dailyTokens.forEach(function (v, dayIdx) {
-            byWeek[Math.min(weekCount - 1, Math.floor(dayIdx / 7))] += num(v);
-          });
-          for (let w = 0; w < weekCount; w += 1) {
-            if (byWeek[w] > 0) {
-              weeks[w].segments.push({ id: a.id, color: a.color, tokens: byWeek[w] });
-              weeks[w].total += byWeek[w];
-            }
-          }
-        });
-        const maxWeekTokens = weeks.reduce(function (max, wk) { return Math.max(max, wk.total); }, 0);
-
-        const yearStartMs = Date.UTC(report.year, 0, 1);
-        const daysInYear = Math.round((Date.UTC(report.year + 1, 0, 1) - yearStartMs) / MS_PER_DAY);
-        const monthOffsets = MONTHS.map(function (_, i) {
-          return (Date.UTC(report.year, i, 1) - yearStartMs) / MS_PER_DAY / daysInYear;
-        });
-
-        const buckets = TOKEN_BUCKETS.map(function (b) {
-          const tokens = num(t[b.field]);
-          return { key: b.key, label: b.label, tokens: tokens, tokensText: fmtTokens(tokens), color: b.color };
-        }).filter(function (b) { return b.tokens > 0; });
-
-        let readWriteInsight = null;
-        const readsPerWrite = output > 0 ? Math.round(inputTotal / output) : 0;
-        if (readsPerWrite >= 1) {
-          const n = readsPerWrite;
-          readWriteInsight = "Read " + fmtCount(n) + (n === 1 ? " token" : " tokens") + " for every one written.";
-        }
-
-        const sessionCount = num(report.sessionCount);
-        return {
-          year: report.year,
-          span: fmtSpan(report.dateSpan && report.dateSpan.earliestDay, report.dateSpan && report.dateSpan.latestDay) || "No sessions yet",
-          accent: persona.accent,
-          eyebrow: "Your " + report.year + " in numbers",
-          hero: fmtTokens(totalTokens),
-          heroSubline: "tokens processed across " + fmtCount(sessionCount) + (sessionCount === 1 ? " session" : " sessions"),
-          cacheInsight: cacheInsight,
-          agents: agents,
-          hideUsd: Boolean(hideUsd),
-          costInsight: costInsight,
-          weeks: weeks,
-          maxWeekTokens: maxWeekTokens,
-          monthOffsets: monthOffsets,
-          buckets: buckets,
-          readWriteInsight: readWriteInsight,
-          coverage: buildCoverage(report),
-        };
-      }
-
-      // ---------- canvas text primitives ----------
-
-      function setFont(ctx, o) {
-        ctx.font = (o.weight || 400) + " " + o.size + "px " + FAMILY[o.family || "sans"];
-        ctx.letterSpacing = (o.spacing || 0) + "px";
-      }
-      function width(ctx, str, o) {
-        setFont(ctx, o);
-        return ctx.measureText(str).width;
-      }
-      /** CSS-style line box: returns the baseline for a line whose box starts at `top`. */
-      function baseline(ctx, o, top, lineHeight) {
-        setFont(ctx, o);
-        const m = ctx.measureText("Hg");
-        const ascent = m.fontBoundingBoxAscent || o.size * 0.92;
-        const descent = m.fontBoundingBoxDescent || o.size * 0.24;
-        const lh = lineHeight || ascent + descent;
-        return top + (lh - ascent - descent) / 2 + ascent;
-      }
-      function normalLineHeight(ctx, o) {
-        setFont(ctx, o);
-        const m = ctx.measureText("Hg");
-        return (m.fontBoundingBoxAscent || o.size * 0.92) + (m.fontBoundingBoxDescent || o.size * 0.24);
-      }
-      function draw(ctx, str, x, top, o) {
-        const y = baseline(ctx, o, top, o.lineHeight);
-        setFont(ctx, o);
-        ctx.fillStyle = o.color || C.text;
-        ctx.textAlign = o.align || "left";
-        ctx.textBaseline = "alphabetic";
-        let out = str;
-        if (o.maxWidth && ctx.measureText(out).width > o.maxWidth) {
-          while (out.length > 1 && ctx.measureText(out + "…").width > o.maxWidth) out = out.slice(0, -1);
-          out = out.trimEnd() + "…";
-        }
-        ctx.fillText(out, x, y);
-        return ctx.measureText(out).width;
-      }
-      function wrap(ctx, str, maxWidth, o, separator = " ") {
-        setFont(ctx, o);
-        const lines = [];
-        let line = "";
-        str.split(separator).forEach(function (word) {
-          const next = line ? line + separator + word : word;
-          if (line && ctx.measureText(next).width > maxWidth) {
-            lines.push(line);
-            line = word;
-          } else {
-            line = next;
-          }
-        });
-        if (line) lines.push(line);
-        return lines;
-      }
-      function rule(ctx, x, y, w, color) {
-        ctx.fillStyle = color;
-        ctx.fillRect(x, y, w, 1);
-      }
-      function roundRect(ctx, x, y, w, h, r, color) {
-        if (w <= 0 || h <= 0) return;
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
-        ctx.fill();
-      }
-      function dot(ctx, x, top, o, color) {
-        const lh = o.lineHeight || normalLineHeight(ctx, o);
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(x + o.size * 0.32, top + lh / 2, o.size * 0.32, 0, Math.PI * 2);
-        ctx.fill();
-        return o.size * 0.64;
-      }
-      function hexToRgb(hex) {
-        const v = parseInt(hex.slice(1), 16);
-        return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
-      }
-      function mix(a, b, t) {
-        const x = hexToRgb(a);
-        const y = hexToRgb(b);
-        return "rgb(" + x.map(function (c, i) { return Math.round(c * t + y[i] * (1 - t)); }).join(",") + ")";
-      }
-
-      // ---------- evidence charts ----------
-      // Each chart draws into a box and owns its title; `s` carries the format's sizes.
-
-      function evidenceTitle(ev, year) {
-        switch (ev.kind) {
-          case "multi-agent-days": {
-            const days = Array.isArray(ev.dailyAgentCounts) ? ev.dailyAgentCounts : [];
-            let active = 0;
-            let multi = 0;
-            days.forEach(function (c) {
-              if (c > 0) {
-                active += 1;
-                if (c >= 2) multi += 1;
-              }
-            });
-            const share = active > 0 ? Math.round((multi / active) * 100) + "%" : "0%";
-            return "Days with 2+ agents · " + share;
-          }
-          case "hours": return "Sessions by hour of day";
-          case "streak-grid": return "Every day of " + year + " · longest streak highlighted";
-          case "weekdays": return "Active days by weekday";
-          case "longest-sessions": return "Your longest sessions";
-          case "sessions-per-day": return "Active days by sessions per day";
-          case "agent-models": return "Models inside " + providerLabel(ev.provider);
-          case "day-grid": return "Every day of " + year;
-        }
-        return "";
-      }
-
-      function bars(ctx, x, top, w, h, values, colors, s) {
-        const n = values.length;
-        const bw = (w - s.gap * (n - 1)) / n;
-        const max = Math.max.apply(null, values.concat([0]));
-        values.forEach(function (v, i) {
-          const bh = h * (0.04 + 0.92 * (max > 0 ? v / max : 0));
-          roundRect(ctx, x + i * (bw + s.gap), top + h - bh, bw, bh, s.radius, colors[i]);
-        });
-        return function center(i) { return x + i * (bw + s.gap) + bw / 2; };
-      }
-
-      function axisLabels(ctx, labels, top, s) {
-        const o = { size: s.axis, family: "mono", color: C.axis };
-        labels.forEach(function (l) { draw(ctx, l.text, l.x, top, Object.assign({ align: l.align || "center" }, o)); });
-      }
-
-      function isGridEvidence(ev) {
-        return ev.kind === "streak-grid" || ev.kind === "day-grid" || ev.kind === "multi-agent-days";
-      }
-
-      function chartHeight(ctx, ev, s) {
-        const axis = normalLineHeight(ctx, { size: s.axis, family: "mono" });
-        if (isGridEvidence(ev)) return gridHeight(s);
-        return s.chart + s.axisGap + axis;
-      }
-
-      function gridHeight(s) {
-        return 7 * s.cellH + 6 * s.cellGap;
-      }
-
-      function singleAgentCellColor() {
-        return mix(C.text, C.cellBase, 0.35);
-      }
-
-      function drawMultiAgentLegend(ctx, rightX, top, s, accent) {
-        const o = { size: s.label, family: "mono", spacing: s.label * 0.12, color: C.label };
-        const lh = normalLineHeight(ctx, o);
-        const sq = Math.round(s.label * 0.72);
-        const sqGap = Math.round(s.label * 0.55);
-        const itemGap = Math.round(s.label * 1.45);
-        const items = [
-          { label: "2+ AGENTS", color: accent },
-          { label: "1 AGENT", color: singleAgentCellColor() },
-        ];
-        const totalW = items.reduce(function (acc, item, i) {
-          return acc + sq + sqGap + width(ctx, item.label, o) + (i > 0 ? itemGap : 0);
-        }, 0);
-        let cx = rightX - totalW;
-        const sqY = top + (lh - sq) / 2;
-        items.forEach(function (item, i) {
-          if (i > 0) cx += itemGap;
-          roundRect(ctx, cx, sqY, sq, sq, s.cellRadius, item.color);
-          cx += sq + sqGap;
-          cx += draw(ctx, item.label, cx, top, o);
-        });
-      }
-
-      function agentMixLineMetrics(ctx, card, maxW, o, allowWrap, lineGap) {
-        const lh = normalLineHeight(ctx, o);
-        if (card.mix.length === 0) return { height: 0, lines: [] };
-        const sep = " · ";
-        const sepW = width(ctx, sep, o);
-        const pctO = Object.assign({}, o, { color: C.text });
-        const lines = [];
-        let current = [];
-        let cx = 0;
-        card.mix.forEach(function (m) {
-          const pct = fmtPct(m.share);
-          const label = " " + m.label + " ";
-          const itemW = o.size * 0.64 + width(ctx, label, o) + width(ctx, pct, pctO);
-          const needed = current.length > 0 ? sepW + itemW : itemW;
-          if (allowWrap && current.length > 0 && cx + needed > maxW) {
-            lines.push(current);
-            current = [{ m: m, label: label, pct: pct }];
-            cx = itemW;
-          } else {
-            current.push({ m: m, label: label, pct: pct });
-            cx += needed;
-          }
-        });
-        if (current.length > 0) lines.push(current);
-        return {
-          height: lines.length * lh + Math.max(0, lines.length - 1) * lineGap,
-          lines: lines,
-        };
-      }
-
-      function drawAgentMixLine(ctx, card, x, top, maxW, o, allowWrap, lineGap) {
-        const metrics = agentMixLineMetrics(ctx, card, maxW, o, allowWrap, lineGap);
-        if (metrics.lines.length === 0) return 0;
-        const lh = normalLineHeight(ctx, o);
-        const sepO = Object.assign({}, o, { color: C.label });
-        const pctO = Object.assign({}, o, { color: C.text });
-        let cy = top;
-        metrics.lines.forEach(function (items) {
-          let cx = x;
-          items.forEach(function (item, i) {
-            if (i > 0) cx += draw(ctx, " · ", cx, cy, sepO);
-            cx += dot(ctx, cx, cy, o, item.m.color);
-            cx += draw(ctx, item.label, cx, cy, o);
-            cx += draw(ctx, item.pct, cx, cy, pctO);
-          });
-          cy += lh + lineGap;
-        });
-        return metrics.height;
-      }
-
-      function drawGrid(ctx, ev, x, top, w, s, accent) {
-        const multiAgent = ev.kind === "multi-agent-days";
-        const streak = ev.kind === "streak-grid";
-        const days = multiAgent
-          ? (Array.isArray(ev.dailyAgentCounts) ? ev.dailyAgentCounts : [])
-          : (Array.isArray(ev.dailyOutputTokens) ? ev.dailyOutputTokens : []);
-        const active = multiAgent ? days.map(function (v) { return v > 0; })
-          : (ev.dailyActive || days.map(function (v) { return v !== null; }));
-        const lastDayIndex = Math.max(ev.lastDayIndex, active.lastIndexOf(true));
-        const offset = (new Date(Date.UTC(ev.year, 0, 1)).getUTCDay() + 6) % 7;
-        const cols = Math.ceil((offset + days.length) / 7);
-        const cw = Math.min(s.cellMaxW, (w - s.cellGap * (cols - 1)) / cols);
-        const max = multiAgent ? 0 : Math.max.apply(null, days.concat([0]));
-        const singleAgentColor = singleAgentCellColor();
-        days.forEach(function (value, i) {
-          if (i > lastDayIndex) return;
-          const slot = offset + i;
-          const cx = x + Math.floor(slot / 7) * (cw + s.cellGap);
-          const cy = top + (slot % 7) * (s.cellH + s.cellGap);
-          let color = C.cellIdle;
-          if (multiAgent) {
-            if (value >= 2) color = accent;
-            else if (value === 1) color = singleAgentColor;
-          } else {
-            const level = max > 0 && value > 0 ? 0.15 + 0.85 * Math.sqrt(value / max) : 0;
-            if (streak && i >= ev.streakStartIndex && i <= ev.streakEndIndex) color = accent;
-            else if (active[i]) color = streak ? mix(C.text, C.cellBase, 0.1 + level * 0.3) : mix(accent, C.cellBase, 0.15 + level * 0.6);
-          }
-          roundRect(ctx, cx, cy, cw, s.cellH, s.cellRadius, color);
-        });
-      }
-
-      function drawEvidence(ctx, ev, x, top, w, chartH, s, accent) {
-        const axisTop = top + chartH + s.axisGap;
-        if (ev.kind === "hours") {
-          const hl = new Set(ev.highlightHours || []);
-          const values = (ev.sessionsByHour || []).slice(0, 24);
-          const center = bars(ctx, x, top, w, chartH, values, values.map(function (_, h) { return hl.has(h) ? accent : C.bar; }), s);
-          axisLabels(ctx, [0, 6, 12, 18, 23].map(function (h) {
-            return { text: String(h).padStart(2, "0"), x: center(h) };
-          }), axisTop, s);
-          return;
-        }
-        if (ev.kind === "weekdays") {
-          const values = (ev.activeDaysByWeekday || []).slice(0, 7);
-          const center = bars(ctx, x, top, w, chartH, values, values.map(function (_, d) { return d >= 5 ? accent : C.bar; }), Object.assign({}, s, { gap: s.gap * 4 }));
-          axisLabels(ctx, WEEKDAYS.map(function (d, i) { return { text: d.toUpperCase(), x: center(i) }; }), axisTop, s);
-          return;
-        }
-        if (ev.kind === "longest-sessions") {
-          const values = (ev.durationsMs || []).slice(0, 10);
-          const slots = 10;
-          const slotW = (w - s.gap * 2 * (slots - 1)) / slots;
-          const max = Math.max.apply(null, values.concat([0]));
-          values.forEach(function (v, i) {
-            const bh = chartH * (0.04 + 0.92 * (max > 0 ? v / max : 0));
-            const bx = x + i * (slotW + s.gap * 2);
-            roundRect(ctx, bx, top + chartH - bh, slotW, bh, s.radius, v > ev.highlightAboveMs ? accent : C.bar);
-            axisLabels(ctx, [{ text: formatActiveDuration(v) ?? "", x: bx + slotW / 2 }], axisTop, s);
-          });
-          return;
-        }
-        if (ev.kind === "sessions-per-day") {
-          const values = ev.activeDaysBySessionCount || [];
-          const center = bars(ctx, x, top, w, chartH, values, values.map(function (_, i) { return i + 1 >= ev.highlightFrom ? accent : C.bar; }), s);
-          axisLabels(ctx, values.map(function (_, i) {
-            return { text: i === values.length - 1 ? i + 1 + "+" : String(i + 1), x: center(i) };
-          }), axisTop, s);
-          return;
-        }
-        if (ev.kind === "agent-models") {
-          const models = (ev.models || []).slice(0, 5);
-          const area = chartH + s.axisGap + normalLineHeight(ctx, { size: s.axis, family: "mono" });
-          const rowH = area / 5;
-          const o = { size: s.modelFont, family: "mono", lineHeight: rowH };
-          const nameW = w * 0.34;
-          const pctW = w * 0.08;
-          models.forEach(function (m, i) {
-            const rowTop = top + i * rowH;
-            draw(ctx, m.model, x, rowTop, Object.assign({ color: C.text, maxWidth: nameW - 16 }, o));
-            const trackX = x + nameW;
-            const trackW = w - nameW - pctW;
-            const barH = Math.max(4, rowH * 0.32);
-            roundRect(ctx, trackX, rowTop + (rowH - barH) / 2, trackW, barH, s.radius, C.cellIdle);
-            roundRect(ctx, trackX, rowTop + (rowH - barH) / 2, Math.max(barH, trackW * num(m.share)), barH, s.radius, i === 0 ? accent : C.bar);
-            draw(ctx, fmtPct(m.share), x + w, rowTop, Object.assign({ color: C.text, align: "right" }, o));
-          });
-          return;
-        }
-        if (isGridEvidence(ev)) {
-          drawGrid(ctx, ev, x, top, w, s, accent);
-        }
-      }
-
-      // ---------- shared blocks ----------
-
-      function drawLabel(ctx, str, x, top, s) {
-        return draw(ctx, str.toUpperCase(), x, top, { size: s.label, family: "mono", spacing: s.label * 0.12, color: C.label });
-      }
-
-      function drawDonut(ctx, card, x, top, size) {
-        const k = size / 100;
-        const cx = x + size / 2;
-        const cy = top + size / 2;
-        const r = 38 * k;
-        const gap = 3 / 38;
-        ctx.lineWidth = 11 * k;
-        ctx.lineCap = "butt";
-        if (card.mix.length === 0) {
-          ctx.strokeStyle = C.cellIdle;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        let angle = -Math.PI / 2;
-        card.mix.forEach(function (m) {
-          const sweep = m.share * Math.PI * 2;
-          const spacing = card.mix.length > 1 ? Math.min(gap, sweep / 2) : 0;
-          ctx.strokeStyle = m.color;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, angle, angle + sweep - spacing);
-          ctx.stroke();
-          angle += sweep;
-        });
-        const big = { size: 19 * k, weight: 600, color: C.text, align: "center" };
-        setFont(ctx, big);
-        ctx.fillStyle = C.text;
-        ctx.textAlign = "center";
-        ctx.fillText(String(card.agentCount), cx, top + 49 * k);
-        setFont(ctx, { size: 8 * k * (size > 150 ? 0.875 : 1), family: "mono", spacing: k });
-        ctx.fillStyle = C.label;
-        ctx.fillText(card.agentCount === 1 ? "AGENT" : "AGENTS", cx, top + 63 * k);
-      }
-
-      function drawMixLegend(ctx, card, x, top, w, o, rowGap) {
-        const lh = normalLineHeight(ctx, o);
-        card.mix.forEach(function (m, i) {
-          const rowTop = top + i * (lh + rowGap);
-          const dw = dot(ctx, x, rowTop, o, m.color);
-          draw(ctx, "\u00a0 " + m.label, x + dw, rowTop, Object.assign({ color: C.muted }, o));
-          draw(ctx, fmtPct(m.share), x + w, rowTop, Object.assign({ color: C.text, weight: 500, align: "right" }, o));
-        });
-        return card.mix.length * lh + Math.max(0, card.mix.length - 1) * rowGap;
-      }
-
-      function drawTop(ctx, card, x, top, w, size) {
-        const o = { size: size, spacing: size * 0.1, color: C.label };
-        const lw = draw(ctx, "AGENTYEAR", x, top, Object.assign({}, o, { color: C.text, weight: 500 }));
-        draw(ctx, " \u00a0/\u00a0 " + card.year, x + lw, top, o);
-        draw(ctx, card.span.toUpperCase(), x + w, top, Object.assign({ align: "right" }, o));
-        return normalLineHeight(ctx, o);
-      }
-
-      // ---------- horizontal 1200x675 ----------
-
-      const H_SIZES = {
-        label: 11, axis: 10, chart: 118, axisGap: 6, gap: 4, radius: 2, segGap: 2, segRadius: 1.5,
-        cellH: 13, cellGap: 3, cellMaxW: 10.5, cellRadius: 2, modelFont: 12,
+      const state = {
+        report: null,
+        view: "persona",
+        lastNonCostView: null,
+        themeByView: {},
+        format: "horizontal",
+        period: "week",
+        hideUsd: false,
+        showAlternate: false,
+        // The plan editor's rows; only confirmed rows reach the card, through the saved subscriptionRoi.
+        plansOpen: false,
+        planRows: [],
+        quizScore: null,
       };
 
-      function drawHorizontal(ctx, card) {
-        const X = 56, R = 1144, T = 46, B = 635;
-        const p = card.persona;
-        const colW = 684;
-        const sideX = R - 340;
-
-        let y = T + drawTop(ctx, card, X, T, R - X, 12.5) + 30;
-        const mainTop = y;
-
-        const eyebrow = { size: 12, family: "mono", spacing: 12 * 0.14, color: p.accent };
-        draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 2 + TYPE.eyebrowGap;
-
-        const titleText = TYPE.upperTitles ? p.title.toUpperCase() : p.title;
-        const th = TYPE.titleH;
-        let titleSize = th.max;
-        while (titleSize > th.min && width(ctx, titleText, { size: titleSize, weight: th.weight, family: th.family, spacing: titleSize * th.spacingEm }) > colW) titleSize -= 2;
-        const title = { size: titleSize, weight: th.weight, family: th.family, spacing: titleSize * th.spacingEm, lineHeight: titleSize * th.lineHeightEm };
-        draw(ctx, titleText, X, y, title);
-        y += title.lineHeight + 12;
-
-        const line = { size: 18, color: C.muted };
-        const lineH = normalLineHeight(ctx, line);
-        wrap(ctx, p.line, 560, line).slice(0, 2).forEach(function (l) {
-          draw(ctx, l, X, y, line);
-          y += lineH;
-        });
-        y += 28;
-
-        const hero = TYPE.heroH;
-        draw(ctx, card.hero, X, y, hero);
-        y += hero.lineHeight + 10;
-        draw(ctx, "output tokens written by your agents", X, y, { size: 15.5, color: C.muted });
-
-        rule(ctx, sideX, mainTop, 340, C.rule);
-        let sy = mainTop + 1;
-        const statKey = { size: 14.5, color: C.muted };
-        const statVal = { size: 17, weight: 500, color: C.text, align: "right" };
-        const rowLh = normalLineHeight(ctx, statVal);
-        card.stats.forEach(function (s) {
-          const keyW = draw(ctx, s[0], sideX, sy + 10.5, Object.assign({ lineHeight: rowLh }, statKey));
-          draw(ctx, s[1], R, sy + 10.5, Object.assign({ lineHeight: rowLh, maxWidth: 340 - keyW - 20 }, statVal));
-          sy += 10.5 + rowLh + 10.5;
-          rule(ctx, sideX, sy, 340, C.rule);
-          sy += 1;
-        });
-
-        const footO = { size: 11, family: "mono", color: C.foot };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
-
-        const bottom = footRuleY - 18;
-        const labelH = normalLineHeight(ctx, { size: H_SIZES.label, family: "mono" });
-        const ev = p.evidence;
-        const isMultiAgent = ev.kind === "multi-agent-days";
-        const mixLineO = { size: H_SIZES.label, family: "mono", spacing: H_SIZES.label * 0.04, color: C.muted };
-        const mixLineH = isMultiAgent && card.mix.length > 0
-          ? agentMixLineMetrics(ctx, card, colW, mixLineO, false, 0).height + 10
-          : 0;
-        const evTop = bottom - (labelH + 10 + mixLineH + chartHeight(ctx, ev, H_SIZES));
-        drawLabel(ctx, evidenceTitle(ev, card.year), X, evTop, H_SIZES);
-        if (isMultiAgent) {
-          drawMultiAgentLegend(ctx, X + colW, evTop, H_SIZES, p.accent);
-        }
-        let chartTop = evTop + labelH + 10;
-        if (mixLineH > 0) {
-          drawAgentMixLine(ctx, card, X, chartTop, colW, mixLineO, false, 0);
-          chartTop += mixLineH;
-        }
-        drawEvidence(ctx, ev, X, chartTop, colW, isGridEvidence(ev) ? gridHeight(H_SIZES) : H_SIZES.chart, H_SIZES, p.accent);
-
-        if (p.id === "multi-agent-conductor") {
-          const rowO = { size: 14, color: C.muted };
-          const rowLh2 = normalLineHeight(ctx, rowO);
-          const rows = card.topModels;
-          const top = bottom - (labelH + 12 + rows.length * (8 + rowLh2 + 8 + 1));
-          drawLabel(ctx, "Top models", sideX, top, H_SIZES);
-          let ry = top + labelH + 12;
-          rows.forEach(function (m, i) {
-            const iw = draw(ctx, String(i + 1) + "\u00a0 ", sideX, ry + 8, Object.assign({}, rowO, { color: C.axis }));
-            draw(ctx, m.model, sideX + iw, ry + 8, { size: 14, family: "mono", color: C.text, maxWidth: 260 - iw });
-            draw(ctx, fmtPct(m.share), R, ry + 8, { size: 14, weight: 500, color: C.text, align: "right" });
-            ry += 8 + rowLh2 + 8;
-            rule(ctx, sideX, ry, 340, C.rule);
-            ry += 1;
-          });
-        } else {
-          const donut = 124;
-          const top = bottom - (labelH + 10 + donut);
-          drawLabel(ctx, "Agent mix", sideX, top, H_SIZES);
-          const rowTop = top + labelH + 10;
-          drawDonut(ctx, card, sideX, rowTop, donut);
-          const legendO = { size: 13 };
-          const legendH = card.mix.length * normalLineHeight(ctx, legendO) + Math.max(0, card.mix.length - 1) * 5;
-          drawMixLegend(ctx, card, sideX + donut + 22, rowTop + (donut - legendH) / 2, 340 - donut - 22, legendO, 5);
-        }
+      function planCatalog() {
+        return CardRenderer.planCatalog(state.report);
       }
 
-      // ---------- story 1080x1920 ----------
-
-      const S_SIZES = {
-        label: 20, axis: 18, chart: 170, axisGap: 12, gap: 8, radius: 4, segGap: 4, segRadius: 3,
-        cellH: 18, cellGap: 4, cellMaxW: 18, cellRadius: 3, modelFont: 22,
-      };
-      const STORY_MIN_FOOT_GAP = 64;
-      const STORY_MIN_CHART = 110;
-
-      function drawFooter(ctx, card, x, r, bottom, padding, gap, coverage, command, separator) {
-        const commandWidth = width(ctx, "npx agentyear", command);
-        const lines = wrap(ctx, card.coverage, r - x - commandWidth - gap, coverage, separator);
-        const lineHeight = coverage.lineHeight || normalLineHeight(ctx, coverage);
-        const commandHeight = normalLineHeight(ctx, command);
-        let y = bottom - lines.length * lineHeight;
-        const ruleY = Math.min(y, bottom - commandHeight) - padding - 1;
-        rule(ctx, x, ruleY, r - x, C.footRule);
-        lines.forEach(function (line) { draw(ctx, line, x, y, coverage); y += lineHeight; });
-        draw(ctx, "npx agentyear", r, bottom - commandHeight, Object.assign({ align: "right" }, command));
-        return ruleY;
+      function activeTheme() {
+        const picked = state.themeByView[state.view];
+        return picked && THEMES[picked].views[state.view] ? picked : themesFor(state.view)[0];
       }
-
-      function drawStory(ctx, card) {
-        const X = 84, R = 996, T = 72, B = 1856;
-        const w = R - X;
-        const p = card.persona;
-        const ev = p.evidence;
-        const isGrid = isGridEvidence(ev);
-
-        const footO = { size: 18, family: "mono", color: C.foot, lineHeight: 27 };
-        const cmdO = { size: 26, family: "mono", color: C.text };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 26, 40, footO, cmdO);
-
-        const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: p.accent };
-        const title = TYPE.titleS;
-        const line = { size: 32, color: C.muted, lineHeight: 32 * 1.3 };
-        const hero = TYPE.heroS;
-        const heroL = { size: 28, color: C.muted };
-        const statK = { size: 20, color: C.statKey };
-        const statV = { size: 40, weight: 500, spacing: -0.8, color: C.text };
-        const labelH = normalLineHeight(ctx, { size: S_SIZES.label, family: "mono" });
-        const titleLines = wrap(ctx, TYPE.upperTitles ? p.title.toUpperCase() : p.title, w, title);
-        const lineLines = wrap(ctx, p.line, w, line);
-        const stats = card.stats;
-        const statRows = stats.length / 2;
-        const isConductor = p.id === "multi-agent-conductor";
-        const compact = titleLines.length > 1;
-        const statPad = compact ? 10 : 12;
-        const sectionGap = compact ? 34 : 46;
-        const statKeyH = normalLineHeight(ctx, statK);
-        const statRowH = 2 * statPad + statKeyH + 6 + normalLineHeight(ctx, statV) + 1;
-        const mixO = { size: 26, color: C.muted };
-        const mixLh = normalLineHeight(ctx, mixO);
-        const sideBody = isConductor ? card.topModels.length * mixLh + Math.max(0, card.topModels.length - 1) * 8 : 186;
-        const axisH = isGrid ? 0 : S_SIZES.axisGap + normalLineHeight(ctx, { size: S_SIZES.axis, family: "mono" });
-
-        let y = T + drawTop(ctx, card, X, T, w, 24) + (compact ? 48 : 64);
-        draw(ctx, ("Your " + card.year + " persona").toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + (compact ? 18 : 2) + TYPE.eyebrowGap;
-        titleLines.forEach(function (l) { draw(ctx, l, X, y, title); y += title.lineHeight; });
-        y += 26;
-        lineLines.forEach(function (l) { draw(ctx, l, X, y, line); y += line.lineHeight; });
-        y += compact ? 38 : 52;
-        draw(ctx, card.hero, X, y, hero);
-        y += hero.lineHeight + 18;
-        draw(ctx, "output tokens written by your agents", X, y, heroL);
-        y += normalLineHeight(ctx, heroL) + (compact ? 34 : 48);
-
-        rule(ctx, X, y, w, C.rule);
-        y += 1;
-        const cellW = (w - 48) / 2;
-        stats.forEach(function (s, i) {
-          const cx = X + (i % 2) * (cellW + 48);
-          const cy = y + Math.floor(i / 2) * statRowH;
-          draw(ctx, s[0], cx, cy + statPad, statK);
-          draw(ctx, s[1], cx, cy + statPad + statKeyH + 6, Object.assign({ maxWidth: cellW }, statV));
-          rule(ctx, cx, cy + statRowH - 1, cellW, C.rule);
-        });
-        y += statRows * statRowH + sectionGap;
-
-        const isMultiAgent = ev.kind === "multi-agent-days";
-        drawLabel(ctx, evidenceTitle(ev, card.year), X, y, S_SIZES);
-        if (isMultiAgent) {
-          drawMultiAgentLegend(ctx, R, y, S_SIZES, p.accent);
-        }
-        y += labelH + (isMultiAgent ? 14 : 18);
-        if (isMultiAgent && card.mix.length > 0) {
-          const mixLineO = { size: S_SIZES.label, family: "mono", spacing: S_SIZES.label * 0.04, color: C.muted };
-          y += drawAgentMixLine(ctx, card, X, y, w, mixLineO, true, 8) + 16;
-        }
-        const lowerBlocksH = axisH + sectionGap + labelH + 22 + sideBody;
-        const room = footRuleY - STORY_MIN_FOOT_GAP - y - lowerBlocksH;
-        const chartH = isGrid ? gridHeight(S_SIZES) : Math.max(STORY_MIN_CHART, Math.min(S_SIZES.chart, room));
-        drawEvidence(ctx, ev, X, y, w, chartH, S_SIZES, p.accent);
-        y += chartH + axisH + sectionGap;
-
-        if (isConductor) {
-          drawLabel(ctx, "Top models", X, y, S_SIZES);
-          y += labelH + 22;
-          card.topModels.forEach(function (m, i) {
-            const iw = draw(ctx, String(i + 1) + "\u00a0 ", X, y, Object.assign({}, mixO, { color: C.axis }));
-            draw(ctx, m.model, X + iw, y, { size: 26, family: "mono", color: C.text, maxWidth: w - iw - 120 });
-            draw(ctx, fmtPct(m.share), R, y, { size: 26, weight: 500, color: C.text, align: "right" });
-            y += mixLh + 8;
-          });
-        } else {
-          drawLabel(ctx, "Agent mix", X, y, S_SIZES);
-          y += labelH + 22;
-          drawDonut(ctx, card, X, y, 186);
-          const lh = card.mix.length * mixLh + Math.max(0, card.mix.length - 1) * 8;
-          drawMixLegend(ctx, card, X + 186 + 44, y + (186 - lh) / 2, w - 186 - 44, mixO, 8);
-        }
+      function viewAvailable(view) {
+        return !(VIEWS[view].needsUsd && state.hideUsd);
       }
-
-      // ---------- numbers card (horizontal 1200x675 & story 1080x1920) ----------
-
-      function drawWeeklyBars(ctx, card, x, top, w, h, gap, stubH, radius) {
-        const weeks = card.weeks;
-        const count = weeks.length;
-        const max = card.maxWeekTokens;
-        const bw = (w - gap * (count - 1)) / count;
-        for (let i = 0; i < count; i += 1) {
-          const wk = weeks[i];
-          const bx = x + i * (bw + gap);
-          if (!(wk.total > 0) || !(max > 0)) {
-            roundRect(ctx, bx, top + h - stubH, bw, stubH, radius, C.cellIdle);
-            continue;
-          }
-          let yb = top + h;
-          wk.segments.forEach(function (seg) {
-            const segH = h * (seg.tokens / max);
-            const drawH = segH > 2 ? segH - 1 : Math.max(1, segH);
-            const yTop = Math.max(top, yb - segH);
-            ctx.fillStyle = seg.color;
-            ctx.fillRect(bx, yTop, bw, Math.min(drawH, yb - yTop));
-            yb -= segH;
-          });
-        }
+      function setView(view) {
+        if (!viewAvailable(view)) return;
+        if (!VIEWS[state.view].needsUsd) state.lastNonCostView = state.view;
+        state.view = view;
       }
-
-      function drawMonthAxis(ctx, card, x, top, w, s) {
-        const o = { size: s.axis, family: "mono", color: C.axis };
-        MONTHS.forEach(function (m, i) {
-          draw(ctx, m.toUpperCase(), x + w * card.monthOffsets[i], top, o);
-        });
-      }
-
-      function drawTokenBar(ctx, buckets, x, top, w, h, radius, gap, minSegW) {
-        if (buckets.length === 0) {
-          roundRect(ctx, x, top, w, h, radius, C.cellIdle);
-          return;
-        }
-        const sum = buckets.reduce(function (acc, b) { return acc + b.tokens; }, 0);
-        if (!(sum > 0)) {
-          roundRect(ctx, x, top, w, h, radius, C.cellIdle);
-          return;
-        }
-        const avail = Math.max(0, w - gap * (buckets.length - 1));
-        const widths = buckets.map(function (b) { return avail * (b.tokens / sum); });
-        let deficit = 0;
-        let maxIdx = 0;
-        widths.forEach(function (sw, i) {
-          if (sw > widths[maxIdx]) maxIdx = i;
-          if (sw < minSegW) {
-            deficit += minSegW - sw;
-            widths[i] = minSegW;
-          }
-        });
-        if (deficit > 0 && widths[maxIdx] > minSegW + deficit) {
-          widths[maxIdx] -= deficit;
-        }
-        let cx = x;
-        buckets.forEach(function (b, i) {
-          roundRect(ctx, cx, top, widths[i], h, radius, b.color);
-          cx += widths[i] + gap;
-        });
-      }
-
-      function layoutTokenLegend(ctx, buckets, maxW, labelO, valO, itemGap, allowWrap) {
-        const lh = normalLineHeight(ctx, labelO);
-        const dotW = labelO.size * 0.64;
-        const dotGap = Math.round(labelO.size * 0.45);
-        const rows = [];
-        let row = [];
-        let cx = 0;
-        buckets.forEach(function (b) {
-          const itemW = dotW + dotGap + width(ctx, b.label + " ", labelO) + width(ctx, b.tokensText, valO);
-          const needed = row.length > 0 ? itemGap + itemW : itemW;
-          if (allowWrap && row.length > 0 && cx + needed > maxW) {
-            rows.push(row);
-            row = [b];
-            cx = itemW;
-          } else {
-            row.push(b);
-            cx += needed;
-          }
-        });
-        if (row.length > 0) rows.push(row);
-        return { rows: rows, lineHeight: lh, dotGap: dotGap };
-      }
-
-      function drawTokenLegendRows(ctx, layout, x, top, labelO, valO, itemGap, rowGap) {
-        let cy = top;
-        let lastRowEndX = x;
-        layout.rows.forEach(function (items, rIdx) {
-          let cx = x;
-          items.forEach(function (b, i) {
-            if (i > 0) cx += itemGap;
-            cx += dot(ctx, cx, cy, labelO, b.color) + layout.dotGap;
-            cx += draw(ctx, b.label + " ", cx, cy, labelO);
-            cx += draw(ctx, b.tokensText, cx, cy, valO);
-          });
-          lastRowEndX = cx;
-          if (rIdx < layout.rows.length - 1) cy += layout.lineHeight + rowGap;
-        });
-        return {
-          height: layout.rows.length * layout.lineHeight + Math.max(0, layout.rows.length - 1) * rowGap,
-          lastRowEndX: lastRowEndX,
-        };
-      }
-
-      function drawNumbersHorizontal(ctx, card) {
-        const X = 56, R = 1144, T = 46, B = 635;
-        const W = R - X;
-        const colW = 684;
-        const sideX = R - 340;
-        const sideW = 340;
-        const labelO = { size: H_SIZES.label, family: "mono", spacing: H_SIZES.label * 0.12, color: C.label };
-        const labelH = normalLineHeight(ctx, labelO);
-        const axisH = normalLineHeight(ctx, { size: H_SIZES.axis, family: "mono" });
-
-        const footO = { size: 11, family: "mono", color: C.foot };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 12, 32, footO, footO, " · ");
-
-        let y = T + drawTop(ctx, card, X, T, W, 12.5) + 28;
-        const mainTop = y;
-
-        // Bottom full-width block: Tokens by type (anchored above footer).
-        const legLabelO = { size: 13, color: C.muted };
-        const legValO = { size: 13, weight: 500, color: C.text };
-        const legLayout = layoutTokenLegend(ctx, card.buckets, W, legLabelO, legValO, 22, false);
-        const rwO = Object.assign({ size: 18, color: C.text, align: "right" }, TYPE.prose);
-        const legendRowH = Math.max(legLayout.lineHeight, normalLineHeight(ctx, rwO));
-        const barH = 8;
-        const tokensBlockH = labelH + 10 + barH + 14 + legendRowH;
-        const tokensTop = footRuleY - 18 - tokensBlockH;
-
-        drawLabel(ctx, "Tokens by type", X, tokensTop, H_SIZES);
-        drawTokenBar(ctx, card.buckets, X, tokensTop + labelH + 10, W, barH, 2, 2, 3);
-        const legendY = tokensTop + labelH + 10 + barH + 14;
-        const drawnLeg = drawTokenLegendRows(ctx, legLayout, X, legendY, legLabelO, legValO, 22, 0);
-        if (card.readWriteInsight) {
-          const maxRwW = Math.max(120, R - drawnLeg.lastRowEndX - 20);
-          draw(ctx, card.readWriteInsight, R, legendY, Object.assign({ lineHeight: legLayout.lineHeight, maxWidth: maxRwW }, rwO));
-        }
-
-        // Left column: eyebrow, hero, subline, insight 1, weekly chart.
-        const eyebrow = { size: 12, family: "mono", spacing: 12 * 0.14, color: card.accent };
-        draw(ctx, card.eyebrow.toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 6 + TYPE.eyebrowGap;
-
-        const hero = TYPE.heroTechH;
-        draw(ctx, card.hero, X, y, hero);
-        y += hero.lineHeight + 8;
-
-        const sub = { size: 15.5, color: C.muted };
-        draw(ctx, card.heroSubline, X, y, sub);
-        y += normalLineHeight(ctx, sub) + 16;
-
-        if (card.cacheInsight) {
-          const ins1 = Object.assign({ size: 26, color: C.text, lineHeight: 30 }, TYPE.prose);
-          wrap(ctx, card.cacheInsight, colW, ins1).slice(0, 2).forEach(function (l) {
-            draw(ctx, l, X, y, ins1);
-            y += ins1.lineHeight;
-          });
-          y += 18;
-        } else {
-          y += 12;
-        }
-
-        const chartBottom = tokensTop - 22;
-        const chartLabelTop = Math.max(y, chartBottom - (labelH + 10 + 132 + H_SIZES.axisGap + axisH));
-        drawLabel(ctx, "Weekly processed tokens", X, chartLabelTop, H_SIZES);
-        const chartTop = chartLabelTop + labelH + 10;
-        const chartH = Math.max(64, chartBottom - chartTop - H_SIZES.axisGap - axisH);
-        drawWeeklyBars(ctx, card, X, chartTop, colW, chartH, 3, 2, 1);
-        drawMonthAxis(ctx, card, X, chartTop + chartH + H_SIZES.axisGap, colW, H_SIZES);
-
-        // Right column: By agent table + Insight 2.
-        let sy = mainTop;
-        const tokensX = card.hideUsd ? R - 48 : R - 122;
-        const shareX = card.hideUsd ? R : R - 80;
-        const tokensHeaderX = shareX;
-        const barW = card.hideUsd ? 110 : 92;
-
-        drawLabel(ctx, "By agent", sideX, sy, H_SIZES);
-        draw(ctx, "TOKENS", tokensHeaderX, sy, Object.assign({ align: "right" }, labelO));
-        if (!card.hideUsd) {
-          draw(ctx, "EST. USD", R, sy, Object.assign({ align: "right" }, labelO));
-        }
-        sy += labelH + 10;
-        rule(ctx, sideX, sy, sideW, C.rule);
-        sy += 1;
-
-        const nameO = { size: 14.5, color: C.text };
-        const nameLh = normalLineHeight(ctx, nameO);
-        const sessO = { size: 12, color: C.label };
-        const sessLh = normalLineHeight(ctx, sessO);
-        const tokO = { size: 14.5, weight: 500, color: C.text, align: "right" };
-        const pctO = { size: 14.5, color: C.muted, align: "right" };
-        const usdO = { size: 14.5, weight: 500, color: C.text, align: "right" };
-        const dotOffset = nameO.size * 0.64 + 8;
-
-        card.agents.forEach(function (a) {
-          const rowTop = sy + 9;
-          dot(ctx, sideX, rowTop, nameO, a.color);
-          draw(ctx, a.label, sideX + dotOffset, rowTop, Object.assign({ maxWidth: tokensX - sideX - dotOffset - 54 }, nameO));
-          draw(ctx, a.tokensText, tokensX, rowTop, tokO);
-          draw(ctx, a.shareText, shareX, rowTop, pctO);
-          if (!card.hideUsd) {
-            draw(ctx, a.costText, R, rowTop, usdO);
-          }
-
-          const line2Top = rowTop + nameLh + 2;
-          draw(ctx, a.sessionsText, sideX + dotOffset, line2Top, sessO);
-          const trackY = line2Top + (sessLh - 3) / 2;
-          roundRect(ctx, shareX - barW, trackY, barW, 3, 1.5, C.cellIdle);
-          roundRect(ctx, shareX - barW, trackY, Math.max(3, barW * a.share), 3, 1.5, a.color);
-
-          sy = line2Top + sessLh + 9;
-          rule(ctx, sideX, sy, sideW, C.rule);
-          sy += 1;
-        });
-
-        if (card.costInsight) {
-          sy += 20;
-          const ins2 = Object.assign({ size: 22, color: C.text, lineHeight: 27 }, TYPE.prose);
-          wrap(ctx, card.costInsight, sideW, ins2).slice(0, 3).forEach(function (l) {
-            if (sy + ins2.lineHeight <= tokensTop - 12) {
-              draw(ctx, l, sideX, sy, ins2);
-              sy += ins2.lineHeight;
-            }
-          });
-        }
-      }
-
-      function drawNumbersStory(ctx, card) {
-        const X = 84, R = 996, T = 72, B = 1856;
-        const w = R - X;
-        const labelO = { size: S_SIZES.label, family: "mono", spacing: S_SIZES.label * 0.12, color: C.label };
-        const labelH = normalLineHeight(ctx, labelO);
-        const axisH = S_SIZES.axisGap + normalLineHeight(ctx, { size: S_SIZES.axis, family: "mono" });
-
-        const footO = { size: 18, family: "mono", color: C.foot, lineHeight: 27 };
-        const cmdO = { size: 26, family: "mono", color: C.text };
-        const footRuleY = drawFooter(ctx, card, X, R, B, 26, 40, footO, cmdO);
-
-        let y = T + drawTop(ctx, card, X, T, w, 24) + 60;
-
-        const eyebrow = { size: 22, family: "mono", spacing: 22 * 0.14, color: card.accent };
-        draw(ctx, card.eyebrow.toUpperCase(), X, y, eyebrow);
-        y += normalLineHeight(ctx, eyebrow) + 14 + TYPE.eyebrowGap;
-
-        const hero = TYPE.heroTechS;
-        draw(ctx, card.hero, X, y, hero);
-        y += hero.lineHeight + 18;
-
-        const heroL = { size: 28, color: C.muted };
-        draw(ctx, card.heroSubline, X, y, heroL);
-        y += normalLineHeight(ctx, heroL) + 32;
-
-        if (card.cacheInsight) {
-          const ins1 = Object.assign({ size: 44, color: C.text, lineHeight: 52 }, TYPE.prose);
-          wrap(ctx, card.cacheInsight, w, ins1).slice(0, 2).forEach(function (l) {
-            draw(ctx, l, X, y, ins1);
-            y += ins1.lineHeight;
-          });
-          y += 52;
-        } else {
-          y += 32;
-        }
-
-        // By agent table.
-        const tokensX = card.hideUsd ? R - 110 : R - 265;
-        const shareX = card.hideUsd ? R : R - 170;
-        const barW = card.hideUsd ? 230 : 210;
-
-        drawLabel(ctx, "By agent", X, y, S_SIZES);
-        draw(ctx, "TOKENS", shareX, y, Object.assign({ align: "right" }, labelO));
-        if (!card.hideUsd) {
-          draw(ctx, "EST. USD", R, y, Object.assign({ align: "right" }, labelO));
-        }
-        y += labelH + 16;
-        rule(ctx, X, y, w, C.rule);
-        y += 1;
-
-        const nameO = { size: 26, color: C.text };
-        const nameLh = normalLineHeight(ctx, nameO);
-        const sessO = { size: 20, color: C.label };
-        const sessLh = normalLineHeight(ctx, sessO);
-        const tokO = { size: 26, weight: 500, color: C.text, align: "right" };
-        const pctO = { size: 26, color: C.muted, align: "right" };
-        const usdO = { size: 26, weight: 500, color: C.text, align: "right" };
-        const dotOffset = nameO.size * 0.64 + 14;
-
-        card.agents.forEach(function (a) {
-          const rowTop = y + 18;
-          dot(ctx, X, rowTop, nameO, a.color);
-          draw(ctx, a.label, X + dotOffset, rowTop, Object.assign({ maxWidth: tokensX - X - dotOffset - 120 }, nameO));
-          draw(ctx, a.tokensText, tokensX, rowTop, tokO);
-          draw(ctx, a.shareText, shareX, rowTop, pctO);
-          if (!card.hideUsd) {
-            draw(ctx, a.costText, R, rowTop, usdO);
-          }
-
-          const line2Top = rowTop + nameLh + 6;
-          draw(ctx, a.sessionsText, X + dotOffset, line2Top, sessO);
-          const trackY = line2Top + (sessLh - 6) / 2;
-          roundRect(ctx, shareX - barW, trackY, barW, 6, 3, C.cellIdle);
-          roundRect(ctx, shareX - barW, trackY, Math.max(6, barW * a.share), 6, 3, a.color);
-
-          y = line2Top + sessLh + 18;
-          rule(ctx, X, y, w, C.rule);
-          y += 1;
-        });
-
-        if (card.costInsight) {
-          y += 28;
-          const ins2 = Object.assign({ size: 38, color: C.text, lineHeight: 44 }, TYPE.prose);
-          wrap(ctx, card.costInsight, w, ins2).slice(0, 2).forEach(function (l) {
-            draw(ctx, l, X, y, ins2);
-            y += ins2.lineHeight;
-          });
-        }
-        y += 56;
-
-        // Pre-measure Tokens by type so the weekly chart adapts cleanly above footer.
-        const legLabelO = { size: 24, color: C.muted };
-        const legValO = { size: 24, weight: 500, color: C.text };
-        const legRowGap = 16;
-        const legItemGap = 44;
-        const legLayout = layoutTokenLegend(ctx, card.buckets, w, legLabelO, legValO, legItemGap, true);
-        const legH = legLayout.rows.length * legLayout.lineHeight + Math.max(0, legLayout.rows.length - 1) * legRowGap;
-        const rwO = Object.assign({ size: 36, color: C.text, lineHeight: 42 }, TYPE.prose);
-        const rwLines = card.readWriteInsight ? wrap(ctx, card.readWriteInsight, w, rwO).slice(0, 2) : [];
-        const rwH = rwLines.length > 0 ? 22 + rwLines.length * rwO.lineHeight : 0;
-        const barH = 14;
-        const tokensBlockH = labelH + 18 + barH + 24 + legH + rwH;
-
-        const sectionGap = 56;
-        drawLabel(ctx, "Weekly processed tokens", X, y, S_SIZES);
-        y += labelH + 20;
-
-        const availableChartH = footRuleY - STORY_MIN_FOOT_GAP - y - axisH - sectionGap - tokensBlockH;
-        const chartH = Math.max(120, Math.min(280, availableChartH));
-        drawWeeklyBars(ctx, card, X, y, w, chartH, 5, 4, 2);
-        drawMonthAxis(ctx, card, X, y + chartH + S_SIZES.axisGap, w, S_SIZES);
-        y += chartH + axisH + sectionGap;
-
-        drawLabel(ctx, "Tokens by type", X, y, S_SIZES);
-        y += labelH + 18;
-        drawTokenBar(ctx, card.buckets, X, y, w, barH, 4, 4, 6);
-        y += barH + 24;
-        const drawnLeg = drawTokenLegendRows(ctx, legLayout, X, y, legLabelO, legValO, legItemGap, legRowGap);
-        y += drawnLeg.height;
-        if (rwLines.length > 0) {
-          y += 22;
-          rwLines.forEach(function (l) {
-            draw(ctx, l, X, y, rwO);
-            y += rwO.lineHeight;
-          });
-        }
-      }
-
-      // ---------- receipt theme ----------
-
-      const R_INK = { desk: "#151514", paper: "#f1ede3", ink: "#25231f", soft: "#79746a", faint: "#cdc7b9" };
-
-      function hashString(str) {
-        let h = 2166136261;
-        for (let i = 0; i < str.length; i += 1) {
-          h ^= str.charCodeAt(i);
-          h = Math.imul(h, 16777619);
-        }
-        return h >>> 0;
-      }
-      function seededRandom(seed) {
-        let s = seed || 1;
-        return function () {
-          s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-          return s / 4294967296;
-        };
-      }
-      function stampInk(accent) {
-        return mix(accent, "#2a1d14", 0.45);
-      }
-
-      // Torn edges run along the receipt's short sides: top and bottom in Story, left and right in Horizontal.
-      function drawPaper(ctx, x, y, w, h, tooth, sideways, seed) {
-        const steps = Math.round((sideways ? h : w) / tooth);
-        const step = (sideways ? h : w) / steps;
-        ctx.fillStyle = R_INK.paper;
-        ctx.beginPath();
-        if (sideways) {
-          ctx.moveTo(x, y);
-          for (let i = 0; i < steps; i += 1) ctx.lineTo(x + (i % 2 === 0 ? tooth * 0.5 : 0), y + (i + 0.5) * step);
-          ctx.lineTo(x, y + h);
-          for (let i = steps - 1; i >= 0; i -= 1) ctx.lineTo(x + w - (i % 2 === 0 ? tooth * 0.5 : 0), y + (i + 0.5) * step);
-          ctx.lineTo(x + w, y);
-        } else {
-          ctx.moveTo(x, y);
-          for (let i = 0; i < steps; i += 1) ctx.lineTo(x + (i + 0.5) * step, y + (i % 2 === 0 ? tooth * 0.5 : 0));
-          ctx.lineTo(x + w, y + h);
-          for (let i = steps - 1; i >= 0; i -= 1) ctx.lineTo(x + (i + 0.5) * step, y + h - (i % 2 === 0 ? tooth * 0.5 : 0));
-          ctx.lineTo(x, y + h);
-        }
-        ctx.closePath();
-        ctx.fill();
-        const rand = seededRandom(seed);
-        const specks = Math.round((w * h) / 900);
-        for (let i = 0; i < specks; i += 1) {
-          ctx.fillStyle = "rgba(60,52,40," + (0.03 + rand() * 0.05).toFixed(3) + ")";
-          ctx.fillRect(x + tooth + rand() * (w - 2 * tooth), y + tooth + rand() * (h - 2 * tooth), 1 + rand() * 1.5, 1 + rand() * 1.5);
-        }
-      }
-
-      function dashedRule(ctx, x, y, w, dash) {
-        ctx.fillStyle = R_INK.soft;
-        for (let cx = x; cx < x + w; cx += dash * 2) ctx.fillRect(cx, y, Math.min(dash, x + w - cx), Math.max(1.5, dash / 5));
-      }
-
-      function receiptRow(ctx, left, right, x, r, top, o, rightO) {
-        const rw = right ? width(ctx, right, rightO || o) : 0;
-        draw(ctx, left, x, top, Object.assign({ maxWidth: r - x - rw - o.size }, o));
-        if (right) draw(ctx, right, r, top, Object.assign({}, rightO || o, { align: "right" }));
-        return o.lineHeight || normalLineHeight(ctx, o);
-      }
-
-      // Every evidence kind prints as bars whose inked part is the persona's proof, or as plain lines.
-      function weeklyCounts(days, lastDayIndex, pick) {
-        const weeks = new Array(Math.ceil(Math.min(days.length, lastDayIndex + 1) / 7)).fill(0);
-        days.forEach(function (v, i) { if (i <= lastDayIndex && pick(v, i)) weeks[Math.floor(i / 7)] += 1; });
-        return weeks;
-      }
-      function gridActive(ev) {
-        const days = Array.isArray(ev.dailyOutputTokens) ? ev.dailyOutputTokens : [];
-        return ev.dailyActive || days.map(function (v) { return v !== null; });
-      }
-      function lastIndex(ev, active) {
-        return Math.max(num(ev.lastDayIndex), active.lastIndexOf(true));
-      }
-      const RECEIPT_EVIDENCE = {
-        "hours": function (ev) {
-          const hl = new Set(ev.highlightHours || []);
-          const values = (ev.sessionsByHour || []).slice(0, 24);
-          return { values: values, inked: values.map(function (v, h) { return hl.has(h) ? v : 0; }) };
-        },
-        "weekdays": function (ev) {
-          const values = (ev.activeDaysByWeekday || []).slice(0, 7);
-          return { values: values, inked: values.map(function (v, d) { return d >= 5 ? v : 0; }) };
-        },
-        "longest-sessions": function (ev) {
-          const values = (ev.durationsMs || []).slice(0, 10);
-          return { values: values, inked: values.map(function (v) { return v > ev.highlightAboveMs ? v : 0; }) };
-        },
-        "sessions-per-day": function (ev) {
-          const values = ev.activeDaysBySessionCount || [];
-          return { values: values, inked: values.map(function (v, i) { return i + 1 >= ev.highlightFrom ? v : 0; }) };
-        },
-        "streak-grid": function (ev) {
-          const active = gridActive(ev);
-          const last = lastIndex(ev, active);
-          return {
-            values: weeklyCounts(active, last, function (a) { return a; }),
-            inked: weeklyCounts(active, last, function (a, i) { return a && i >= ev.streakStartIndex && i <= ev.streakEndIndex; }),
-          };
-        },
-        "day-grid": function (ev) {
-          const active = gridActive(ev);
-          const values = weeklyCounts(active, lastIndex(ev, active), function (a) { return a; });
-          return { values: values, inked: values };
-        },
-        "multi-agent-days": function (ev) {
-          const days = Array.isArray(ev.dailyAgentCounts) ? ev.dailyAgentCounts : [];
-          const last = Math.max(num(ev.lastDayIndex), days.map(function (c) { return c > 0; }).lastIndexOf(true));
-          return {
-            values: weeklyCounts(days, last, function (c) { return c > 0; }),
-            inked: weeklyCounts(days, last, function (c) { return c >= 2; }),
-          };
-        },
-        "agent-models": function (ev) {
-          return { lines: (ev.models || []).slice(0, 5).map(function (m) { return [m.model, fmtPct(m.share)]; }) };
-        },
-      };
-
-      function receiptEvidenceText(card) {
-        const ev = card.persona.evidence;
-        const printed = RECEIPT_EVIDENCE[ev.kind](ev);
-        const title = evidenceTitle(ev, card.year);
-        return printed.lines ? title + ": " + printed.lines.map(function (l) { return l[0] + " " + l[1]; }).join(", ") : title;
-      }
-      function receiptEvidenceHeight(ctx, ev, barsH, o) {
-        const printed = RECEIPT_EVIDENCE[ev.kind](ev);
-        return printed.lines ? printed.lines.length * o.lineHeight : barsH;
-      }
-
-      function drawReceiptEvidence(ctx, ev, x, top, w, barsH, o) {
-        const printed = RECEIPT_EVIDENCE[ev.kind](ev);
-        if (printed.lines) {
-          let y = top;
-          printed.lines.forEach(function (l) { y += receiptRow(ctx, l[0], l[1], x, x + w, y, o); });
-          return;
-        }
-        const n = printed.values.length;
-        if (n === 0) return;
-        const gap = n > 30 ? 2 : Math.max(3, Math.round(w / n / 6));
-        const bw = (w - gap * (n - 1)) / n;
-        const max = Math.max.apply(null, printed.values.concat([0]));
-        printed.values.forEach(function (v, i) {
-          const bx = x + i * (bw + gap);
-          const h = max > 0 && v > 0 ? Math.max(2, barsH * v / max) : 1;
-          ctx.fillStyle = R_INK.faint;
-          ctx.fillRect(bx, top + barsH - h, bw, h);
-          const inked = max > 0 ? barsH * num(printed.inked[i]) / max : 0;
-          if (inked > 0) {
-            ctx.fillStyle = R_INK.ink;
-            ctx.fillRect(bx, top + barsH - Math.max(2, inked), bw, Math.max(2, inked));
-          }
-        });
-      }
-
-      function drawBarcode(ctx, seed, x, top, w, h) {
-        const rand = seededRandom(seed);
-        ctx.fillStyle = R_INK.ink;
-        let cx = x;
-        while (cx < x + w) {
-          const bar = 1 + Math.floor(rand() * 3) * 1.5;
-          const space = 1.5 + Math.floor(rand() * 3) * 1.5;
-          ctx.fillRect(cx, top, Math.min(bar, x + w - cx), h);
-          cx += bar + space;
-        }
-      }
-
-      function stampStyle(persona, size) {
-        const ink = stampInk(persona.accent);
-        return {
-          ink: ink,
-          head: { size: size * 0.36, family: "mono", weight: 500, spacing: size * 0.08, color: ink, align: "center" },
-          title: { size: size, family: "mono", weight: 500, spacing: size * 0.02, color: ink, align: "center" },
-        };
-      }
-      function measureStamp(ctx, persona, size) {
-        const st = stampStyle(persona, size);
-        const w = Math.max(width(ctx, persona.title.toUpperCase(), st.title), width(ctx, "SERVED BY", st.head)) + size * 1.2;
-        return { w: w, h: normalLineHeight(ctx, st.head) + normalLineHeight(ctx, st.title) + size * 0.7 };
-      }
-      function drawStamp(ctx, persona, cx, cy, size, angle) {
-        const st = stampStyle(persona, size);
-        const box = measureStamp(ctx, persona, size);
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(angle);
-        ctx.strokeStyle = st.ink;
-        ctx.lineWidth = Math.max(2, size * 0.08);
-        ctx.beginPath();
-        ctx.roundRect(-box.w / 2, -box.h / 2, box.w, box.h, size * 0.2);
-        ctx.stroke();
-        const top = -box.h / 2 + size * 0.35;
-        draw(ctx, "SERVED BY", 0, top, st.head);
-        draw(ctx, persona.title.toUpperCase(), 0, top + normalLineHeight(ctx, st.head), st.title);
-        ctx.restore();
-        return box;
-      }
-
-      // Tokens lead the bill so the USD lines read as one sum: subtotal, cache discount, total.
-      function drawReceiptBill(ctx, card, x, r, top, rowO, totalO) {
-        let y = top;
-        if (!card.bill) return receiptRow(ctx, "TOTAL TOKENS", card.processed, x, r, y, totalO);
-        y += receiptRow(ctx, "TOTAL TOKENS", card.processed, x, r, y, rowO);
-        y += receiptRow(ctx, "SUBTOTAL", card.bill.subtotal, x, r, y, rowO);
-        if (card.bill.discount) y += receiptRow(ctx, "CACHE DISCOUNT", card.bill.discount, x, r, y, rowO);
-        y += receiptRow(ctx, "TOTAL", card.bill.total, x, r, y, totalO);
-        return y - top;
-      }
-
-      function drawReceiptItems(ctx, card, x, r, top, rowO, headO) {
-        let y = top;
-        const priceW = card.lineItems.reduce(function (max, item) {
-          return Math.max(max, item.price ? width(ctx, item.price, rowO) : 0);
-        }, width(ctx, "USD", headO)) + rowO.size * 2.5;
-        const tokensR = card.bill ? r - priceW : r;
-        draw(ctx, "ITEM", x, y, headO);
-        draw(ctx, "TOKENS", tokensR, y, Object.assign({ align: "right" }, headO));
-        if (card.bill) draw(ctx, "USD", r, y, Object.assign({ align: "right" }, headO));
-        y += headO.lineHeight;
-        card.lineItems.forEach(function (item) {
-          draw(ctx, item.label.toUpperCase(), x, y, Object.assign({ maxWidth: tokensR - x - rowO.size * 5 }, rowO));
-          draw(ctx, item.tokens, tokensR, y, Object.assign({ align: "right" }, rowO));
-          if (item.price) draw(ctx, item.price, r, y, Object.assign({ align: "right" }, rowO));
-          y += rowO.lineHeight;
-        });
-        if (card.lineItems.length === 0) {
-          draw(ctx, "NO SESSIONS YET", x, y, Object.assign({}, rowO, { color: R_INK.soft }));
-          y += rowO.lineHeight;
-        }
-        return y - top;
-      }
-
-      function receiptSeed(card) {
-        return hashString(card.year + "|" + card.persona.id + "|" + card.hero + "|" + card.processed);
-      }
-
-      function showsTopModels(card) {
-        return card.topModels.length > 0;
-      }
-
-      // Rows that share the body line height: line items, bill, stats, evidence lines, top models.
-      function receiptBodyRows(card) {
-        const ev = RECEIPT_EVIDENCE[card.persona.evidence.kind](card.persona.evidence);
-        return {
-          count: Math.max(1, card.lineItems.length) + (card.bill ? (card.bill.discount ? 3 : 2) : 0) +
-            card.activityStats.length + (ev.lines ? ev.lines.length : 0) + (showsTopModels(card) ? card.topModels.length : 0),
-          evidenceLines: Boolean(ev.lines),
-        };
-      }
-
-      // The first density, as [body line height, hero line height], whose fixed height plus rows fits.
-      function fitDensity(densities, rows, fixed, available) {
-        for (let i = 0; i < densities.length; i += 1) {
-          if (fixed(densities[i][1]) + rows * densities[i][0] <= available) return densities[i];
-        }
-        return densities[densities.length - 1];
-      }
-
-      function drawReceiptStory(ctx, card) {
-        const p = card.persona;
-        const seed = receiptSeed(card);
-        ctx.fillStyle = R_INK.desk;
-        ctx.fillRect(0, 0, 1080, 1920);
-        const PX = 110, PW = 860, PT = 36, PH = 1848;
-        drawPaper(ctx, PX, PT, PW, PH, 22, false, seed);
-        const X = PX + 64, R = PX + PW - 64, w = R - X, mid = X + w / 2;
-        const ink = R_INK.ink;
-        const head = { size: 21, family: "mono", spacing: 21 * 0.12, color: R_INK.soft, lineHeight: 31 };
-        const center = { align: "center" };
-        const RULE = 32, BARS = 84, TOTAL_LH = 52;
-        function rule(y) { dashedRule(ctx, X, y, w, 10); return RULE; }
-
-        const covO = { size: 17, family: "mono", color: R_INK.soft, lineHeight: 24 };
-        const cov = wrap(ctx, card.coverage, w, covO, " · ");
-        const barcodeTop = PT + PH - 56 - cov.length * covO.lineHeight - 46 - 18 - 64;
-        const note = { size: 24, family: "mono", color: ink, lineHeight: 34, align: "center" };
-        const noteLines = wrap(ctx, p.line, w - 40, note);
-        const stampSize = Math.min(36, 36 * (w - 60) / measureStamp(ctx, p, 36).w);
-        const stamp = measureStamp(ctx, p, stampSize);
-        const stampBlockH = stamp.h + 26 + noteLines.length * note.lineHeight;
-
-        const body = receiptBodyRows(card);
-        const models = showsTopModels(card);
-        const density = fitDensity(
-          [[35, 139], [33, 139], [31, 139], [31, 118], [29, 118], [29, 102], [27, 102], [26, 92], [25, 84]],
-          body.count,
-          function (heroLh) {
-            return 60 + 72 + head.lineHeight + 16 + RULE + head.lineHeight + heroLh + 14 + RULE + head.lineHeight + 10 + RULE +
-              TOTAL_LH + 12 + RULE + 12 + RULE + head.lineHeight + 8 + (body.evidenceLines ? 0 : BARS) +
-              (models ? 22 + head.lineHeight : 0) + 14 + RULE + 16;
-          },
-          barcodeTop - 24 - stampBlockH - PT,
-        );
-        const row = { size: Math.min(25, density[0] * 0.75), family: "mono", color: ink, lineHeight: density[0] };
-
-        let y = PT + 60;
-        draw(ctx, "AGENTYEAR", mid, y, Object.assign({ size: 62, family: "mono", weight: 500, spacing: 62 * 0.08, color: ink }, center));
-        y += 72;
-        draw(ctx, ("Receipt " + card.year + " · " + card.span).toUpperCase(), mid, y, Object.assign({}, head, center, { maxWidth: w }));
-        y += head.lineHeight + 16;
-        y += rule(y);
-
-        draw(ctx, "OUTPUT TOKENS", mid, y, Object.assign({}, head, center));
-        y += head.lineHeight;
-        const heroSize = density[1] / 1.02;
-        draw(ctx, card.hero, mid, y, Object.assign({ size: heroSize, family: "mono", weight: 500, spacing: -heroSize * 0.04, color: ink, lineHeight: density[1] }, center));
-        y += density[1] + 14;
-        y += rule(y);
-
-        y += drawReceiptItems(ctx, card, X, R, y, row, head) + 10;
-        y += rule(y);
-        y += drawReceiptBill(ctx, card, X, R, y, row, { size: 38, family: "mono", weight: 500, color: ink, lineHeight: TOTAL_LH }) + 12;
-        y += rule(y);
-        card.activityStats.forEach(function (s) { y += receiptRow(ctx, s[0].toUpperCase(), s[1], X, R, y, row); });
-        y += 12;
-        y += rule(y);
-
-        draw(ctx, evidenceTitle(p.evidence, card.year).toUpperCase(), X, y, Object.assign({ maxWidth: w }, head));
-        y += head.lineHeight + 8;
-        drawReceiptEvidence(ctx, p.evidence, X, y, w, BARS, row);
-        y += receiptEvidenceHeight(ctx, p.evidence, BARS, row);
-        if (models) {
-          y += 22;
-          draw(ctx, "TOP MODELS", X, y, head);
-          y += head.lineHeight;
-          card.topModels.forEach(function (m) { y += receiptRow(ctx, m.model, fmtPct(m.share), X, R, y, row); });
-        }
-        y += 14;
-        y += rule(y);
-
-        const covTop = PT + PH - 56 - cov.length * covO.lineHeight;
-        cov.forEach(function (l, i) { draw(ctx, l, mid, covTop + i * covO.lineHeight, Object.assign({}, covO, center)); });
-        draw(ctx, "THANK YOU · npx agentyear", mid, covTop - 46, Object.assign({ size: 25, family: "mono", weight: 500, color: ink, spacing: 1 }, center));
-        drawBarcode(ctx, seed, X + 90, barcodeTop, w - 180, 64);
-
-        const blockTop = y + Math.max(0, (barcodeTop - 24 - y - stampBlockH) / 2);
-        drawStamp(ctx, p, mid, blockTop + stamp.h / 2, stampSize, -0.05);
-        noteLines.forEach(function (l, i) { draw(ctx, l, mid, blockTop + stamp.h + 26 + i * note.lineHeight, note); });
-      }
-
-      function drawReceiptHorizontal(ctx, card) {
-        const p = card.persona;
-        const seed = receiptSeed(card);
-        ctx.fillStyle = R_INK.desk;
-        ctx.fillRect(0, 0, 1200, 675);
-        const PX = 30, PY = 26, PW = 1140, PH = 623;
-        drawPaper(ctx, PX, PY, PW, PH, 16, true, seed);
-        const LX = PX + 58, LR = 590, RX = 652, RR = PX + PW - 58;
-        const ink = R_INK.ink;
-        const head = { size: 12.5, family: "mono", spacing: 12.5 * 0.12, color: R_INK.soft, lineHeight: 21 };
-        const T = PY + 40, B = PY + PH - 36;
-        const TOTAL_LH = 32;
-
-        const models = showsTopModels(card);
-        const leftRows = Math.max(1, card.lineItems.length) + (card.bill ? (card.bill.discount ? 3 : 2) : 0) + (models ? card.topModels.length : 0);
-        const density = fitDensity(
-          [[24, 84], [22, 84], [22, 70], [20, 70], [19, 60]],
-          leftRows,
-          function (heroLh) {
-            return 50 + 14 + 16 + heroLh + 4 + 14 + head.lineHeight + 6 + 14 + TOTAL_LH + (models ? 8 + 14 + head.lineHeight : 0);
-          },
-          B - T,
-        );
-        const row = { size: Math.min(16, density[0] * 0.7), family: "mono", color: ink, lineHeight: density[0] };
-
-        let y = T;
-        draw(ctx, "AGENTYEAR", LX, y, { size: 34, family: "mono", weight: 500, spacing: 34 * 0.08, color: ink });
-        draw(ctx, "RECEIPT · " + card.year, LR, y + 2, Object.assign({}, head, { align: "right" }));
-        draw(ctx, card.span.toUpperCase(), LR, y + 20, Object.assign({}, head, { align: "right" }));
-        y += 50;
-        dashedRule(ctx, LX, y, LR - LX, 7);
-        y += 14;
-        draw(ctx, "OUTPUT TOKENS", LX, y, head);
-        const heroSize = density[1] / 1.05;
-        draw(ctx, card.hero, LX, y + 16, { size: heroSize, family: "mono", weight: 500, spacing: -heroSize * 0.04, color: ink, lineHeight: density[1] });
-        y += 16 + density[1] + 4;
-        dashedRule(ctx, LX, y, LR - LX, 7);
-        y += 14;
-        y += drawReceiptItems(ctx, card, LX, LR, y, row, head) + 6;
-        dashedRule(ctx, LX, y, LR - LX, 7);
-        y += 14;
-        y += drawReceiptBill(ctx, card, LX, LR, y, row, { size: 22, family: "mono", weight: 500, color: ink, lineHeight: TOTAL_LH });
-        if (models) {
-          y += 8;
-          dashedRule(ctx, LX, y, LR - LX, 7);
-          y += 14;
-          draw(ctx, "TOP MODELS", LX, y, head);
-          y += head.lineHeight;
-          card.topModels.forEach(function (m) { y += receiptRow(ctx, m.model, fmtPct(m.share), LX, LR, y, row); });
-        }
-
-        for (let ty = T; ty < B; ty += 14) {
-          ctx.fillStyle = R_INK.faint;
-          ctx.fillRect(621, ty, 1.5, 7);
-        }
-
-        const stampSize = Math.min(24, 24 * (RR - RX - 30) / measureStamp(ctx, p, 24).w);
-        const stamp = measureStamp(ctx, p, stampSize);
-        drawStamp(ctx, p, RX + 10 + stamp.w / 2, T + 6 + stamp.h / 2, stampSize, -0.05);
-        let sy = T + stamp.h + 24;
-        const noteO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
-        wrap(ctx, p.line, RR - RX, noteO).forEach(function (l) { draw(ctx, l, RX, sy, noteO); sy += noteO.lineHeight; });
-        sy += 10;
-        dashedRule(ctx, RX, sy, RR - RX, 7);
-        sy += 12;
-        const statO = { size: 15, family: "mono", color: ink, lineHeight: 22 };
-        card.activityStats.forEach(function (s) { sy += receiptRow(ctx, s[0].toUpperCase(), s[1], RX, RR, sy, statO); });
-        sy += 8;
-        dashedRule(ctx, RX, sy, RR - RX, 7);
-        sy += 12;
-
-        const covO = { size: 10.5, family: "mono", color: R_INK.soft, lineHeight: 15 };
-        const cov = wrap(ctx, card.coverage, RR - RX, covO, " · ");
-        const barH = 32;
-        const barTop = B - cov.length * covO.lineHeight - 10 - barH;
-        drawBarcode(ctx, seed, RX, barTop, 230, barH);
-        draw(ctx, "THANK YOU", RR, barTop, { size: 15, family: "mono", weight: 500, color: ink, align: "right", spacing: 1 });
-        draw(ctx, "npx agentyear", RR, barTop + 18, { size: 13, family: "mono", color: R_INK.soft, align: "right" });
-        cov.forEach(function (l, i) { draw(ctx, l, RX, B - (cov.length - i) * covO.lineHeight, covO); });
-
-        draw(ctx, evidenceTitle(p.evidence, card.year).toUpperCase(), RX, sy, Object.assign({ maxWidth: RR - RX }, head));
-        sy += head.lineHeight + 4;
-        const evRoom = barTop - 12 - sy;
-        drawReceiptEvidence(ctx, p.evidence, RX, sy, RR - RX, Math.max(24, Math.min(64, evRoom)),
-          Object.assign({}, statO, { lineHeight: Math.min(statO.lineHeight, evRoom / 5) }));
-      }
-
-      // ---------- the one renderer: preview and export share this canvas ----------
-
-      // A theme draws the persona card model in its own layout, palette and type. It never chooses the data.
-      const THEMES = {
-        poster: { file: "", type: TYPE_THEMES.poster, horizontal: drawHorizontal, story: drawStory },
-        receipt: { file: "-receipt", type: TYPE_THEMES.poster, horizontal: drawReceiptHorizontal, story: drawReceiptStory },
-        "boring-v0": { file: "-boring-v0", type: TYPE_THEMES["boring-v0"], horizontal: drawHorizontal, story: drawStory },
-      };
-      const NUMBERS = { horizontal: drawNumbersHorizontal, story: drawNumbersStory };
-
-      function renderCard(canvas, card, view, format, theme) {
-        const f = FORMATS[format];
-        canvas.width = f.width;
-        canvas.height = f.height;
-        canvas.dataset.format = format;
-        canvas.dataset.view = view;
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = C.bg;
-        ctx.fillRect(0, 0, f.width, f.height);
-        TYPE = view === "numbers" ? TYPE_THEMES.poster : THEMES[theme].type;
-        FAMILY = TYPE.families;
-        (view === "numbers" ? NUMBERS : THEMES[theme])[format](ctx, card);
+      function setHideUsd(hideUsd) {
+        state.hideUsd = hideUsd;
+        if (!viewAvailable(state.view)) state.view = state.lastNonCostView || "numbers";
       }
 
       // ---------- studio ----------
 
       const canvas = document.getElementById("card");
       const altLine = document.getElementById("alt");
+      const cardContext = document.getElementById("card-context");
       const breakdownEl = document.getElementById("token-breakdown");
       const breakdownBar = document.getElementById("breakdown-bar");
       const breakdownStats = document.getElementById("breakdown-stats");
@@ -1951,34 +399,61 @@
 
       function currentCard() {
         if (state.view === "numbers") {
-          return buildNumbersCard(state.report, currentPersona(), state.hideUsd);
+          return buildNumbersCard(state.report, currentPersona(), state.hideUsd, state.period, state.format);
         }
-        return buildCard(state.report, currentPersona(), state.hideUsd, state.format);
+        if (state.view === "api-cost") {
+          return buildApiCostCard(state.report, currentPersona());
+        }
+        return buildCard(state.report, currentPersona(), state.hideUsd, state.format, state.quizScore || null);
+      }
+
+      const themePicker = document.getElementById("theme-picker");
+      const themePickerField = document.getElementById("theme-picker-field");
+
+      function renderThemePicker(theme) {
+        const ids = themesFor(state.view);
+        themePickerField.hidden = ids.length < 2;
+        themePicker.textContent = "";
+        ids.forEach(function (id) {
+          const option = document.createElement("option");
+          option.value = id;
+          option.textContent = THEMES[id].label;
+          themePicker.append(option);
+        });
+        themePicker.value = theme;
       }
 
       function render() {
-        document.getElementById("btn-view-persona").setAttribute("aria-pressed", String(state.view === "persona"));
-        document.getElementById("btn-view-numbers").setAttribute("aria-pressed", String(state.view === "numbers"));
+        Object.keys(VIEWS).forEach(function (view) {
+          const btn = document.getElementById("btn-view-" + view);
+          btn.setAttribute("aria-pressed", String(state.view === view));
+          btn.disabled = !viewAvailable(view);
+          btn.title = viewAvailable(view) ? "" : "Turn off Hide USD to show this card";
+        });
         document.getElementById("btn-horizontal").setAttribute("aria-pressed", String(state.format === "horizontal"));
         document.getElementById("btn-story").setAttribute("aria-pressed", String(state.format === "story"));
         document.getElementById("btn-hide-usd").setAttribute("aria-pressed", String(state.hideUsd));
-        Object.keys(THEMES).forEach(function (id) {
-          const btn = document.getElementById("btn-theme-" + id);
-          btn.setAttribute("aria-pressed", String(state.view === "persona" && state.theme === id));
-          btn.disabled = state.view !== "persona";
-          btn.title = state.view === "persona" ? "" : "Themes restyle the Persona card";
+        ["week", "month"].forEach(function (period) {
+          const btn = document.getElementById("btn-period-" + period);
+          btn.setAttribute("aria-pressed", String(state.view === "numbers" && state.period === period));
+          btn.disabled = state.view !== "numbers";
+          btn.title = state.view === "numbers" ? "" : "Switches the Numbers card chart";
         });
+        const theme = activeTheme();
+        renderThemePicker(theme);
         if (!state.report) return;
         const card = currentCard();
-        renderCard(canvas, card, state.view, state.format, state.theme);
+        renderCard(canvas, card, state.view, state.format, theme);
         canvas.setAttribute(
           "aria-label",
-          state.view === "numbers"
-            ? card.eyebrow + ": " + card.hero + " " + card.heroSubline
-            : card.persona.title + ": " + card.persona.line,
+          state.view === "persona"
+            ? card.persona.title + ": " + card.persona.line
+            : card.eyebrow + ": " + card.hero + " " + (state.view === "api-cost" ? card.callout : card.heroSubline),
         );
         renderAlternate();
+        renderCardContext(card);
         renderBreakdown();
+        renderPlans();
       }
 
       function renderAlternate() {
@@ -2011,6 +486,18 @@
           altLine.append(", and " + article(next.title) + " " + next.title + ", " + next.closenessPercent + "%");
         }
         altLine.append(".");
+      }
+
+      // What the card leaves out to stay shareable: full coverage, and on API Cost the estimate's caveats.
+      function renderCardContext(card) {
+        cardContext.textContent = "";
+        const lines = [card.coverage].concat(state.view === "api-cost" ? card.notes : []);
+        lines.forEach(function (line) {
+          const p = document.createElement("p");
+          p.textContent = line;
+          cardContext.append(p);
+        });
+        cardContext.hidden = false;
       }
 
       function renderBreakdown() {
@@ -2098,6 +585,280 @@
         breakdownEl.hidden = false;
       }
 
+      // ---------- plans: optional, and invisible beyond one quiet link until used ----------
+
+      const plansEntry = document.getElementById("plans-entry");
+      const plansPanel = document.getElementById("plans-panel");
+      const SOURCE_LABELS = {
+        "codex-logs": "From Codex logs",
+        "claude-account": "From your Claude Code account",
+      };
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+      function button(text, className, onClick) {
+        const node = el("button", className, text);
+        node.type = "button";
+        node.addEventListener("click", onClick);
+        return node;
+      }
+      function catalogPlan(planId) {
+        return planCatalog().plans.find(function (p) { return p.id === planId; }) || null;
+      }
+      function planLabel(planId) {
+        const plan = catalogPlan(planId);
+        return plan ? plan.label : planId;
+      }
+      function yearMonths() {
+        return MONTHS.map(function (_m, i) { return state.report.year + "-" + String(i + 1).padStart(2, "0"); });
+      }
+      // Months any of the plan's agents recorded usage; a plan for an agent agentyear doesn't read starts from any activity.
+      function activeMonthsFor(agents) {
+        return (state.report.byMonth || []).filter(function (period) {
+          const tokens = period.providerTokens || {};
+          return agents ? agents.some(function (agent) { return num(tokens[agent]) > 0; }) : num(period.totalTokens) > 0;
+        }).map(function (period) { return period.period; });
+      }
+      function takenByOther(row, month) {
+        return state.planRows.some(function (r) { return r !== row && r.planId === row.planId && r.months.indexOf(month) !== -1; });
+      }
+      // A new or re-picked plan starts from its agent's active months that no other row of the same plan already counts.
+      function freeMonthsFor(plan, except) {
+        const taken = state.planRows.filter(function (r) { return r !== except && r.planId === plan.id; })
+          .reduce(function (all, r) { return all.concat(r.months); }, []);
+        return activeMonthsFor(plan.agents).filter(function (m) { return taken.indexOf(m) === -1; });
+      }
+      function plansState() {
+        return state.report && state.report.studioPlans;
+      }
+
+      function initPlanRows() {
+        const plans = plansState();
+        if (!plans) return;
+        const rows = plans.confirmed.map(function (p) {
+          return { planId: p.planId, months: p.months.slice(), monthlyUsd: p.monthlyUsd, confirmed: true, source: null, inferred: [] };
+        });
+        (state.report.planSuggestions || []).forEach(function (s) {
+          if (rows.some(function (r) { return r.planId === s.planId; })) return;
+          const list = catalogPlan(s.planId);
+          rows.push({
+            planId: s.planId, months: s.months.slice(), monthlyUsd: list ? list.monthlyUsd : 0,
+            confirmed: false, source: s.source, inferred: s.inferredMonths.slice(),
+          });
+        });
+        state.planRows = rows;
+      }
+      function confirmedRows() {
+        return state.planRows.filter(function (r) { return r.confirmed && r.months.length > 0; });
+      }
+
+      let planSave = Promise.resolve();
+      function savePlans() {
+        const body = JSON.stringify({
+          plans: confirmedRows().map(function (r) {
+            return { planId: r.planId, months: r.months.slice().sort(), monthlyUsd: r.monthlyUsd };
+          }),
+        });
+        planSave = planSave.then(async function () {
+          try {
+            const res = await fetch("/api/plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: body });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const saved = await res.json();
+            state.report.subscriptionRoi = saved.subscriptionRoi;
+            state.report.notes = saved.notes;
+            state.report.selectedNote = saved.selectedNote;
+            state.report.studioPlans = saved.studioPlans;
+          } catch (_err) {
+            toast("Could not save your plans");
+          }
+          render();
+          if (dialog.open) renderPrivacy();
+        });
+      }
+      // Renders the draft at once; the save only refreshes the card's totals when it answers.
+      function changed(row) {
+        render();
+        if (row.confirmed) savePlans();
+      }
+
+      function planSelect(value, label) {
+        const select = el("select");
+        select.setAttribute("aria-label", label);
+        planCatalog().plans.forEach(function (p) {
+          const option = el("option", null, p.label);
+          option.value = p.id;
+          select.append(option);
+        });
+        select.value = value;
+        return select;
+      }
+
+      function monthStrip(row) {
+        const strip = el("span", "plan-months");
+        strip.setAttribute("role", "group");
+        strip.setAttribute("aria-label", planLabel(row.planId) + " months counted as paid");
+        const plan = catalogPlan(row.planId);
+        const active = activeMonthsFor(plan ? plan.agents : null);
+        yearMonths().forEach(function (month, i) {
+          const on = row.months.indexOf(month) !== -1;
+          const idle = active.indexOf(month) === -1;
+          const toggle = button(MONTHS[i], "", function () {
+            // Read from the draft, not this render, so a second click before the save answers can't apply twice.
+            const isOn = row.months.indexOf(month) !== -1;
+            if (!isOn && (idle || takenByOther(row, month))) return;
+            row.months = isOn ? row.months.filter(function (m) { return m !== month; }) : row.months.concat([month]).sort();
+            changed(row);
+          });
+          toggle.setAttribute("aria-pressed", String(on));
+          if (row.inferred.indexOf(month) !== -1) {
+            toggle.classList.add("is-inferred");
+            toggle.title = "Tier carried over from the nearest month whose logs recorded one";
+          } else if (idle) {
+            toggle.classList.add("is-idle");
+            toggle.title = "No " + (plan && plan.agents ? plan.agents.map(providerLabel).join(" or ") : "agent") + " usage this month, so it isn't counted";
+          } else if (!on && takenByOther(row, month)) {
+            toggle.title = "Another " + planLabel(row.planId) + " row already counts this month";
+          }
+          // A month without usage, or one another row of this plan already counts, can't be switched on; a saved one can still be switched off.
+          toggle.disabled = !on && (idle || takenByOther(row, month));
+          strip.append(toggle);
+        });
+        return strip;
+      }
+
+      function planRow(row) {
+        const li = el("li", "plan-row" + (row.confirmed ? "" : " is-suggested"));
+        const select = planSelect(row.planId, "Plan");
+        select.addEventListener("change", function () {
+          const next = catalogPlan(select.value);
+          row.planId = select.value;
+          if (next) {
+            row.monthlyUsd = next.monthlyUsd;
+            row.months = freeMonthsFor(next, row);
+            row.inferred = [];
+          }
+          changed(row);
+        });
+        const months = row.months.length;
+        const paid = months * row.monthlyUsd;
+        const inferred = row.inferred.filter(function (m) { return row.months.indexOf(m) !== -1; }).length;
+        const seen = row.months.filter(function (m) { return row.inferred.indexOf(m) === -1; });
+        // "ChatGPT Plus seen in Nov · 2 months inferred"; the grey months show which.
+        const tier = inferred === 0 ? "" : " · " + (seen.length > 0 ? planLabel(row.planId) + " seen in " + fmtMonths(seen) + " · " : "") +
+          inferred + (inferred === 1 ? " month" : " months") + " inferred";
+        const src = el("span", "plan-src", (row.source ? SOURCE_LABELS[row.source] + " · " : "") +
+          months + (months === 1 ? " month" : " months") + " · " + (fmtUsd(paid) || "$0.00") + tier);
+        const price = el("label", "plan-price");
+        const input = el("input");
+        input.inputMode = "decimal";
+        input.value = row.monthlyUsd.toFixed(2);
+        input.setAttribute("aria-label", planLabel(row.planId) + " price per month in USD");
+        const list = catalogPlan(row.planId);
+        if (list && list.monthlyUsd !== row.monthlyUsd) {
+          input.classList.add("is-edited");
+          input.title = "List price " + fmtUsd(list.monthlyUsd);
+        }
+        input.addEventListener("change", function () {
+          const value = Number(input.value);
+          if (Number.isFinite(value) && value >= 0 && value <= 10000) row.monthlyUsd = Math.round(value * 100) / 100;
+          changed(row);
+        });
+        price.append(el("span", null, "$"), input, el("span", null, "/mo"));
+        const actions = el("span", "plan-actions");
+        const remove = function () {
+          state.planRows.splice(state.planRows.indexOf(row), 1);
+          changed(row);
+        };
+        if (row.confirmed) {
+          actions.append(button("Remove", "", remove));
+          actions.lastChild.setAttribute("aria-label", "Remove " + planLabel(row.planId));
+        } else {
+          actions.append(button("Confirm", "", function () {
+            row.confirmed = true;
+            changed(row);
+          }), button("Dismiss", "linkish", remove));
+          actions.lastChild.setAttribute("aria-label", "Dismiss " + planLabel(row.planId));
+        }
+        li.append(select, monthStrip(row), price, src, actions);
+        return li;
+      }
+
+      function addPlanRow() {
+        const wrap = el("div", "plans-add");
+        const select = planSelect(planCatalog().plans[0] ? planCatalog().plans[0].id : "", "Plan to add");
+        wrap.append(select, button("+ Add plan", "", function () {
+          const plan = catalogPlan(select.value);
+          if (!plan) return;
+          const row = { planId: plan.id, months: freeMonthsFor(plan, null), monthlyUsd: plan.monthlyUsd, confirmed: true, source: null, inferred: [] };
+          state.planRows.push(row);
+          changed(row);
+        }));
+        return wrap;
+      }
+
+      function renderPlanEditor() {
+        const head = el("div", "plans-head");
+        head.append(el("span", "breakdown-title", "What you paid for plans"), el("span", "plans-sub", "Optional · saved on this machine only"));
+        plansPanel.append(head);
+        if (state.planRows.length > 0) {
+          const list = el("ul", "plans-list");
+          state.planRows.forEach(function (row) { list.append(planRow(row)); });
+          plansPanel.append(list);
+        }
+        plansPanel.append(addPlanRow());
+        const foot = el("div", "plans-foot");
+        const roi = state.report.subscriptionRoi;
+        const summary = el("span");
+        if (roi) {
+          // fmtUsd's rounding, so the multiple is the ratio of the amounts shown.
+          const shown = function (n) { return n >= 100 ? Math.round(n) : Math.round(n * 100) / 100; };
+          summary.append(
+            el("span", null, "Paid "), el("strong", null, fmtUsd(roi.paidUsd)),
+            el("span", null, " · API value "), el("strong", null, fmtUsd(roi.apiValueUsd)),
+            el("span", null, " · "), el("strong", null, fmtMultiple(shown(roi.apiValueUsd) / shown(roi.paidUsd))),
+          );
+        } else {
+          summary.textContent = "Confirm a plan to compare it with the API estimate on the card.";
+        }
+        foot.append(summary, el("span", null, "Prices: US list, " + planCatalog().asOfLabel + ". Only months with usage are counted."));
+        plansPanel.append(foot);
+      }
+
+      function renderPlans() {
+        plansEntry.textContent = "";
+        plansPanel.textContent = "";
+        const plans = plansState();
+        const show = Boolean(plans && plans.editable) && !state.hideUsd && state.view === "api-cost";
+        plansEntry.hidden = !show;
+        plansPanel.hidden = !show || !state.plansOpen;
+        if (!show) return;
+        const toggle = function () {
+          state.plansOpen = !state.plansOpen;
+          render();
+          (state.plansOpen ? plansPanel.querySelector("select, button") : plansEntry.querySelector("button")).focus();
+        };
+        const roi = state.report.subscriptionRoi;
+        if (state.plansOpen) {
+          plansEntry.append(button("Done", "linkish", toggle));
+          renderPlanEditor();
+        } else if (roi) {
+          plansEntry.append(el("span", null, "Compared with"));
+          roi.plans.forEach(function (p) { plansEntry.append(el("span", "chip", p.label + " · " + fmtMonths(p.months))); });
+          plansEntry.append(button("Edit", "linkish", toggle));
+        } else {
+          // Suggestions are for this recap year; count those the editor would still offer.
+          const detected = (state.report.planSuggestions || []).filter(function (s) {
+            return !plans.confirmed.some(function (p) { return p.planId === s.planId; });
+          }).length;
+          plansEntry.append(button("Add what you paid for plans" + (detected > 0 ? " · " + detected + " detected" : ""), "linkish", toggle));
+        }
+        plansEntry.querySelector("button").setAttribute("aria-expanded", String(state.plansOpen));
+      }
+
       function decodeBase64(data) {
         const bin = atob(data);
         const bytes = new Uint8Array(bin.length);
@@ -2130,37 +891,53 @@
       }
 
       function exportName() {
-        const viewPart = state.view === "numbers" ? "-numbers" : THEMES[state.theme].file;
-        return "agentyear-" + state.report.year + viewPart + FORMATS[state.format].file + ".png";
+        return "agentyear-" + state.report.year + VIEWS[state.view].file(state.period) + THEMES[activeTheme()].file + FORMATS[state.format].file + ".png";
       }
       function exportSize() {
         return canvas.width + "×" + canvas.height;
       }
 
+      function cardFooterText(card, command) {
+        return (card.footnote ? card.footnote + " · " : "") + (command || "") + "npx agentyear";
+      }
+
       function privacyRows(card) {
+        if (state.view === "api-cost") {
+          return card.rows.map(function (r) { return [r.label, r.amount]; }).concat(card.plans ? [
+            ["Plans", card.plans.join("; ")],
+          ] : [
+            ["Difference", card.difference ?? "Unavailable"],
+          ], [
+            ["Callout", card.callout],
+            ["Date span", card.span],
+            ["Footer", cardFooterText(card)],
+          ]);
+        }
         if (state.view === "numbers") {
           const rows = [
             ["Processed tokens", card.hero],
             ["Summary", card.heroSubline],
           ];
-          if (card.cacheInsight) rows.push(["Cache insight", card.cacheInsight]);
+          const cache = card.insights.find(function (i) { return i.label === "Cache insight"; });
+          if (cache) rows.push([cache.label, cache.text]);
           rows.push([
             "By agent",
             card.agents.map(function (a) {
               return a.label + " " + a.tokensText + " (" + a.shareText + ", " + a.sessionsText + ")" + (a.costText ? " · " + a.costText : "");
             }).join(", ") || "None",
           ]);
-          if (card.costInsight) rows.push(["Cost insight", card.costInsight]);
-          rows.push(["Chart", "Weekly processed tokens"]);
-          rows.push([
-            "Tokens by type",
-            card.buckets.map(function (b) { return b.label + " " + b.tokensText; }).join(", ") || "None",
-          ]);
-          if (card.readWriteInsight) rows.push(["Read/write insight", card.readWriteInsight]);
-          rows.push(["Date span", card.span], ["Footer", card.coverage]);
+          card.insights.forEach(function (i) { if (i.label !== "Cache insight") rows.push([i.label, i.text]); });
+          rows.push(["Chart", card.chartLabel]);
+          if (state.format === "horizontal") {
+            rows.push([
+              "Tokens by type",
+              card.buckets.map(function (b) { return b.label + " " + b.tokensText; }).join(", ") || "None",
+            ]);
+          }
+          rows.push(["Date span", card.span], ["Footer", cardFooterText(card)]);
           return rows;
         }
-        if (state.theme === "receipt") {
+        if (activeTheme() === "receipt") {
           const rows = [
             ["Persona", card.persona.title],
             ["Persona line", card.persona.line],
@@ -2171,6 +948,7 @@
             ],
             ["Total tokens", card.processed],
           ];
+          if (card.note) rows.push(["Note", card.note]);
           if (card.bill) {
             rows.push(["Subtotal", card.bill.subtotal]);
             if (card.bill.discount) rows.push(["Cache discount", card.bill.discount]);
@@ -2180,30 +958,81 @@
             ["Evidence", receiptEvidenceText(card)],
           ].concat(showsTopModels(card) ? [["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]] : [], [
             ["Date span", card.span],
-            ["Footer", card.coverage],
+            ["Footer", cardFooterText(card, "THANK YOU · ")],
           ]));
+        }
+        if (activeTheme() === "trading-card") {
+          const stats = tradingStats(card);
+          return [
+            ["Persona", card.persona.title],
+            ["Persona line", card.persona.line],
+          ].concat(
+            card.ability ? [["Special ability", card.ability.name + (card.ability.power ? ", " + card.ability.power : "") + ": " + card.ability.line]] : [],
+            stats.row,
+            [stats.topModel],
+            card.quiz ? [["Quiz score", card.quiz]] : [],
+            [
+              ["Edition", String(card.year)],
+              ["Date span", card.span],
+              ["Footer", cardFooterText(card)],
+            ],
+          );
         }
         return [
           ["Persona", card.persona.title],
           ["Persona line", card.persona.line],
+        ].concat(card.note ? [["Note", card.note]] : [], [
           ["Output tokens", card.hero],
-        ].concat(card.stats, [
+        ], card.stats, [
           ["Evidence chart", evidenceTitle(card.persona.evidence, card.year)],
           card.persona.id === "multi-agent-conductor"
             ? ["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]
             : ["Agent mix", card.mix.map(function (m) { return m.label + " " + fmtPct(m.share); }).join(", ")],
           ["Date span", card.span],
-          ["Footer", card.coverage],
+          ["Footer", cardFooterText(card)],
         ]);
       }
 
+      // Mirrors what the card draws: evidence models, the Top model stat, and the Top models list where shown.
+      function cardModelLabels(card) {
+        if (state.view !== "persona") return [];
+        const labels = [];
+        const theme = activeTheme();
+        if (theme === "trading-card") return state.report.topModel ? [state.report.topModel.model] : [];
+        const ev = card.persona.evidence;
+        if (ev && ev.kind === "agent-models") (ev.models || []).slice(0, 5).forEach(function (m) { labels.push(m.model); });
+        if (state.report.topModel) labels.push(state.report.topModel.model);
+        const showsList = theme === "receipt" ? showsTopModels(card) : card.persona.id === "multi-agent-conductor";
+        if (showsList) card.topModels.forEach(function (m) { labels.push(m.model); });
+        return labels.filter(function (m, i) { return labels.indexOf(m) === i; });
+      }
+
+      function privacyNamesNote(card) {
+        const names = state.report.studioNames;
+        if (!names || !Array.isArray(names.privateModels)) return "";
+        const tools = " Tool names appear only in JSON and terminal output.";
+        const labels = cardModelLabels(card);
+        if (labels.length === 0) return "This card shows no model names." + tools;
+        const custom = labels.filter(function (m) { return names.privateModels.indexOf(m) !== -1; });
+        if (custom.length === 0) return "Every model name on this card is one agentyear recognizes." + tools;
+        if (names.hidden) return "Model names agentyear doesn't recognize appear as " + custom.join(", ") + "." + tools;
+        return "This card shows model names agentyear doesn't recognize: " + custom.join(", ") + ". Run npx agentyear --hide-private-names to replace them." + tools;
+      }
+
       function renderPrivacy() {
-        const rows = privacyRows(currentCard());
+        const card = currentCard();
+        const rows = privacyRows(card);
         const body = document.getElementById("privacy-body");
         body.textContent = "";
         const intro = document.createElement("p");
         intro.textContent = "No prompts, repo names or file paths. The card shows only these aggregates, drawn locally in your browser:";
         body.append(intro);
+        const namesNote = privacyNamesNote(card);
+        if (namesNote) {
+          const note = document.createElement("p");
+          note.textContent = namesNote;
+          body.append(note);
+        }
         rows.forEach(function (r) {
           const row = document.createElement("div");
           row.className = "row";
@@ -2214,7 +1043,214 @@
           row.append(k, v);
           body.append(row);
         });
+        // Every qualifying note, not just the one the card has room for.
+        // The API Cost card already shows the ROI comparison, so its dialog doesn't repeat it as a note.
+        const notes = visibleNotes(state.report, state.hideUsd).filter(function (n) {
+          return !(state.view === "api-cost" && n.id === "subscription-roi");
+        });
+        if (notes.length > 0) {
+          const notesIntro = document.createElement("p");
+          notesIntro.textContent = "Every note your recap qualifies for. The card shows at most one:";
+          body.append(notesIntro);
+          notes.forEach(function (n) {
+            const row = document.createElement("div");
+            row.className = "row";
+            const k = document.createElement("div");
+            k.textContent = n.line === card.note ? "Note · on this card" : "Note";
+            const v = document.createElement("div");
+            v.textContent = n.line;
+            row.append(k, v);
+            body.append(row);
+          });
+        }
       }
+
+      const quizDialog = document.getElementById("quiz-dialog");
+      const quizBody = document.getElementById("quiz-body");
+      const quizKicker = document.getElementById("quiz-kicker");
+      const quizGuessLine = document.getElementById("quiz-guess");
+      const quizHeading = document.getElementById("quiz-heading");
+      const quizDetail = document.getElementById("quiz-detail");
+      const quizChoices = document.getElementById("quiz-choices");
+      const quizVerdict = document.getElementById("quiz-verdict");
+      const quizStatus = document.getElementById("quiz-status");
+      const quizNext = document.getElementById("quiz-next");
+      const quizSkip = document.getElementById("quiz-skip");
+      let quizRun = null;
+
+      function choiceLabel(question, id) {
+        for (let i = 0; i < question.choices.length; i += 1) {
+          if (question.choices[i].id === id) return question.choices[i].label;
+        }
+        return id;
+      }
+
+      function scoreWords(right, total) {
+        if (right === total) return "You know your year.";
+        return right === 0 ? "Your year surprised you." : "Your year had a surprise in it.";
+      }
+
+      function gradeRows(questions, guess) {
+        const rows = [];
+        questions.forEach(function (question) {
+          const choice = guess[question.id];
+          if (!choice || choice === "skip") return;
+          rows.push({ question: question, picked: choice, right: choice === question.answer });
+        });
+        if (rows.length === 0) return null;
+        let right = 0;
+        rows.forEach(function (row) { if (row.right) right += 1; });
+        return { right: right, total: rows.length, rows: rows };
+      }
+
+      function showQuizText(el, text) {
+        el.hidden = !text;
+        el.textContent = text || "";
+      }
+
+      function focusQuiz() {
+        quizHeading.focus();
+        quizBody.scrollTop = 0;
+      }
+
+      function renderQuiz() {
+        quizBody.className = "quiz-body";
+        if (typeof quizBody.offsetWidth === "number") void quizBody.offsetWidth;
+        quizBody.className = "quiz-body is-entering";
+        quizVerdict.hidden = true;
+        quizVerdict.textContent = "";
+        quizVerdict.className = "quiz-verdict";
+        quizStatus.textContent = "";
+        quizChoices.textContent = "";
+        quizChoices.hidden = true;
+        showQuizText(quizGuessLine, "");
+        showQuizText(quizDetail, "");
+        quizNext.hidden = true;
+        quizSkip.hidden = quizRun.mode === "score";
+
+        if (quizRun.mode === "ask") {
+          const question = quizRun.questions[quizRun.index];
+          quizKicker.textContent = "Question " + (quizRun.index + 1) + " of " + quizRun.questions.length;
+          quizHeading.textContent = question.prompt;
+          quizChoices.hidden = false;
+          question.choices.forEach(function (choice) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = choice.label;
+            button.addEventListener("click", function (event) { if (event.detail < 2) pickChoice(choice.id); });
+            quizChoices.append(button);
+          });
+          return;
+        }
+
+        if (quizRun.mode === "reveal") {
+          const row = quizRun.rows[quizRun.index];
+          const said = choiceLabel(row.question, row.picked);
+          const answer = choiceLabel(row.question, row.question.answer);
+          const verdict = row.right ? "You got it" : "Not this time";
+          quizKicker.textContent = "Result " + (quizRun.index + 1) + " of " + quizRun.rows.length;
+          showQuizText(quizGuessLine, "You said " + said);
+          quizHeading.textContent = answer;
+          showQuizText(quizDetail, row.question.detail);
+          quizVerdict.hidden = false;
+          quizVerdict.className = "quiz-verdict " + (row.right ? "is-right" : "is-wrong");
+          quizVerdict.textContent = verdict;
+          quizStatus.textContent = "You said " + said + ". " + answer + ", " + row.question.detail + ". " + verdict + ".";
+          quizNext.hidden = false;
+          quizNext.textContent = "Next";
+          return;
+        }
+
+        const line = scoreWords(quizRun.score.right, quizRun.score.total);
+        quizKicker.textContent = "Your score";
+        quizHeading.textContent = quizRun.score.right + " of " + quizRun.score.total;
+        showQuizText(quizDetail, line);
+        quizStatus.textContent = quizRun.score.right + " of " + quizRun.score.total + ". " + line;
+        quizNext.hidden = false;
+        quizNext.textContent = "See the card";
+      }
+
+      function pickChoice(id) {
+        const question = quizRun.questions[quizRun.index];
+        quizRun.answers[question.id] = id;
+        if (quizRun.index + 1 < quizRun.questions.length) {
+          quizRun.index += 1;
+          renderQuiz();
+          focusQuiz();
+          return;
+        }
+        const graded = gradeRows(quizRun.questions, quizRun.answers);
+        if (!graded) {
+          closeQuiz();
+          return;
+        }
+        state.quizScore = { right: graded.right, total: graded.total };
+        quizRun.rows = graded.rows;
+        quizRun.score = state.quizScore;
+        quizRun.index = 0;
+        quizRun.mode = "reveal";
+        renderQuiz();
+        focusQuiz();
+      }
+
+      function advanceQuiz() {
+        if (!quizRun) return;
+        if (quizRun.mode === "reveal") {
+          if (quizRun.index + 1 < quizRun.rows.length) {
+            quizRun.index += 1;
+            renderQuiz();
+            focusQuiz();
+            return;
+          }
+          quizRun.mode = "score";
+          renderQuiz();
+          focusQuiz();
+          return;
+        }
+        if (quizRun.mode === "score") closeQuiz();
+      }
+
+      function closeQuiz() {
+        if (quizDialog.open) quizDialog.close();
+      }
+
+      function openQuiz() {
+        const payload = state.report && state.report.studioQuiz;
+        if (!payload || !Array.isArray(payload.questions) || payload.questions.length === 0) return;
+        if (payload.guess) {
+          const graded = gradeRows(payload.questions, payload.guess);
+          if (!graded) return;
+          state.quizScore = { right: graded.right, total: graded.total };
+          quizRun = {
+            mode: "reveal",
+            questions: payload.questions,
+            answers: payload.guess,
+            rows: graded.rows,
+            score: state.quizScore,
+            index: 0,
+          };
+        } else {
+          quizRun = {
+            mode: "ask",
+            questions: payload.questions,
+            answers: {},
+            rows: [],
+            score: null,
+            index: 0,
+          };
+        }
+        renderQuiz();
+        if (!quizDialog.open) quizDialog.showModal();
+        focusQuiz();
+      }
+
+      quizSkip.addEventListener("click", closeQuiz);
+      // The second click of a double-click lands on the next step, so it must not count.
+      quizNext.addEventListener("click", function (event) { if (event.detail < 2) advanceQuiz(); });
+      quizDialog.addEventListener("close", function () {
+        render();
+        document.getElementById("btn-view-persona").focus();
+      });
 
       async function start() {
         const status = document.getElementById("status");
@@ -2224,6 +1260,7 @@
           const report = await res.json();
           if (!report || typeof report.year !== "number" || !report.persona) throw new Error("Unexpected recap payload");
           state.report = report;
+          initPlanRows();
         } catch (err) {
           status.textContent = "Could not load the recap: " + (err && err.message ? err.message : String(err));
           return;
@@ -2239,17 +1276,15 @@
             "Some agent logs were already pruned. Run npx agentyear keep to preserve future sessions in your local ledger.";
         }
         render();
+        openQuiz();
       }
 
-      document.getElementById("btn-view-persona").addEventListener("click", function () {
-        state.view = "persona";
-        render();
-        if (dialog.open) renderPrivacy();
-      });
-      document.getElementById("btn-view-numbers").addEventListener("click", function () {
-        state.view = "numbers";
-        render();
-        if (dialog.open) renderPrivacy();
+      Object.keys(VIEWS).forEach(function (view) {
+        document.getElementById("btn-view-" + view).addEventListener("click", function () {
+          setView(view);
+          render();
+          if (dialog.open) renderPrivacy();
+        });
       });
       document.getElementById("btn-horizontal").addEventListener("click", function () {
         state.format = "horizontal";
@@ -2261,15 +1296,21 @@
         render();
         if (dialog.open) renderPrivacy();
       });
-      Object.keys(THEMES).forEach(function (id) {
-        document.getElementById("btn-theme-" + id).addEventListener("click", function () {
-          state.theme = id;
+      themePicker.addEventListener("change", function () {
+        if (!THEMES[themePicker.value] || !THEMES[themePicker.value].views[state.view]) return;
+        state.themeByView[state.view] = themePicker.value;
+        render();
+        if (dialog.open) renderPrivacy();
+      });
+      ["week", "month"].forEach(function (period) {
+        document.getElementById("btn-period-" + period).addEventListener("click", function () {
+          state.period = period;
           render();
           if (dialog.open) renderPrivacy();
         });
       });
       document.getElementById("btn-hide-usd").addEventListener("click", function () {
-        state.hideUsd = !state.hideUsd;
+        setHideUsd(!state.hideUsd);
         render();
         if (dialog.open) renderPrivacy();
       });
@@ -2304,9 +1345,12 @@
 
       document.getElementById("btn-share-x").addEventListener("click", function () {
         if (!state.report) return;
-        const intentUrl = state.view === "numbers"
-          ? buildNumbersXShareUrl(state.report)
-          : buildXShareUrl(state.report, currentPersona());
+        const apiCostText = state.view === "api-cost" && !state.hideUsd ? currentCard().shareText : null;
+        const intentUrl = apiCostText
+          ? xIntentUrl(apiCostText)
+          : state.view === "persona"
+            ? buildXShareUrl(state.report, currentPersona())
+            : buildNumbersXShareUrl(state.report);
         downloadPng(function (name) {
           toast("Downloaded " + name + " — attach it to your post on X", 8000);
         });

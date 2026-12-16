@@ -1,3 +1,4 @@
+import { isQuizGuess } from "../domain/quiz.js";
 import {
   startStudioServer,
   type DetachedStudioRequest,
@@ -26,8 +27,12 @@ function isValidRequest(value: unknown): value is DetachedStudioRequest {
     typeof candidate["idleTimeoutMs"] === "number" &&
     Number.isFinite(candidate["idleTimeoutMs"]) &&
     candidate["idleTimeoutMs"] > 0 &&
+    (candidate["namesHidden"] === undefined || typeof candidate["namesHidden"] === "boolean") &&
     (candidate["templateHtml"] === undefined ||
-      typeof candidate["templateHtml"] === "string")
+      typeof candidate["templateHtml"] === "string") &&
+    (candidate["launchDir"] === undefined || typeof candidate["launchDir"] === "string") &&
+    (candidate["plansFile"] === undefined || typeof candidate["plansFile"] === "string") &&
+    (candidate["guess"] === undefined || candidate["guess"] === null || isQuizGuess(candidate["guess"]))
   );
 }
 
@@ -60,8 +65,12 @@ if (typeof process.send !== "function") {
         let shutdown = (): void => {};
         const handle = await startStudioServer({
           report: raw.report,
+          namesHidden: raw.namesHidden,
           idleTimeoutMs: raw.idleTimeoutMs,
           templateHtml: raw.templateHtml,
+          launchDir: raw.launchDir,
+          plansFile: raw.plansFile,
+          guess: raw.guess,
           onClose: () => {
             process.off("SIGINT", shutdown);
             process.off("SIGTERM", shutdown);
@@ -83,6 +92,7 @@ if (typeof process.send !== "function") {
           url: handle.url,
           port: handle.port,
           pid: process.pid,
+          launchFile: handle.launchFile,
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

@@ -6,10 +6,14 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { readClaudeSubscription } from "./adapters/claudeAccount.js";
 import { listCheckedAdapterLocations } from "./adapters/locations.js";
-import { scanAllAdapters } from "./adapters/registry.js";
+import { scanAllAdapters, scanCodexQuota } from "./adapters/registry.js";
 import { startProgress } from "./terminal/progress.js";
 import { aggregateRecap } from "./domain/aggregate.js";
+import { parseGuess, type QuizGuess } from "./domain/quiz.js";
+import { buildQuotaReport } from "./domain/quota.js";
+import { hidePrivateNames } from "./domain/privateNames.js";
 import {
   hashWorkspacePath,
   MAX_TARGET_YEAR as MAX_YEAR,
@@ -22,8 +26,13 @@ import {
   runKeep,
   runKeepUninstall,
   runSnapshot,
+  currentHookLauncher,
+  resolveKeepHook,
+  type HookLauncher,
   type PlannedFileChange,
 } from "./ledger/keep.js";
+import { plansConfigFile, readConfirmedPlans } from "./ledger/plans.js";
+import { readPackageVersion } from "./version.js";
 import {
   readLedgerSessions,
   resolveAgentyearHome,
@@ -34,14 +43,25 @@ import {
   startStudioServer,
 } from "./studio/server.js";
 import {
+  STUDIO_FORMATS,
+  STUDIO_THEMES,
+  STUDIO_VIEWS,
+  type StudioFormat,
+  type StudioTheme,
+  type StudioView,
+} from "./studio/browser.js";
+import { runCollect, runRender } from "./collect/commands.js";
+import { getMachineIdentity } from "./collect/machine.js";
+import { MAX_BUNDLE_BYTES } from "./collect/bundle.js";
+import {
   renderEmptyGuidance,
   renderTerminalSummary,
   sanitizeWarning,
 } from "./terminal/render.js";
+import { renderQuotaReport } from "./terminal/quota.js";
 
 export { sanitizeWarning };
 
-const PACKAGE_JSON_URL = new URL("../package.json", import.meta.url);
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60_000;
 const EXIT_CONFIRMATION_REQUIRED = 2;
 
@@ -52,21 +72,57 @@ const USAGE_TEXT = [
   "  (default)          Scan local history, print summary, and open browser studio",
   "  keep               Configure retention settings and archive sessions to local ledger",
   "  snapshot           Incrementally archive current sessions into local ledger",
+  "  quota              Estimate what a full week of your Codex plan is worth at API prices",
+  "  collect            Print this machine's usage as JSON for render (no browser needed)",
+  "  render             Combine collected machines and save the Studio card as a PNG",
   "",
   "Recap options:",
   "  -y, --year <YYYY>  Target recap year (defaults to previous year in January)",
   "      --json         Print RecapReport JSON to stdout and exit",
   "      --no-open      Print terminal summary without starting browser studio",
+  "      --guess <time,model,agent>",
+  "                     Bet before the reveal. Three comma-separated values:",
+  "                     time (morning, afternoon, evening, night), model (opus,",
+  "                     sonnet, haiku, fable, gpt, gemini, grok, other), agent",
+  "                     (claude, codex, opencode, antigravity, grok-build, grok-bot).",
+  "                     skip is allowed in any position. Example: --guess night,opus,claude",
+  "      --hide-private-names",
+  "                     Replace model and tool names agentyear does not recognize",
+  "                     with aliases like \"Custom model 1\" in all output",
   "",
   "Keep options:",
   "      --dry-run      Show planned changes without modifying any files",
   "      --yes          Apply planned settings changes without interactive prompt",
-  "      --hook         Also install opt-in Claude Code SessionEnd hook for snapshots",
+  "      --no-hook      Skip the Claude Code SessionEnd hook; only snapshot what is on disk now",
+  "      --raise-retention Also raise retention settings (keeps full Claude Code transcripts)",
   "      --uninstall    Revert settings and remove hook without deleting the ledger",
   "",
   "Snapshot options:",
   "  -q, --quiet        Suppress output on success (for session-end hooks)",
   "  -y, --year <YYYY>  Limit snapshot scan to a single calendar year",
+  "",
+  "Quota options:",
+  "      --json         Print the quota report as JSON",
+  "",
+  "Collect options:",
+  "  -y, --year <YYYY>  Recap year to collect",
+  "      --hide-private-names",
+  "                     Replace model and tool names agentyear does not recognize with a hash",
+  "                     (path-like names are always replaced)",
+  "",
+  "Render options:",
+  "      --from [name=]<file>",
+  "                     A file printed by `agentyear collect`; repeat per machine, - reads stdin",
+  "      --view <persona|numbers|api-cost>   Card view (default persona)",
+  "      --format <horizontal|story>         Card format (default horizontal)",
+  "      --theme <poster|receipt|trading-card|boring-v0>",
+  "                     Card theme (default poster)",
+  "      --hide-usd     Leave dollar amounts off the card and the printed summary",
+  "      --hide-private-names",
+  "                     Alias model and tool names agentyear does not recognize",
+  "      --out <file>   PNG path (default: Studio's file name in the current directory)",
+  "  -y, --year <YYYY>  Recap year (defaults to the year the files were collected for)",
+  "  Set AGENTYEAR_BROWSER to a Chrome, Edge or Chromium executable to choose the browser.",
   "",
   "Global options:",
   "  -h, --help         Show this help message",
@@ -74,7 +130,7 @@ const USAGE_TEXT = [
   "",
 ].join("\n");
 
-export type CliCommand = "recap" | "keep" | "snapshot";
+export type CliCommand = "recap" | "keep" | "snapshot" | "quota" | "collect" | "render";
 
 export interface CliIo {
   readonly env: NodeJS.ProcessEnv;
@@ -86,9 +142,12 @@ export interface CliIo {
   readonly isStdinTTY?: boolean | undefined;
   readonly now?: Date | undefined;
   readonly hostTimeZone?: string | undefined;
-  readonly openUrl?: ((url: string) => void) | undefined;
+  readonly openLaunchFile?: ((launchFile: string) => void) | undefined;
   readonly keepAlive?: boolean | undefined;
   readonly confirm?: ((prompt: string) => Promise<boolean>) | undefined;
+  readonly hookLauncher?: HookLauncher | undefined;
+  readonly readStdin?: (() => Promise<string>) | undefined;
+  readonly cwd?: string | undefined;
 }
 
 export interface ParsedCliArgs {
@@ -96,13 +155,29 @@ export interface ParsedCliArgs {
   readonly year: number | undefined;
   readonly json: boolean;
   readonly noOpen: boolean;
+  readonly hidePrivateNames: boolean;
   readonly dryRun: boolean;
   readonly yes: boolean;
-  readonly hook: boolean;
+  readonly noHook: boolean;
+  readonly raiseRetention: boolean;
   readonly uninstall: boolean;
   readonly quiet: boolean;
   readonly help: boolean;
   readonly version: boolean;
+  readonly from: readonly string[];
+  readonly view: StudioView;
+  readonly format: StudioFormat;
+  readonly theme: StudioTheme;
+  readonly hideUsd: boolean;
+  readonly out: string | undefined;
+  /** Parsed `--guess`, or null when the flag was not passed. */
+  readonly guess: QuizGuess | null;
+}
+
+function parseChoice<T extends string>(flag: string, raw: unknown, choices: readonly T[], fallback: T): T {
+  if (raw === undefined) return fallback;
+  if (typeof raw === "string" && (choices as readonly string[]).includes(raw)) return raw as T;
+  throw new Error(`Invalid --${flag} "${String(raw)}": expected one of ${choices.join(", ")}.`);
 }
 
 function parseYearOption(raw: string): number {
@@ -131,7 +206,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
   const first = rest[0];
   if (first !== undefined && !first.startsWith("-")) {
-    if (first === "keep" || first === "snapshot") {
+    if (first === "keep" || first === "snapshot" || first === "quota" || first === "collect" || first === "render") {
       command = first;
       rest = rest.slice(1);
     } else {
@@ -140,7 +215,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   }
 
   let parsed: {
-    readonly values: Record<string, string | boolean | undefined>;
+    readonly values: Record<string, string | boolean | string[] | undefined>;
   };
 
   try {
@@ -153,6 +228,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           "dry-run": { type: "boolean", default: false },
           yes: { type: "boolean", default: false },
           hook: { type: "boolean", default: false },
+          "no-hook": { type: "boolean", default: false },
+          "raise-retention": { type: "boolean", default: false },
           uninstall: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
@@ -170,6 +247,47 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           version: { type: "boolean", short: "v", default: false },
         },
       });
+    } else if (command === "quota") {
+      parsed = parseArgs({
+        args: rest,
+        strict: true,
+        allowPositionals: false,
+        options: {
+          json: { type: "boolean", default: false },
+          help: { type: "boolean", short: "h", default: false },
+          version: { type: "boolean", short: "v", default: false },
+        },
+      });
+    } else if (command === "collect") {
+      parsed = parseArgs({
+        args: rest,
+        strict: true,
+        allowPositionals: false,
+        options: {
+          year: { type: "string", short: "y" },
+          "hide-private-names": { type: "boolean", default: false },
+          help: { type: "boolean", short: "h", default: false },
+          version: { type: "boolean", short: "v", default: false },
+        },
+      });
+    } else if (command === "render") {
+      parsed = parseArgs({
+        args: rest,
+        strict: true,
+        allowPositionals: false,
+        options: {
+          from: { type: "string", multiple: true },
+          view: { type: "string" },
+          format: { type: "string" },
+          theme: { type: "string" },
+          "hide-usd": { type: "boolean", default: false },
+          "hide-private-names": { type: "boolean", default: false },
+          out: { type: "string" },
+          year: { type: "string", short: "y" },
+          help: { type: "boolean", short: "h", default: false },
+          version: { type: "boolean", short: "v", default: false },
+        },
+      });
     } else {
       parsed = parseArgs({
         args: rest,
@@ -179,6 +297,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           year: { type: "string", short: "y" },
           json: { type: "boolean", default: false },
           "no-open": { type: "boolean", default: false },
+          "hide-private-names": { type: "boolean", default: false },
+          guess: { type: "string" },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -191,19 +311,30 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
   const rawYear = parsed.values["year"];
   const year = typeof rawYear === "string" ? parseYearOption(rawYear) : undefined;
+  const rawGuess = parsed.values["guess"];
+  const guess = typeof rawGuess === "string" ? parseGuess(rawGuess) : null;
 
   return {
     command,
     year,
     json: Boolean(parsed.values["json"]),
     noOpen: Boolean(parsed.values["no-open"]),
+    hidePrivateNames: Boolean(parsed.values["hide-private-names"]),
     dryRun: Boolean(parsed.values["dry-run"]),
     yes: Boolean(parsed.values["yes"]),
-    hook: Boolean(parsed.values["hook"]),
+    noHook: Boolean(parsed.values["no-hook"]),
+    raiseRetention: Boolean(parsed.values["raise-retention"]),
     uninstall: Boolean(parsed.values["uninstall"]),
     quiet: Boolean(parsed.values["quiet"]),
     help: Boolean(parsed.values["help"]),
     version: Boolean(parsed.values["version"]),
+    from: (parsed.values["from"] as string[] | undefined) ?? [],
+    view: parseChoice("view", parsed.values["view"], STUDIO_VIEWS, "persona"),
+    format: parseChoice("format", parsed.values["format"], STUDIO_FORMATS, "horizontal"),
+    theme: parseChoice("theme", parsed.values["theme"], STUDIO_THEMES, "poster"),
+    hideUsd: Boolean(parsed.values["hide-usd"]),
+    out: typeof parsed.values["out"] === "string" ? parsed.values["out"] : undefined,
+    guess,
   };
 }
 
@@ -225,15 +356,6 @@ function waitForShutdown(serverClosed: Promise<void>): Promise<void> {
   });
 }
 
-async function readCliVersion(): Promise<string> {
-  const raw = await readFile(PACKAGE_JSON_URL, "utf8");
-  const pkg = JSON.parse(raw) as { readonly version?: unknown };
-  if (typeof pkg.version !== "string" || pkg.version.trim().length === 0) {
-    throw new Error("Invalid or missing version in package.json.");
-  }
-  return pkg.version.trim();
-}
-
 async function readExistingHostId(agentyearHome: string): Promise<string | null> {
   try {
     const raw = (await readFile(path.join(agentyearHome, "host-id"), "utf8")).trim();
@@ -241,6 +363,53 @@ async function readExistingHostId(agentyearHome: string): Promise<string | null>
   } catch {
     return null;
   }
+}
+
+/** This machine's host id: the ledger's, else a hash of the hostname, never the raw hostname. */
+async function resolveHostId(agentyearHome: string): Promise<string> {
+  return (await readExistingHostId(agentyearHome)) ?? hashWorkspacePath(os.hostname()) ?? "local";
+}
+
+async function scanLocalYear(options: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly homeDir: string;
+  readonly hostTimeZone: string;
+  readonly agentyearHome: string;
+  readonly year: number;
+  /**
+   * Records keep the ledger's host id so they dedupe against its rows. Without
+   * one, collect uses the machine-local id: hostnames can repeat.
+   */
+  readonly machineHostId: string | null;
+}): Promise<{ readonly hostId: string; readonly scanned: Awaited<ReturnType<typeof scanAllAdapters>> }> {
+  const hostId = options.machineHostId === null
+    ? await resolveHostId(options.agentyearHome)
+    : (await readExistingHostId(options.agentyearHome)) ?? options.machineHostId;
+  // Ledger files are keyed by start month, so an earlier file can contain activity in the recap year.
+  const ledgerSessions = await readLedgerSessions(options.agentyearHome);
+  const scanned = await scanAllAdapters({
+    env: options.env,
+    homeDir: options.homeDir,
+    sinceUtcMs: Date.UTC(options.year - 1, 11, 30),
+    untilUtcMs: Date.UTC(options.year + 1, 0, 2),
+    hostId,
+    hostTimeZone: options.hostTimeZone,
+    ledgerSessions,
+  });
+  return { hostId, scanned };
+}
+
+/** Reads stdin, stopping once it passes the bundle size ceiling so render can reject it without holding it all. */
+async function readProcessStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk as Buffer;
+    chunks.push(buffer);
+    size += buffer.length;
+    if (size > MAX_BUNDLE_BYTES) break;
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 async function promptInteractiveConfirm(question: string): Promise<boolean> {
@@ -277,9 +446,19 @@ function writeWarnings(
   stderr(`${lines.join("\n")}\n`);
 }
 
-function formatPlannedChanges(changes: readonly PlannedFileChange[]): string {
+function formatPlannedChanges(
+  changes: readonly PlannedFileChange[],
+  options: { readonly hook: boolean; readonly raiseRetention: boolean },
+): string {
+  const unprotected = !options.hook && !options.raiseRetention
+    ? [
+        "",
+        "Without the hook, only the sessions on disk now are saved. Claude Code deletes",
+        "sessions after 30 days by default, so run keep again regularly, or drop --no-hook.",
+      ]
+    : [];
   if (changes.length === 0) {
-    return "No external settings changes needed.\n";
+    return `${["No external settings changes needed.", ...unprotected].join("\n")}\n`;
   }
   const lines = ["Planned settings changes:"];
   for (const change of changes) {
@@ -287,6 +466,16 @@ function formatPlannedChanges(changes: readonly PlannedFileChange[]): string {
       `  - [${change.target}] ${change.description} (${JSON.stringify(change.before)} -> ${JSON.stringify(change.after)})`,
     );
   }
+  if (changes.some((change) => change.target === "claude-settings")) {
+    lines.push(
+      "",
+      "Raising Claude Code's retention keeps full transcripts on disk for a year: tool results verbatim",
+      "(file contents, command output, any pasted secrets), hundreds of MB on busy projects,",
+      "and old sessions in --resume. The ledger stores numbers only, and the hook already saves",
+      "each session as it ends. Plain `npx agentyear keep` leaves retention unchanged.",
+    );
+  }
+  lines.push(...unprotected);
   return `${lines.join("\n")}\n`;
 }
 
@@ -356,7 +545,7 @@ async function runCommand(
   const hostTimeZone =
     io.hostTimeZone ??
     (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-  const openUrl = io.openUrl ?? openBrowser;
+  const openLaunchFile = io.openLaunchFile ?? openBrowser;
   const keepAlive = io.keepAlive;
 
   const parsed = parseCliArgs(argv);
@@ -367,7 +556,7 @@ async function runCommand(
   }
 
   if (parsed.version) {
-    stdout(`agentyear ${await readCliVersion()}\n`);
+    stdout(`agentyear ${await readPackageVersion()}\n`);
     return 0;
   }
 
@@ -410,12 +599,21 @@ async function runCommand(
       return 0;
     }
 
+    const hook = !parsed.noHook
+      ? await resolveKeepHook(
+          env,
+          homeDir,
+          io.hookLauncher ?? currentHookLauncher(await readPackageVersion(), env, homeDir),
+        )
+      : undefined;
     const planned = await planKeepChanges({
       env,
       homeDir,
-      installHook: parsed.hook,
+      installHook: !parsed.noHook,
+      hook,
+      raiseRetention: parsed.raiseRetention,
     });
-    stdout(formatPlannedChanges(planned));
+    stdout(formatPlannedChanges(planned, { hook: !parsed.noHook, raiseRetention: parsed.raiseRetention }));
 
     if (parsed.dryRun) {
       stdout("Dry run complete. No files were modified.\n");
@@ -442,7 +640,9 @@ async function runCommand(
       homeDir,
       hostTimeZone,
       dryRun: false,
-      installHook: parsed.hook,
+      installHook: !parsed.noHook,
+      hook,
+      raiseRetention: parsed.raiseRetention,
       applySettings,
       now,
     });
@@ -457,9 +657,11 @@ async function runCommand(
         `${snap?.upsertResult.skipped ?? 0} unchanged.\n`,
     );
     if (nonInteractiveBlocked) {
-      const applyCommand = parsed.hook
-        ? "npx agentyear keep --yes --hook"
-        : "npx agentyear keep --yes";
+      const applyCommand = [
+        "npx agentyear keep --yes",
+        ...(parsed.noHook ? ["--no-hook"] : []),
+        ...(parsed.raiseRetention ? ["--raise-retention"] : []),
+      ].join(" ");
       stderr(
         `agentyear: Not applied because confirmation requires an interactive terminal. Re-run with \`${applyCommand}\` to apply.\n`,
       );
@@ -468,40 +670,72 @@ async function runCommand(
     return 0;
   }
 
-  const targetYear = resolveTargetYear(now, parsed.year, hostTimeZone);
-
-  const sinceUtcMs = Date.UTC(targetYear - 1, 11, 30);
-  const untilUtcMs = Date.UTC(targetYear + 1, 0, 2);
-  const agentyearHome = resolveAgentyearHome(env, homeDir);
-  const hostId =
-    (await readExistingHostId(agentyearHome)) ??
-    hashWorkspacePath(os.hostname()) ??
-    "local";
-  const stopProgress = isTTY && !parsed.json ? startProgress(stderr) : () => {};
-  let scanned: Awaited<ReturnType<typeof scanAllAdapters>>;
-  try {
-    // Ledger files are keyed by start month, so an earlier file can contain activity in the recap year.
-    const ledgerSessions = await readLedgerSessions(agentyearHome);
-    scanned = await scanAllAdapters({
+  if (parsed.command === "render") {
+    return runRender(parsed, {
       env,
       homeDir,
-      sinceUtcMs,
-      untilUtcMs,
-      hostId,
+      stdout,
+      stderr,
+      now,
       hostTimeZone,
-      ledgerSessions,
+      cwd: io.cwd ?? process.cwd(),
+      readStdin: io.readStdin ?? readProcessStdin,
     });
+  }
+
+  if (parsed.command === "quota") {
+    const stopQuotaProgress = isTTY && !parsed.json ? startProgress(stderr) : () => {};
+    const scan = await scanCodexQuota({
+      env, homeDir, hostTimeZone, hostId: await resolveHostId(resolveAgentyearHome(env, homeDir)),
+    }).finally(stopQuotaProgress);
+    const report = buildQuotaReport(scan.turns, hostTimeZone, scan.warnings.length > 0);
+    writeWarnings(scan.warnings, homeDir, stderr);
+    stdout(parsed.json ? `${JSON.stringify(report, null, 2)}\n` : renderQuotaReport(report));
+    return 0;
+  }
+
+  const targetYear = resolveTargetYear(now, parsed.year, hostTimeZone);
+  const agentyearHome = resolveAgentyearHome(env, homeDir);
+  const stopProgress = isTTY && !parsed.json && parsed.command === "recap" ? startProgress(stderr) : () => {};
+  const machine = parsed.command === "collect" ? await getMachineIdentity(env, homeDir) : null;
+  let hostId: string;
+  let scanned: Awaited<ReturnType<typeof scanAllAdapters>>;
+  try {
+    ({ hostId, scanned } = await scanLocalYear({
+      env, homeDir, hostTimeZone, agentyearHome, year: targetYear, machineHostId: machine?.hostId ?? null,
+    }));
   } finally {
     stopProgress();
   }
 
-  const report = aggregateRecap({
+  if (machine !== null) {
+    return runCollect({
+      stdout,
+      writeWarnings: (warnings) => writeWarnings(warnings, homeDir, stderr),
+      machine,
+      hostTimeZone,
+      year: targetYear,
+      now,
+      scanned,
+      hidePrivateNames: parsed.hidePrivateNames,
+    });
+  }
+
+  const plansFile = plansConfigFile(agentyearHome);
+  const [claudeSubscription, confirmedPlans] = await Promise.all([
+    readClaudeSubscription(env, homeDir, hostTimeZone),
+    readConfirmedPlans(plansFile).catch(() => null),
+  ]);
+  const aggregated = aggregateRecap({
     year: targetYear,
     hostTimeZone,
     sessions: scanned.sessions,
     coverage: scanned.coverage,
     generatedAtUtc: now.toISOString(),
+    planSignals: { codexPlanTypes: scanned.codexPlanTypes, claudeSubscription },
+    confirmedPlans: confirmedPlans ?? [],
   });
+  const report = parsed.hidePrivateNames ? hidePrivateNames(aggregated) : aggregated;
 
   if (parsed.json) {
     stdout(`${JSON.stringify(report, null, 2)}\n`);
@@ -542,13 +776,19 @@ async function runCommand(
     if (!isTTY && keepAlive === undefined) {
       const handle = await startDetachedStudioServer({
         report,
+        namesHidden: parsed.hidePrivateNames,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
+        launchDir: studioLaunchDir(agentyearHome),
+        plansFile,
+        guess: parsed.guess,
       });
       const idleMinutes = Math.round(DEFAULT_IDLE_TIMEOUT_MS / 60_000);
       stdout(
-        `\nStudio running at ${handle.url} (stops after ${idleMinutes} idle minutes, PID ${handle.pid})\n`,
+        `\nStudio running at ${handle.url} (stops after ${idleMinutes} idle minutes, PID ${handle.pid})\n${LINK_WORKS_ONCE}`,
       );
-      openUrl(handle.url);
+      if (handle.launchFile !== null) {
+        openLaunchFile(handle.launchFile);
+      }
     } else {
       let resolveServerClosed!: () => void;
       const serverClosed = new Promise<void>((resolve) => {
@@ -556,11 +796,17 @@ async function runCommand(
       });
       const handle = await startStudioServer({
         report,
+        namesHidden: parsed.hidePrivateNames,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         onClose: resolveServerClosed,
+        guess: parsed.guess,
+        launchDir: studioLaunchDir(agentyearHome),
+        plansFile,
       });
-      stdout(`\nStudio running at ${handle.url}\n`);
-      openUrl(handle.url);
+      stdout(`\nStudio running at ${handle.url}\n${LINK_WORKS_ONCE}`);
+      if (handle.launchFile !== null) {
+        openLaunchFile(handle.launchFile);
+      }
 
       if (keepAlive === false) {
         await handle.close();
@@ -572,6 +818,12 @@ async function runCommand(
   }
 
   return 0;
+}
+
+const LINK_WORKS_ONCE = "The link works once: the first browser to open it keeps the session.\n";
+
+function studioLaunchDir(agentyearHome: string): string {
+  return path.resolve(agentyearHome, "studio");
 }
 
 function isMainModule(): boolean {

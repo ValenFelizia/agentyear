@@ -1,28 +1,35 @@
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { normalizeTokens } from "../domain/normalize.js";
+import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
 import { groupSessionRuns, isSessionAncestorId } from "../domain/sessionRuns.js";
-import { sumTokens, totalTokenCount } from "../domain/tokens.js";
-import type {
-  NormalizedSessionRecord,
-  NormalizedTokens,
-} from "../domain/types.js";
+import { totalTokenCount } from "../domain/tokens.js";
+import type { CodexQuotaTurn, WeeklyQuotaReading } from "../domain/quota.js";
+import type { NormalizedSessionRecord } from "../domain/types.js";
 import type {
   ProviderAdapter,
   ProviderScanOptions,
   ProviderScanResult,
 } from "./interface.js";
-import { decompressRollout, parseRolloutLine } from "./codexRollout.js";
+import {
+  decompressRollout,
+  decompressRolloutHeader,
+  parseRolloutLine,
+  ROLLOUT_LIMITS,
+  RolloutLimitError,
+  type RolloutLimits,
+} from "./codexRollout.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   recordHourHit,
   walkFiles,
   withSessionAncestors,
+  type UsageEntry,
 } from "./shared.js";
+import { fileStem, isRecord, parseTimestampMs } from "../domain/parse.js";
 
 const FILE_TIME_SLACK_MS = 24 * 60 * 60 * 1000;
 
@@ -30,14 +37,21 @@ type RolloutRead =
   | { kind: "content"; content: Buffer }
   | { kind: "warning"; warning: string };
 
-async function readRollout(filePath: string): Promise<RolloutRead> {
+async function readRollout(filePath: string, limits: RolloutLimits): Promise<RolloutRead> {
   const compressed = filePath.endsWith(".jsonl.zst");
+  const fileLabel = path.basename(filePath);
   try {
-    const bytes = await readFile(filePath);
-    return { kind: "content", content: compressed ? decompressRollout(bytes) : bytes };
-  } catch {
+    if (!compressed) return { kind: "content", content: await readFile(filePath) };
+    if ((await stat(filePath)).size > limits.maxCompressedBytes) {
+      throw new RolloutLimitError("archive", limits.maxCompressedBytes);
+    }
+    return { kind: "content", content: decompressRollout(await readFile(filePath), limits) };
+  } catch (error) {
+    if (error instanceof RolloutLimitError) {
+      return { kind: "warning", warning: `codex: skipped ${fileLabel}: ${error.message}` };
+    }
     const operation = compressed ? "decompress" : "read";
-    return { kind: "warning", warning: `codex: failed to ${operation} ${path.basename(filePath)}` };
+    return { kind: "warning", warning: `codex: failed to ${operation} ${fileLabel}` };
   }
 }
 
@@ -47,10 +61,6 @@ interface CodexTokenCounts {
   readonly cacheCreationTokens: number;
   readonly outputTokens: number;
   readonly reasoningTokens: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readNonEmptyString(value: unknown): string | null {
@@ -69,25 +79,32 @@ function readParentId(payload: Record<string, unknown>): string | undefined {
   return isSessionAncestorId(parentId) ? parentId : undefined;
 }
 
-async function readRolloutHeader(filePath: string): Promise<unknown> {
+// Throws RolloutLimitError so a skipped header is reported like a skipped scan.
+async function readRolloutHeader(filePath: string, limits: RolloutLimits): Promise<unknown> {
   try {
     if (filePath.endsWith(".zst")) {
-      const content = decompressRollout(await readFile(filePath));
-      const newline = content.indexOf(10);
-      return parseRolloutLine(content, 0, newline === -1 ? content.length : newline);
+      if ((await stat(filePath)).size > limits.maxCompressedBytes) {
+        throw new RolloutLimitError("archive", limits.maxCompressedBytes);
+      }
+      const header = decompressRolloutHeader(await readFile(filePath), limits);
+      return parseRolloutLine(header, 0, header.length);
     }
     const chunks: Buffer[] = [];
+    let length = 0;
     for await (const chunk of createReadStream(filePath)) {
       const newline = chunk.indexOf(10);
-      if (newline !== -1) {
-        chunks.push(chunk.subarray(0, newline));
-        break;
+      const line = newline === -1 ? chunk : chunk.subarray(0, newline);
+      chunks.push(line);
+      length += line.length;
+      if (length > limits.maxRecordBytes) {
+        throw new RolloutLimitError("first line", limits.maxRecordBytes);
       }
-      chunks.push(chunk);
+      if (newline !== -1) break;
     }
-    const firstLine = Buffer.concat(chunks);
+    const firstLine = Buffer.concat(chunks, length);
     return parseRolloutLine(firstLine, 0, firstLine.length);
-  } catch {
+  } catch (error) {
+    if (error instanceof RolloutLimitError) throw error;
     // Unreadable out-of-window headers contribute no ancestry.
   }
   return null;
@@ -98,30 +115,6 @@ function readNonNegativeInt(value: unknown): number | undefined {
     return undefined;
   }
   return Math.floor(value);
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim().length > 0) {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return null;
-}
-
-function extractFileStem(filePath: string): string {
-  const base = path.basename(filePath);
-  if (base.endsWith(".jsonl.zst")) {
-    return base.slice(0, -".jsonl.zst".length);
-  }
-  if (base.endsWith(".jsonl")) {
-    return base.slice(0, -".jsonl".length);
-  }
-  return base;
 }
 
 function extractCodexUsage(raw: unknown): CodexTokenCounts | null {
@@ -158,6 +151,28 @@ function extractCodexUsage(raw: unknown): CodexTokenCounts | null {
     outputTokens: outputTokens ?? 0,
     reasoningTokens: reasoningTokens ?? 0,
   };
+}
+
+const WEEK_MINUTES = 7 * 24 * 60;
+
+/** The weekly meter of the main Codex limit. Other limits meter separate models. */
+function readWeeklyQuota(rateLimits: unknown): WeeklyQuotaReading | null {
+  if (!isRecord(rateLimits)) return null;
+  const limitId = readNonEmptyString(rateLimits.limit_id);
+  if (limitId !== null && limitId !== "codex") return null;
+  const planType = readNonEmptyString(rateLimits.plan_type);
+  for (const window of [rateLimits.primary, rateLimits.secondary]) {
+    if (!isRecord(window) || window.window_minutes !== WEEK_MINUTES) continue;
+    const { used_percent: usedPercent, resets_at: resetsAt } = window;
+    if (typeof usedPercent !== "number" || typeof resetsAt !== "number") continue;
+    if (!(usedPercent >= 0 && usedPercent <= 100) || !Number.isFinite(resetsAt)) continue;
+    return {
+      usedPercent,
+      resetsAtMs: resetsAt * 1000,
+      planType: planType !== null && PLAN_TYPE.test(planType) ? planType : null,
+    };
+  }
+  return null;
 }
 
 function usageSignature(counts: CodexTokenCounts): string {
@@ -267,18 +282,43 @@ export interface CodexRolloutScan {
   readonly sessions: readonly NormalizedSessionRecord[];
   readonly warnings: readonly string[];
   readonly parents: ReadonlyMap<string, string>;
+  /** `rate_limits.plan_type` event counts per local month. */
+  readonly planTypes: PlanTypeCounts;
+  readonly quotaTurns: readonly CodexQuotaTurn[];
+}
+
+type PlanTypeCounts = Record<string, Record<string, number>>;
+
+const PLAN_TYPE = /^[a-z][a-z0-9_]{0,31}$/;
+
+function addPlanTypes(target: PlanTypeCounts, source: Readonly<PlanTypeCounts>): void {
+  for (const [month, counts] of Object.entries(source)) {
+    const into = (target[month] ??= {});
+    for (const [planType, count] of Object.entries(counts)) {
+      into[planType] = (into[planType] ?? 0) + count;
+    }
+  }
 }
 
 export async function scanCodexRollouts(
   options: ProviderScanOptions,
   files: readonly CodexRollout[],
+  limits: RolloutLimits = ROLLOUT_LIMITS,
 ): Promise<CodexRolloutScan> {
   const warnings: string[] = [];
   const sessions: NormalizedSessionRecord[] = [];
   const parents = new Map<string, string>();
-  for (const { filePath, metadataOnly } of files) {
+  const planTypes: PlanTypeCounts = {};
+  const quotaTurns: CodexQuotaTurn[] = [];
+  rollouts: for (const { filePath, metadataOnly } of files) {
     if (metadataOnly) {
-      const header = await readRolloutHeader(filePath);
+      let header: unknown;
+      try {
+        header = await readRolloutHeader(filePath, limits);
+      } catch (error) {
+        warnings.push(`codex: skipped ${path.basename(filePath)}: ${(error as Error).message}`);
+        continue;
+      }
       if (isRecord(header) && header.type === "session_meta" && isRecord(header.payload)) {
         const id = readNonEmptyString(header.payload.id) ?? readNonEmptyString(header.payload.session_id);
         const parentId = readParentId(header.payload);
@@ -286,7 +326,7 @@ export async function scanCodexRollouts(
       }
       continue;
     }
-    const result = await readRollout(filePath);
+    const result = await readRollout(filePath, limits);
     if (result.kind === "warning") {
       warnings.push(result.warning);
       continue;
@@ -294,7 +334,7 @@ export async function scanCodexRollouts(
     const fileLabel = path.basename(filePath);
     const { content } = result;
 
-    let sessionId = extractFileStem(filePath);
+    let sessionId = fileStem(filePath, [".jsonl.zst", ".jsonl"]);
     let rawWorkspacePath: string | null = null;
     let activeModel = "unknown";
     let startedAtMs = Number.POSITIVE_INFINITY;
@@ -304,9 +344,13 @@ export async function scanCodexRollouts(
     const hourCounts: Record<number, number> = {};
     const toolCalls: Record<string, number> = {};
     const seenCallIds = new Set<string>();
-    const models: Record<string, NormalizedTokens> = {};
+    const usage: UsageEntry[] = [];
+    // Published only once the whole file passes the record limit.
+    const fileParents = new Map<string, string>();
     let lastTotalSignature: string | null = null;
     let prevTotalUsage: CodexTokenCounts | null = null;
+    const filePlanTypes: PlanTypeCounts = {};
+    const fileQuotaTurns: CodexQuotaTurn[] = [];
 
     const touchTimestamp = (ts: number | null): void => {
       if (ts === null) {
@@ -329,6 +373,11 @@ export async function scanCodexRollouts(
       if (jsonEnd <= lineStart) {
         continue;
       }
+      if (jsonEnd - lineStart > limits.maxRecordBytes) {
+        const { message } = new RolloutLimitError(`line ${lineNumber}`, limits.maxRecordBytes);
+        warnings.push(`codex: skipped ${fileLabel}: ${message}`);
+        continue rollouts;
+      }
 
       let parsed: unknown;
       try {
@@ -349,7 +398,7 @@ export async function scanCodexRollouts(
       if (entryType === "event_msg" && payload?.type === "thread_settings_applied") {
         continue;
       }
-      const entryTimestampMs = parseTimestampMs(parsed.timestamp);
+      const entryTimestampMs = parseTimestampMs(parsed.timestamp, "milliseconds");
       touchTimestamp(entryTimestampMs);
       if (
         entryTimestampMs !== null &&
@@ -372,7 +421,7 @@ export async function scanCodexRollouts(
             sessionId = metaId;
           }
           const parentId = readParentId(payload);
-          if (parentId !== undefined) parents.set(sessionId, parentId);
+          if (parentId !== undefined) fileParents.set(sessionId, parentId);
           const metaCwd = readNonEmptyString(payload.cwd);
           if (metaCwd !== null && rawWorkspacePath === null) {
             rawWorkspacePath = metaCwd;
@@ -381,7 +430,7 @@ export async function scanCodexRollouts(
           if (metaModel !== null && activeModel === "unknown") {
             activeModel = metaModel;
           }
-          touchTimestamp(parseTimestampMs(payload.timestamp));
+          touchTimestamp(parseTimestampMs(payload.timestamp, "milliseconds"));
           break;
         }
 
@@ -406,6 +455,13 @@ export async function scanCodexRollouts(
           }
           const payloadType = readNonEmptyString(payload.type);
           if (payloadType === "token_count") {
+            const planType = isRecord(payload.rate_limits)
+              ? readNonEmptyString(payload.rate_limits.plan_type)
+              : null;
+            if (planType !== null && PLAN_TYPE.test(planType) && entryTimestampMs !== null) {
+              const month = formatLocalDay(new Date(entryTimestampMs), options.hostTimeZone).slice(0, 7);
+              addPlanTypes(filePlanTypes, { [month]: { [planType]: 1 } });
+            }
             const info = isRecord(payload.info) ? payload.info : null;
             if (info === null) {
               break;
@@ -434,17 +490,18 @@ export async function scanCodexRollouts(
               break;
             }
 
-            const normalized = normalizeTokens(delta, "openai-inclusive");
-            const modelName =
+            const model =
               activeModel !== "unknown"
                 ? activeModel
                 : (readNonEmptyString(info.model) ??
                   readNonEmptyString(payload.model) ??
                   "unknown");
-            const existing = models[modelName];
-            models[modelName] = existing
-              ? sumTokens(existing, normalized)
-              : normalized;
+            const tokens = normalizeTokens(delta, "openai-inclusive");
+            usage.push({ atMs: entryTimestampMs, model, tokens });
+            const weekly = readWeeklyQuota(payload.rate_limits);
+            if (weekly !== null && entryTimestampMs !== null) {
+              fileQuotaTurns.push({ atMs: entryTimestampMs, model, tokens, weekly });
+            }
           } else if (payloadType === "agent_message") {
             messageCount += 1;
             if (entryTimestampMs !== null) {
@@ -497,6 +554,9 @@ export async function scanCodexRollouts(
           break;
       }
     }
+    for (const [child, parent] of fileParents) parents.set(child, parent);
+    addPlanTypes(planTypes, filePlanTypes);
+    for (const turn of fileQuotaTurns) quotaTurns.push(turn);
 
     if (!Number.isFinite(startedAtMs) || !Number.isFinite(endedAtMs)) {
       continue;
@@ -506,7 +566,7 @@ export async function scanCodexRollouts(
       continue;
     }
 
-    const record = buildSessionRecord({
+    sessions.push(...buildSessionRecords({
       hostId: options.hostId,
       hostTimeZone: options.hostTimeZone,
       provider: "codex",
@@ -517,20 +577,16 @@ export async function scanCodexRollouts(
       endedAtMs,
       activityTimestampsMs,
       trackRun: true,
-      models,
+      usage,
       tokenDefinitionApplied: "openai-inclusive",
       behavior: {
         toolCalls,
         messageCount,
         hourCounts,
       },
-    });
-
-    if (record !== null) {
-      sessions.push(record);
-    }
+    }));
   }
-  return { sessions, warnings, parents };
+  return { sessions, warnings, parents, planTypes, quotaTurns };
 }
 
 export function mergeCodexRolloutScans(
@@ -538,8 +594,10 @@ export function mergeCodexRolloutScans(
 ): ProviderScanResult {
   const sessionsById = new Map<string, NormalizedSessionRecord>();
   const parents = new Map<string, string>();
+  const planTypes: PlanTypeCounts = {};
   for (const scan of scans) {
     for (const [child, parent] of scan.parents) parents.set(child, parent);
+    addPlanTypes(planTypes, scan.planTypes);
     const { sessions } = scan;
     for (const session of sessions) {
       const existing = sessionsById.get(session.sessionId);
@@ -570,5 +628,6 @@ export function mergeCodexRolloutScans(
       }),
     ],
     warnings,
+    codexPlanTypes: planTypes,
   };
 }

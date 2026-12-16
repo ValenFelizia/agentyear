@@ -1,5 +1,5 @@
 import { formatLocalDay, getLocalHour, MAX_TARGET_YEAR, MIN_TARGET_YEAR, parseUtcDayMs } from "./normalize.js";
-import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./tokens.js";
+import { EMPTY_TOKENS, sumDailyTokens, sumTokens, totalTokenCount } from "./tokens.js";
 import type { ActivitySpan, NormalizedSessionRecord, NormalizedTokens, ProviderId, SourceId } from "./types.js";
 
 const SESSION_IDLE_CUTOFF_MS = 30 * 60_000;
@@ -54,6 +54,25 @@ export function pickPrimaryModel(models: Readonly<Record<string, NormalizedToken
     }
   }
   return bestModel;
+}
+
+const YEAR_PIECE_SUFFIX = /@\d{4}$/;
+
+/** Names the piece of a session that falls in a later local year than its first usage. */
+export function yearPieceSessionId(sessionId: string, year: string): string {
+  return `${sessionId}@${year}`;
+}
+
+/** Inverse of `yearPieceSessionId`: the session a yearly piece was split from. */
+export function baseSessionId(sessionId: string): string {
+  return sessionId.replace(YEAR_PIECE_SUFFIX, "");
+}
+
+/** A provider-reported charge counts as usage even when the row reports no tokens. */
+export function hasRecordedUsage(
+  record: Pick<NormalizedSessionRecord, "totals" | "costUsd" | "pricingVersion">,
+): boolean {
+  return totalTokenCount(record.totals) > 0 || (record.pricingVersion === "reported" && (record.costUsd ?? 0) > 0);
 }
 
 export function isSessionAncestorId(value: unknown): value is string {
@@ -158,9 +177,12 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
   const connected = connectActivitySpans(activity);
   const activeDurationMs = Math.max(legacyDurationMs ?? 0, sumActivitySpans(connected));
   const longestStretchMs = Math.max(legacyDurationMs ?? 0, longestActivitySpan(connected));
-  const { run: _run, activeDurationMs: _anchorDuration, ...identity } = anchor;
+  const { run: _run, activeDurationMs: _anchorDuration, dailyTokens: _anchorDays, ...identity } = anchor;
+  // Each run dates its own usage; a run without dates stays unattributed.
+  const dailyTokens = sumDailyTokens(members.map((member) => member.dailyTokens));
   return {
     ...identity,
+    ...(dailyTokens === undefined ? {} : { dailyTokens }),
     sources,
     sessionId: rootId,
     endedAtUtc,
@@ -175,7 +197,6 @@ function mergeFamily(rootId: string, members: readonly NormalizedSessionRecord[]
       toolCalls,
       messageCount: anchor.behavior?.messageCount ?? 0,
       peakLocalHour: anchor.behavior?.peakLocalHour ?? getLocalHour(anchor.startedAtUtc, anchor.hostTimeZone),
-      durationMs: Date.parse(endedAtUtc) - Date.parse(anchor.startedAtUtc) || null,
     } : null,
   };
 }
@@ -216,7 +237,7 @@ function collectSessionFamilies(records: readonly NormalizedSessionRecord[], byY
 }
 
 function hasUsage(record: NormalizedSessionRecord): boolean {
-  return record.run === undefined || totalTokenCount(record.totals) > 0;
+  return record.run === undefined || hasRecordedUsage(record);
 }
 
 function activityDays(
@@ -276,7 +297,7 @@ export function collectActivityByDay(records: readonly NormalizedSessionRecord[]
 }
 
 export function groupSessionRuns(records: readonly NormalizedSessionRecord[]): GroupedSession[] {
-  return collectSessionFamilies(records)
+  return collectSessionFamilies(records, true)
     .filter(([, members]) => members.some(hasUsage))
     .map(([root, members]) => mergeFamily(root, members));
 }

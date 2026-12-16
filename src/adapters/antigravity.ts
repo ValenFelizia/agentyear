@@ -1,11 +1,8 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { hashWorkspacePath, normalizeTokens } from "../domain/normalize.js";
-import { sumTokens, totalTokenCount } from "../domain/tokens.js";
-import type {
-  NormalizedSessionRecord,
-  NormalizedTokens,
-} from "../domain/types.js";
+import { totalTokenCount } from "../domain/tokens.js";
+import type { NormalizedSessionRecord } from "../domain/types.js";
 import type {
   ProviderAdapter,
   ProviderScanOptions,
@@ -13,11 +10,13 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   isWithinWindow,
   recordHourHit,
+  type UsageEntry,
 } from "./shared.js";
+import { isRecord, parseTimestampMs } from "../domain/parse.js";
 
 const SKIP_DIRS = new Set([
   "steps",
@@ -34,12 +33,6 @@ interface SessionTranscriptCandidates {
   readonly primary: string[];
   readonly full: string[];
   readonly chunks: string[];
-}
-
-type JsonRecord = Record<string, unknown>;
-
-function isJsonRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function firstNonEmptyString(...values: readonly unknown[]): string | null {
@@ -61,24 +54,6 @@ function firstNumber(...values: readonly unknown[]): number | undefined {
     }
   }
   return undefined;
-}
-
-function parseTimestampMs(value: unknown): number | null {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value) || value <= 0) {
-      return null;
-    }
-    return value < 1e11 ? Math.floor(value * 1000) : Math.floor(value);
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-      return null;
-    }
-    const parsed = Date.parse(trimmed);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  }
-  return null;
 }
 
 function formatError(error: unknown): string {
@@ -104,7 +79,14 @@ function deriveSessionId(filePath: string): string {
     }
   }
 
-  return `ag-${hashWorkspacePath(deriveFallbackSessionDir(resolved)) ?? "unknown"}`;
+  return opaqueAntigravitySessionId(deriveFallbackSessionDir(resolved));
+}
+
+/** Keeps a UUID session id and hashes anything else, which may be a path or repo name. */
+export function opaqueAntigravitySessionId(rawId: string): string {
+  return SESSION_UUID_PATTERN.test(rawId)
+    ? rawId
+    : `ag-${hashWorkspacePath(rawId) ?? "unknown"}`;
 }
 
 function deriveFallbackSessionDir(resolvedFilePath: string): string {
@@ -252,14 +234,14 @@ async function parseSessionFiles(
   files: readonly string[],
   options: ProviderScanOptions,
   warnings: string[],
-): Promise<NormalizedSessionRecord | null> {
+): Promise<NormalizedSessionRecord[]> {
   let startedAtMs: number | null = null;
   let endedAtMs: number | null = null;
   const activityTimestampsMs: number[] = [];
   let messageCount = 0;
   let rawWorkspacePath: string | null = null;
   let lastSeenModel: string | null = null;
-  const models: Record<string, NormalizedTokens> = {};
+  const usage: UsageEntry[] = [];
   const toolCalls: Record<string, number> = {};
   const hourCounts: Record<number, number> = {};
 
@@ -291,7 +273,7 @@ async function parseSessionFiles(
         continue;
       }
 
-      if (!isJsonRecord(parsed)) {
+      if (!isRecord(parsed)) {
         warnings.push(
           `Skipping non-object JSONL line ${i + 1} in Antigravity session ${sessionId}.`,
         );
@@ -308,6 +290,7 @@ async function parseSessionFiles(
 
       const timestampMs = parseTimestampMs(
         parsed["created_at"] ?? parsed["createdAt"] ?? parsed["timestamp"],
+        "secondsOrMilliseconds",
       );
       if (timestampMs !== null) {
         activityTimestampsMs.push(timestampMs);
@@ -332,7 +315,7 @@ async function parseSessionFiles(
       const rawToolCalls = parsed["tool_calls"];
       if (Array.isArray(rawToolCalls)) {
         for (const call of rawToolCalls) {
-          if (!isJsonRecord(call)) {
+          if (!isRecord(call)) {
             continue;
           }
           const toolName = firstNonEmptyString(call["name"], call["tool_name"]);
@@ -347,7 +330,7 @@ async function parseSessionFiles(
         lastSeenModel = stepModel;
       }
 
-      const usageObj = isJsonRecord(parsed["usage"]) ? parsed["usage"] : null;
+      const usageObj = isRecord(parsed["usage"]) ? parsed["usage"] : null;
       const rawInput = firstNumber(
         parsed["input_tokens"],
         usageObj?.["input_tokens"],
@@ -395,11 +378,7 @@ async function parseSessionFiles(
         );
 
         if (totalTokenCount(normalized) > 0) {
-          const modelId = stepModel ?? lastSeenModel ?? "unknown";
-          const existing = models[modelId];
-          models[modelId] = existing
-            ? sumTokens(existing, normalized)
-            : normalized;
+          usage.push({ atMs: timestampMs, model: stepModel ?? lastSeenModel ?? "unknown", tokens: normalized });
 
           if (!isDialogueStep && timestampMs !== null) {
             recordHourHit(hourCounts, timestampMs, options.hostTimeZone);
@@ -410,7 +389,7 @@ async function parseSessionFiles(
   }
 
   if (startedAtMs === null || endedAtMs === null) {
-    return null;
+    return [];
   }
 
   if (
@@ -421,10 +400,10 @@ async function parseSessionFiles(
       options.untilUtcMs,
     )
   ) {
-    return null;
+    return [];
   }
 
-  return buildSessionRecord({
+  return buildSessionRecords({
     hostId: options.hostId,
     hostTimeZone: options.hostTimeZone,
     provider: "antigravity",
@@ -434,7 +413,7 @@ async function parseSessionFiles(
     startedAtMs,
     endedAtMs,
     activityTimestampsMs,
-    models,
+    usage,
     tokenDefinitionApplied: "anthropic-split",
     behavior: {
       toolCalls,
@@ -475,15 +454,12 @@ export const antigravityAdapter: ProviderAdapter = {
       if (selectedFiles.length === 0) {
         continue;
       }
-      const record = await parseSessionFiles(
+      sessions.push(...await parseSessionFiles(
         sessionId,
         selectedFiles,
         options,
         warnings,
-      );
-      if (record !== null) {
-        sessions.push(record);
-      }
+      ));
     }
 
     sessions.sort((a, b) =>

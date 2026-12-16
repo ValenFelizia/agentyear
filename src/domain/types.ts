@@ -43,8 +43,6 @@ export type PeakStartHour = number & {
 
 export interface BehavioralSignals {
   readonly toolCalls: Readonly<Record<string, number>>;
-  /** Elapsed span retained for v1 ledger compatibility. */
-  readonly durationMs: number | null;
   readonly messageCount: number;
   readonly peakLocalHour: number;
 }
@@ -79,6 +77,13 @@ export interface NormalizedSessionRecord {
   /** Omitted for legacy rows and sessions with fewer than two activity timestamps. */
   readonly activeDurationMs?: number;
   readonly localDay: string;
+  /**
+   * Optional v1 ledger extension: processed tokens (`totalTokenCount`) per
+   * host-local day `YYYY-MM-DD` of the usage events that carried a timestamp.
+   * The values sum to at most the processed total; the rest is unattributed.
+   * Omitted for legacy rows and usage with no timestamps.
+   */
+  readonly dailyTokens?: Readonly<Record<string, number>>;
   readonly primaryModel: string;
   readonly models: Readonly<Record<string, NormalizedTokens>>;
   readonly totals: NormalizedTokens;
@@ -113,7 +118,11 @@ export interface ProviderSummary {
   readonly provider: ProviderId;
   readonly tokens: NormalizedTokens;
   readonly totalTokens: number;
-  /** Processed tokens per local day of the recap year. Index 0 = Jan 1. */
+  /**
+   * Processed tokens per local day of the recap year. Index 0 = Jan 1. Dated
+   * usage lands on the day it happened; unattributed usage on its session's
+   * start day, so the days sum to `totalTokens`.
+   */
   readonly dailyTokens: readonly number[];
   /** Fraction of the report's output tokens. */
   readonly share: number;
@@ -125,11 +134,56 @@ export interface ProviderSummary {
   readonly coverage: ProviderCoverage;
 }
 
-export interface PeakDaySummary {
-  readonly localDay: string;
+/**
+ * Processed tokens over one ISO week (Monday to Sunday, `2026-W01`) or one
+ * calendar month (`2026-01`) of local days in the host time zone, summed from
+ * `ProviderSummary.dailyTokens`. Only days inside the recap year count, so the
+ * first and last ISO weeks can be shorter than seven days. Edge weeks keep
+ * their ISO week-numbering year label (a 2027 report opens with `2026-W53`),
+ * so join reports across years on `startDay`, not `period`.
+ */
+export interface PeriodTokens {
+  readonly period: string;
+  readonly startDay: string;
+  readonly endDay: string;
   readonly totalTokens: number;
-  readonly outputTokens: number;
-  readonly sessionCount: number;
+  /** Every provider in `providers`, zero when it had no sessions in the period. */
+  readonly providerTokens: Readonly<Partial<Record<ProviderId, number>>>;
+  /**
+   * Providers with `coverage[].partial` whose `earliestDay` falls after this
+   * period's `startDay`: agentyear is missing their history for at least part
+   * of the period. Omitted when empty.
+   */
+  readonly partialProviders?: readonly ProviderId[];
+}
+
+/**
+ * Splits the recap's processed tokens into usage with a timestamp, bucketed by
+ * the local day it happened, and usage with none (legacy ledger rows, sources
+ * without per-event times). `attributedTokens + unattributedTokens` equals
+ * `RecapReport.totalTokens`.
+ */
+export interface DailyAttribution {
+  readonly attributedTokens: number;
+  readonly unattributedTokens: number;
+  /** Days of the recap year with positive dated usage. */
+  readonly attributedDays: number;
+}
+
+export interface DailyPeakSummary {
+  readonly localDay: string;
+  /** Dated processed tokens on `localDay`. */
+  readonly totalTokens: number;
+  /** Median of the days with positive dated usage; null below `MIN_COMPARABLE_DAYS`. */
+  readonly typicalDayTokens: number | null;
+  /** `totalTokens / typicalDayTokens`; null when there is no typical day. */
+  readonly ratio: number | null;
+  readonly comparableDays: number;
+  /**
+   * `highest-observed` when some usage is unattributed or an agent's history is
+   * partial, so a busier day may be missing; `record` otherwise.
+   */
+  readonly qualifier: "record" | "highest-observed";
 }
 
 export interface LongestSessionSummary {
@@ -246,9 +300,74 @@ export interface PersonaRunnerUp {
   readonly closenessPercent: number;
 }
 
+export const NOTE_IDS = [
+  "multi-agent-days",
+  "peak-vs-typical",
+  "concentration",
+  "model-loyalty",
+  "model-hopper",
+  "subscription-roi",
+] as const;
+
+export type NoteId = (typeof NOTE_IDS)[number];
+
+/** One short fact with a real number behind it. */
+export interface Note {
+  readonly id: NoteId;
+  /** One sentence citing `value`. */
+  readonly line: string;
+  readonly value: number;
+  /** 0..1, comparable across notes; higher is more remarkable. */
+  readonly strength: number;
+  /** The persona whose own line already states this fact. */
+  readonly restates?: PersonaId;
+  /** The line rests on USD amounts, so Hide USD drops it. */
+  readonly citesUsd?: true;
+}
+
 export interface DateSpan {
   readonly earliestDay: string | null;
   readonly latestDay: string | null;
+}
+
+/** A calendar month in the host time zone, `YYYY-MM`. */
+export type LocalMonth = string;
+
+/** A plan the user confirmed, as kept in their local agentyear config. */
+export interface PlanEntry {
+  readonly planId: string;
+  /** The months counted as paid, sorted, all inside one calendar year. */
+  readonly months: readonly LocalMonth[];
+  readonly monthlyUsd: number;
+}
+
+export type PlanSource = "codex-logs" | "claude-account";
+
+/** A detected plan. It never changes the card until the user confirms it. */
+export interface PlanSuggestion {
+  readonly planId: string;
+  readonly source: PlanSource;
+  /** Months the plan's agent was active, sorted. */
+  readonly months: readonly LocalMonth[];
+  /** Months whose tier was carried over from the nearest month that recorded one. */
+  readonly inferredMonths: readonly LocalMonth[];
+}
+
+export interface SubscriptionRoiPlan extends PlanEntry {
+  readonly label: string;
+  readonly paidUsd: number;
+}
+
+/** What confirmed plans cost next to the same usage at API list prices. */
+export interface SubscriptionRoi {
+  readonly paidUsd: number;
+  /** The report's estimated API cost. */
+  readonly apiValueUsd: number;
+  /** `apiValueUsd / paidUsd`. */
+  readonly multiple: number;
+  readonly plans: readonly SubscriptionRoiPlan[];
+  /** When the plan list prices were checked, `YYYY-MM`. */
+  readonly pricesAsOf: string;
 }
 
 export interface RecapReport {
@@ -266,10 +385,24 @@ export interface RecapReport {
   readonly activeDays: number;
   readonly longestStreakDays: number;
   readonly currentStreakDays: number;
+  /** @deprecated Use byMonth, whose totals it repeats. */
   readonly monthlyTokens: readonly number[];
+  /**
+   * Output tokens by the month each session started in. Usage carries no
+   * per-day output split, so unlike `monthlyTokens` it does not follow dated days.
+   */
   readonly monthlyOutputTokens: readonly number[];
   readonly peakMonthIndex: number | null;
-  readonly peakDay: PeakDaySummary | null;
+  /**
+   * A zero before a provider's `earliestDay` alone can mean the user simply had
+   * not started yet. Missing history is flagged by `partialProviders`, from
+   * `coverage[].partial` and `partialReason`.
+   */
+  readonly byWeek: readonly PeriodTokens[];
+  readonly byMonth: readonly PeriodTokens[];
+  readonly dailyAttribution: DailyAttribution;
+  /** Busiest local day by dated usage; null when no usage carries a timestamp. */
+  readonly dailyPeak: DailyPeakSummary | null;
   readonly peakActivityHour: PeakActivityHour | null;
   readonly peakStartHour: PeakStartHour | null;
   readonly longestSession: LongestSessionSummary | null;
@@ -285,5 +418,13 @@ export interface RecapReport {
   readonly personaScores: readonly PersonaScore[];
   /** Up to two qualifying personas after the winner, in rank order. */
   readonly runnersUp: readonly PersonaRunnerUp[];
+  /** Every qualifying note, strongest first. */
+  readonly notes: readonly Note[];
+  /** The strongest note that does not restate `persona`; null when none qualifies. */
+  readonly selectedNote: Note | null;
   readonly hasPartialCoverage: boolean;
+  /** Detected plans for the recap year, confirmed or not. */
+  readonly planSuggestions: readonly PlanSuggestion[];
+  /** Null until the user confirms a paid plan and the usage has an API estimate. */
+  readonly subscriptionRoi: SubscriptionRoi | null;
 }

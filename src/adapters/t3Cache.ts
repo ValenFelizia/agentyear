@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
-import { sumTokens, totalTokenCount } from "../domain/tokens.js";
+import { totalTokenCount } from "../domain/tokens.js";
 import {
   PROVIDER_IDS,
   type NormalizedSessionRecord,
@@ -16,16 +16,18 @@ import type {
 } from "./interface.js";
 import { detectAdapterRoots } from "./locations.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   findVersionedFiles,
   isWithinWindow,
   type VersionedFile,
 } from "./shared.js";
+import { scanT3AntigravityCache } from "./t3AntigravityCache.js";
 import {
   CURSOR_ACCOUNT_PROVIDER_IDS,
   scanT3CursorAccountCache,
 } from "./t3CursorAccount.js";
+import { isRecord } from "../domain/parse.js";
 
 const CACHE_FILENAME_PATTERN = /^usage-scan-cache-v(\d+)\.json$/;
 const CURSOR_ACCOUNT_PROVIDER_SET: ReadonlySet<string> = new Set(
@@ -47,10 +49,6 @@ interface ParsedRow {
 interface SessionAccumulator {
   readonly dedupedRows: Map<string, ParsedRow>;
   readonly unkeyedRows: ParsedRow[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isProviderId(value: string): value is ProviderId {
@@ -348,7 +346,6 @@ export const t3CacheAdapter: ProviderAdapter = {
 
         let startedAtMs = Number.POSITIVE_INFINITY;
         let endedAtMs = Number.NEGATIVE_INFINITY;
-        const modelsMap: Record<string, NormalizedTokens> = {};
 
         for (const row of rows) {
           if (row.tsMs < startedAtMs) {
@@ -357,11 +354,6 @@ export const t3CacheAdapter: ProviderAdapter = {
           if (row.tsMs > endedAtMs) {
             endedAtMs = row.tsMs;
           }
-
-          const existing = modelsMap[row.model];
-          modelsMap[row.model] = existing
-            ? sumTokens(existing, row.tokens)
-            : row.tokens;
         }
 
         if (
@@ -375,7 +367,7 @@ export const t3CacheAdapter: ProviderAdapter = {
           continue;
         }
 
-        const record = buildSessionRecord({
+        sessionRecords.push(...buildSessionRecords({
           hostId: options.hostId,
           hostTimeZone: options.hostTimeZone,
           provider,
@@ -385,14 +377,10 @@ export const t3CacheAdapter: ProviderAdapter = {
           startedAtMs,
           endedAtMs,
           activityTimestampsMs: rows.map((row) => row.tsMs),
-          models: modelsMap,
+          usage: rows.map((row) => ({ atMs: row.tsMs, model: row.model, tokens: row.tokens })),
           tokenDefinitionApplied: "anthropic-split",
           behavior: null,
-        });
-
-        if (record !== null) {
-          sessionRecords.push(record);
-        }
+        }));
       }
     }
 
@@ -437,7 +425,12 @@ export const t3CacheAdapter: ProviderAdapter = {
     }
 
     const cursorAccount = await scanT3CursorAccountCache(options);
-    const allSessions = [...sessionRecords, ...cursorAccount.sessions];
+    const antigravity = await scanT3AntigravityCache(options);
+    const allSessions = [
+      ...sessionRecords,
+      ...cursorAccount.sessions,
+      ...antigravity.sessions,
+    ];
     allSessions.sort((a, b) => {
       if (a.startedAtUtc !== b.startedAtUtc) {
         return a.startedAtUtc < b.startedAtUtc ? -1 : 1;
@@ -450,8 +443,8 @@ export const t3CacheAdapter: ProviderAdapter = {
 
     return {
       sessions: allSessions,
-      coverage: [...coverage, ...cursorAccount.coverage],
-      warnings: [...warnings, ...cursorAccount.warnings],
+      coverage: [...coverage, ...cursorAccount.coverage, ...antigravity.coverage],
+      warnings: [...warnings, ...cursorAccount.warnings, ...antigravity.warnings],
     };
   },
 };

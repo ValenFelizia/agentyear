@@ -1,15 +1,21 @@
+import { displayModelName, isNamedModel } from "./modelName.js";
 import { formatLocalDay, getLocalHour, parseUtcDayMs } from "./normalize.js";
+import { deriveNotes, selectNote } from "./notes.js";
 import { derivePersonas } from "./persona.js";
-import { collectActivityByDay, groupSessionRuns } from "./sessionRuns.js";
+import { computeSubscriptionRoi, detectPlanSuggestions, type PlanSignals } from "./plans.js";
+import { collectActivityByDay, groupSessionRuns, pickPrimaryModel } from "./sessionRuns.js";
 import { EMPTY_TOKENS, sumTokens, totalTokenCount } from "./tokens.js";
 import type {
+  DailyAttribution,
+  DailyPeakSummary,
+  PlanEntry,
   LongestSessionSummary,
   ModelSummary,
   NormalizedSessionRecord,
   NormalizedTokens,
   PeakActivityHour,
-  PeakDaySummary,
   PeakStartHour,
+  PeriodTokens,
   ProviderCoverage,
   ProviderId,
   ProviderSummary,
@@ -17,10 +23,16 @@ import type {
   SourceId,
   ToolUsageSummary,
 } from "./types.js";
+import { compareStrings } from "./parse.js";
 
 const MS_PER_DAY = 86_400_000;
 const DEFAULT_TOP_TOOLS_LIMIT = 10;
 const TOP_UNPRICED_MODELS_LIMIT = 3;
+/**
+ * Fewest days with dated usage before the daily peak is compared with a
+ * typical day; below it a median of a handful of days says little.
+ */
+export const MIN_COMPARABLE_DAYS = 7;
 
 const CANONICAL_TOOL_NAMES: ReadonlyMap<string, string> = new Map([
   ["bash", "shell"],
@@ -58,6 +70,8 @@ export interface AggregateRecapOptions {
   readonly generatedAtUtc?: string | undefined;
   readonly asOfLocalDay?: string | undefined;
   readonly topToolsLimit?: number | undefined;
+  readonly planSignals?: PlanSignals | undefined;
+  readonly confirmedPlans?: readonly PlanEntry[] | undefined;
 }
 
 export interface StreakSummary {
@@ -65,8 +79,16 @@ export interface StreakSummary {
   readonly currentStreakDays: number;
 }
 
-function compareStrings(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+/** The session's main model after grouping, since two variants can together outweigh the stored one. */
+function displayPrimaryModel(session: NormalizedSessionRecord): string {
+  const grouped: Record<string, NormalizedTokens> = {};
+  for (const [raw, tokens] of Object.entries(session.models)) {
+    const name = displayModelName(raw);
+    grouped[name] = sumTokens(grouped[name] ?? EMPTY_TOKENS, tokens);
+  }
+  return Object.keys(grouped).length > 0
+    ? pickPrimaryModel(grouped)
+    : displayModelName(session.primaryModel);
 }
 
 function pickLongerSession(
@@ -79,7 +101,7 @@ function pickLongerSession(
   const candidate: LongestSessionSummary = {
     sessionId: session.sessionId,
     provider: session.provider,
-    primaryModel: session.primaryModel,
+    primaryModel: displayPrimaryModel(session),
     localDay: session.localDay,
     durationMs,
     outputTokens: session.totals.outputTokens,
@@ -194,10 +216,124 @@ export function computeStreaks(
   };
 }
 
-interface DayAccumulator {
-  totalTokens: number;
-  outputTokens: number;
-  sessionCount: number;
+function isoWeekOf(dayMs: number): string {
+  const mondayFirstWeekday = (new Date(dayMs).getUTCDay() + 6) % 7;
+  const thursday = new Date(dayMs + (3 - mondayFirstWeekday) * MS_PER_DAY);
+  const isoYear = thursday.getUTCFullYear();
+  const week = Math.floor((thursday.getTime() - Date.UTC(isoYear, 0, 1)) / MS_PER_DAY / 7) + 1;
+  return `${String(isoYear).padStart(4, "0")}-W${String(week).padStart(2, "0")}`;
+}
+
+function monthOf(dayMs: number): string {
+  return new Date(dayMs).toISOString().slice(0, 7);
+}
+
+function bucketDailyTokens(
+  year: number,
+  providers: readonly ProviderSummary[],
+  coverage: readonly ProviderCoverage[],
+  periodOf: (dayMs: number) => string,
+): PeriodTokens[] {
+  const yearStartMs = Date.UTC(year, 0, 1);
+  const daysInYear = Math.round((Date.UTC(year + 1, 0, 1) - yearStartMs) / MS_PER_DAY);
+  const buckets: {
+    period: string;
+    startDay: string;
+    endDay: string;
+    totalTokens: number;
+    providerTokens: Partial<Record<ProviderId, number>>;
+  }[] = [];
+  for (let dayIndex = 0; dayIndex < daysInYear; dayIndex += 1) {
+    const dayMs = yearStartMs + dayIndex * MS_PER_DAY;
+    const day = new Date(dayMs).toISOString().slice(0, 10);
+    const period = periodOf(dayMs);
+    let bucket = buckets[buckets.length - 1];
+    if (bucket === undefined || bucket.period !== period) {
+      bucket = {
+        period,
+        startDay: day,
+        endDay: day,
+        totalTokens: 0,
+        providerTokens: Object.fromEntries(providers.map((p) => [p.provider, 0])),
+      };
+      buckets.push(bucket);
+    }
+    bucket.endDay = day;
+    for (const provider of providers) {
+      const tokens = provider.dailyTokens[dayIndex] ?? 0;
+      bucket.providerTokens[provider.provider] =
+        (bucket.providerTokens[provider.provider] ?? 0) + tokens;
+      bucket.totalTokens += tokens;
+    }
+  }
+  return buckets.map((bucket) => {
+    const partialProviders = coverage
+      .filter(
+        (cov) =>
+          cov.partial && cov.earliestDay !== null && cov.earliestDay > bucket.startDay,
+      )
+      .map((cov) => cov.provider);
+    return partialProviders.length > 0 ? { ...bucket, partialProviders } : bucket;
+  });
+}
+
+function median(sortedValues: readonly number[]): number {
+  const mid = Math.floor(sortedValues.length / 2);
+  return sortedValues.length % 2 === 1
+    ? sortedValues[mid]!
+    : (sortedValues[mid - 1]! + sortedValues[mid]!) / 2;
+}
+
+/**
+ * The session's dated tokens on days of the recap year, keyed by day index.
+ * Null when it has none or when the dates claim more than the session total,
+ * in which case the whole session counts as unattributed.
+ */
+function datedDayTokens(
+  session: NormalizedSessionRecord,
+  sessionTotalTokens: number,
+  yearStartMs: number,
+  daysInYear: number,
+): Map<number, number> | null {
+  if (session.dailyTokens === undefined) return null;
+  const byIndex = new Map<number, number>();
+  let dated = 0;
+  for (const [day, tokens] of Object.entries(session.dailyTokens)) {
+    const dayMs = parseUtcDayMs(day);
+    if (dayMs === null || !Number.isFinite(tokens) || !(tokens > 0)) continue;
+    const dayIndex = Math.round((dayMs - yearStartMs) / MS_PER_DAY);
+    if (dayIndex < 0 || dayIndex >= daysInYear) continue;
+    byIndex.set(dayIndex, (byIndex.get(dayIndex) ?? 0) + tokens);
+    dated += tokens;
+  }
+  return byIndex.size === 0 || dated > sessionTotalTokens ? null : byIndex;
+}
+
+function pickDailyPeak(
+  year: number,
+  datedTokens: readonly number[],
+  qualifier: DailyPeakSummary["qualifier"],
+): DailyPeakSummary | null {
+  let peakIndex = -1;
+  const positive: number[] = [];
+  datedTokens.forEach((tokens, dayIndex) => {
+    if (!(tokens > 0)) return;
+    positive.push(tokens);
+    if (peakIndex === -1 || tokens > datedTokens[peakIndex]!) peakIndex = dayIndex;
+  });
+  if (peakIndex === -1) return null;
+  const totalTokens = datedTokens[peakIndex]!;
+  const typicalDayTokens = positive.length >= MIN_COMPARABLE_DAYS
+    ? median(positive.sort((a, b) => a - b))
+    : null;
+  return {
+    localDay: new Date(Date.UTC(year, 0, 1) + peakIndex * MS_PER_DAY).toISOString().slice(0, 10),
+    totalTokens,
+    typicalDayTokens,
+    ratio: typicalDayTokens !== null && typicalDayTokens > 0 ? totalTokens / typicalDayTokens : null,
+    comparableDays: positive.length,
+    qualifier,
+  };
 }
 
 interface ModelAccumulator {
@@ -292,13 +428,13 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
   let unpricedSessionCount = 0;
   const unpricedModelSessions = new Map<string, number>();
 
-  const monthlyTokens = new Array<number>(12).fill(0);
   const monthlyOutputTokens = new Array<number>(12).fill(0);
   const yearStartMs = Date.UTC(options.year, 0, 1);
   const daysInYear = Math.round(
     (Date.UTC(options.year + 1, 0, 1) - yearStartMs) / MS_PER_DAY,
   );
-  const dayBuckets = new Map<string, DayAccumulator>();
+  const datedDailyTokens = new Array<number>(daysInYear).fill(0);
+  let attributedTokens = 0;
   const activityHourWeights = new Array<number>(24).fill(0);
   const startHourCounts = new Array<number>(24).fill(0);
 
@@ -335,23 +471,8 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
 
     const monthIndex = Number(session.localDay.slice(5, 7)) - 1;
     if (Number.isInteger(monthIndex) && monthIndex >= 0 && monthIndex < 12) {
-      monthlyTokens[monthIndex] =
-        (monthlyTokens[monthIndex] ?? 0) + sessionTotalTokens;
       monthlyOutputTokens[monthIndex] =
         (monthlyOutputTokens[monthIndex] ?? 0) + session.totals.outputTokens;
-    }
-
-    const existingDay = dayBuckets.get(session.localDay);
-    if (existingDay) {
-      existingDay.totalTokens += sessionTotalTokens;
-      existingDay.outputTokens += session.totals.outputTokens;
-      existingDay.sessionCount += 1;
-    } else {
-      dayBuckets.set(session.localDay, {
-        totalTokens: sessionTotalTokens,
-        outputTokens: session.totals.outputTokens,
-        sessionCount: 1,
-      });
     }
 
     try {
@@ -384,19 +505,25 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     longestSession = pickLongerSession(longestSession, session, session.activeDurationMs);
     longestStretch = pickLongerSession(longestStretch, session, session.longestStretchMs);
 
+    const seenModels = new Set<string>();
     for (const [modelName, modelTokens] of Object.entries(session.models)) {
+      const displayName = displayModelName(modelName);
+      if (!isNamedModel(displayName)) continue;
       const modelTokenTotal = totalTokenCount(modelTokens);
-      let modelAcc = modelBuckets.get(modelName);
+      let modelAcc = modelBuckets.get(displayName);
       if (!modelAcc) {
         modelAcc = {
           tokens: EMPTY_TOKENS,
           sessionCount: 0,
           providerTokens: new Map<ProviderId, number>(),
         };
-        modelBuckets.set(modelName, modelAcc);
+        modelBuckets.set(displayName, modelAcc);
       }
       modelAcc.tokens = sumTokens(modelAcc.tokens, modelTokens);
-      modelAcc.sessionCount += 1;
+      if (!seenModels.has(displayName)) {
+        modelAcc.sessionCount += 1;
+        seenModels.add(displayName);
+      }
       modelAcc.providerTokens.set(
         session.provider,
         (modelAcc.providerTokens.get(session.provider) ?? 0) + modelTokenTotal,
@@ -422,12 +549,21 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     }
 
     providerAcc.tokens = sumTokens(providerAcc.tokens, session.totals);
+    // Dated usage goes on the day it happened; the rest stays on the start day
+    // so the daily series still sums to the provider total.
+    let startDayTokens = sessionTotalTokens;
+    for (const [dayIndex, tokens] of datedDayTokens(session, sessionTotalTokens, yearStartMs, daysInYear) ?? []) {
+      providerAcc.dailyTokens[dayIndex] = (providerAcc.dailyTokens[dayIndex] ?? 0) + tokens;
+      datedDailyTokens[dayIndex] = (datedDailyTokens[dayIndex] ?? 0) + tokens;
+      attributedTokens += tokens;
+      startDayTokens -= tokens;
+    }
     const sessionDayMs = parseUtcDayMs(session.localDay);
-    if (sessionDayMs !== null) {
+    if (sessionDayMs !== null && startDayTokens > 0) {
       const dayIndex = Math.round((sessionDayMs - yearStartMs) / MS_PER_DAY);
       if (dayIndex >= 0 && dayIndex < daysInYear) {
         providerAcc.dailyTokens[dayIndex] =
-          (providerAcc.dailyTokens[dayIndex] ?? 0) + sessionTotalTokens;
+          (providerAcc.dailyTokens[dayIndex] ?? 0) + startDayTokens;
       }
     }
     providerAcc.sessionCount += 1;
@@ -483,39 +619,6 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     earliestDay: sortedUniqueDays[0] ?? null,
     latestDay: sortedUniqueDays[sortedUniqueDays.length - 1] ?? null,
   };
-
-  let peakMonthIndex: number | null = null;
-  if (yearSessions.length > 0 && reportTotalTokens > 0) {
-    let bestMonthTokens = 0;
-    for (let month = 0; month < 12; month += 1) {
-      const tokens = monthlyTokens[month] ?? 0;
-      if (tokens > bestMonthTokens) {
-        bestMonthTokens = tokens;
-        peakMonthIndex = month;
-      }
-    }
-  }
-
-  let peakDay: PeakDaySummary | null = null;
-  for (const [localDay, stats] of dayBuckets.entries()) {
-    const candidate: PeakDaySummary = {
-      localDay,
-      totalTokens: stats.totalTokens,
-      outputTokens: stats.outputTokens,
-      sessionCount: stats.sessionCount,
-    };
-
-    if (
-      peakDay === null ||
-      candidate.totalTokens > peakDay.totalTokens ||
-      (candidate.totalTokens === peakDay.totalTokens &&
-        (candidate.outputTokens > peakDay.outputTokens ||
-          (candidate.outputTokens === peakDay.outputTokens &&
-            candidate.localDay < peakDay.localDay)))
-    ) {
-      peakDay = candidate;
-    }
-  }
 
   const rawPeakActivityHour = pickPeakHour(activityHourWeights);
   const peakActivityHour: PeakActivityHour | null =
@@ -651,6 +754,30 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     });
   }
 
+  // One daily series feeds the monthly chart, `monthlyTokens` and the peak month.
+  const byMonth = bucketDailyTokens(options.year, providers, coverage, monthOf);
+  const monthlyTokens = byMonth.map((month) => month.totalTokens);
+  let peakMonthIndex: number | null = null;
+  let bestMonthTokens = 0;
+  monthlyTokens.forEach((tokens, month) => {
+    if (tokens > bestMonthTokens) {
+      bestMonthTokens = tokens;
+      peakMonthIndex = month;
+    }
+  });
+
+  const hasPartialCoverage = coverage.some((entry) => entry.partial);
+  const dailyAttribution: DailyAttribution = {
+    attributedTokens,
+    unattributedTokens: reportTotalTokens - attributedTokens,
+    attributedDays: datedDailyTokens.filter((tokens) => tokens > 0).length,
+  };
+  const dailyPeak = pickDailyPeak(
+    options.year,
+    datedDailyTokens,
+    dailyAttribution.unattributedTokens > 0 || hasPartialCoverage ? "highest-observed" : "record",
+  );
+
   const { persona, alternatePersona, personaScores, runnersUp } = derivePersonas({
     year: options.year,
     asOfLocalDay: effectiveAsOfDay,
@@ -659,14 +786,16 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     providers,
   });
 
-  return {
+  const costUsd = hasCost ? costSum : null;
+
+  const report = {
     year: options.year,
     generatedAtUtc,
     hostTimeZone: options.hostTimeZone,
     dateSpan,
     totals,
     totalTokens: reportTotalTokens,
-    costUsd: hasCost ? costSum : null,
+    costUsd,
     cacheSavingsUsd: hasCacheSavings ? cacheSavingsSum : null,
     unpricedSessionCount,
     topUnpricedModels,
@@ -677,7 +806,10 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     monthlyTokens,
     monthlyOutputTokens,
     peakMonthIndex,
-    peakDay,
+    byWeek: bucketDailyTokens(options.year, providers, coverage, isoWeekOf),
+    byMonth,
+    dailyAttribution,
+    dailyPeak,
     peakActivityHour,
     peakStartHour,
     longestSession,
@@ -691,6 +823,10 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     alternatePersona,
     personaScores,
     runnersUp,
-    hasPartialCoverage: coverage.some((entry) => entry.partial),
+    hasPartialCoverage,
+    planSuggestions: detectPlanSuggestions(byMonth, options.planSignals ?? {}),
+    subscriptionRoi: computeSubscriptionRoi(options.confirmedPlans ?? [], byMonth, costUsd),
   };
+  const notes = deriveNotes({ report, datedDailyTokens, activityByDay });
+  return { ...report, notes, selectedNote: selectNote(notes, persona.id) };
 }

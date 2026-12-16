@@ -1,13 +1,16 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import {
+  access,
+  lstat,
   mkdir,
   open,
   readdir,
   readFile,
+  realpath,
   rename,
   stat,
   unlink,
-  writeFile,
 } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
@@ -30,10 +33,11 @@ import {
   type SourceId,
   type TokenDefinition,
 } from "../domain/types.js";
+import { compareStrings, isRecord } from "../domain/parse.js";
 
 const MONTHLY_LEDGER_FILE_PATTERN = /^\d{4}-\d{2}\.jsonl$/;
 const MONTH_KEY_PATTERN = /^\d{4}-\d{2}$/;
-const SAFE_HOST_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+export const SAFE_HOST_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 const LOCK_TIMEOUT_MS = 5_000;
 const LOCK_STALE_MS = 30_000;
 
@@ -57,10 +61,6 @@ export interface UpsertLedgerResult {
   readonly updated: number;
   readonly skipped: number;
   readonly filesWritten: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isFiniteNonNegativeNumber(value: unknown): value is number {
@@ -94,7 +94,7 @@ function isBehavioralSignals(value: unknown): value is BehavioralSignals {
   }
   const durationMs = value["durationMs"];
   if (
-    durationMs !== null &&
+    durationMs !== null && durationMs !== undefined &&
     (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs < 0)
   ) {
     return false;
@@ -107,6 +107,14 @@ function isBehavioralSignals(value: unknown): value is BehavioralSignals {
     Number.isInteger(peakLocalHour) &&
     peakLocalHour >= 0 &&
     peakLocalHour <= 23
+  );
+}
+
+const LOCAL_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isDailyTokens(value: unknown): value is Readonly<Record<string, number>> {
+  return isRecord(value) && Object.entries(value).every(([day, tokens]) =>
+    LOCAL_DAY_PATTERN.test(day) && isFiniteNonNegativeNumber(tokens),
   );
 }
 
@@ -129,9 +137,37 @@ function isOptionalActivitySpans(activity: unknown): boolean {
   ));
 }
 
-function isNormalizedSessionRecord(
+/**
+ * On-disk shape. `behavior.durationMs` is the elapsed span from start to end.
+ * Writes always include it because v0.1.x readers reject rows without it.
+ * It is not active time (#4), so it never leaves this module.
+ */
+type LedgerRow = Omit<NormalizedSessionRecord, "behavior"> & {
+  readonly behavior: (BehavioralSignals & { readonly durationMs?: number | null }) | null;
+};
+
+function toLedgerRow(record: NormalizedSessionRecord): LedgerRow {
+  if (record.behavior === null) {
+    return { ...record, behavior: null };
+  }
+  const elapsedMs = Date.parse(record.endedAtUtc) - Date.parse(record.startedAtUtc);
+  return { ...record, behavior: { ...record.behavior, durationMs: elapsedMs > 0 ? elapsedMs : null } };
+}
+
+function fromLedgerRow(rawRow: LedgerRow): NormalizedSessionRecord {
+  // Malformed daily detail only costs the row its days: the usage turns unattributed.
+  const { dailyTokens, ...rest } = rawRow;
+  const row: LedgerRow = isDailyTokens(dailyTokens) ? rawRow : rest;
+  if (row.behavior === null) {
+    return row;
+  }
+  const { durationMs: _elapsedMs, ...behavior } = row.behavior;
+  return { ...row, behavior };
+}
+
+function isLedgerRow(
   value: unknown,
-): value is NormalizedSessionRecord {
+): value is LedgerRow {
   if (!isRecord(value)) {
     return false;
   }
@@ -200,7 +236,8 @@ function isNormalizedSessionRecord(
   return true;
 }
 
-function sanitizeRecordForLedger(
+/** Copies only the v1 record fields, so nothing else a scan attached can leave the machine. */
+export function sanitizeRecordForLedger(
   record: NormalizedSessionRecord,
 ): NormalizedSessionRecord {
   const models: Record<string, NormalizedTokens> = {};
@@ -222,7 +259,6 @@ function sanitizeRecordForLedger(
     }
     behavior = {
       toolCalls,
-      durationMs: record.behavior.durationMs,
       messageCount: record.behavior.messageCount,
       peakLocalHour: record.behavior.peakLocalHour,
     };
@@ -253,6 +289,7 @@ function sanitizeRecordForLedger(
       ? {}
       : { activeDurationMs: record.activeDurationMs }),
     localDay: record.localDay,
+    ...(record.dailyTokens === undefined ? {} : { dailyTokens: { ...record.dailyTokens } }),
     primaryModel: record.primaryModel,
     models,
     totals: {
@@ -270,14 +307,9 @@ function sanitizeRecordForLedger(
   };
 }
 
-function compareStrings(a: string, b: string): number {
-  if (a < b) {
-    return -1;
-  }
-  if (a > b) {
-    return 1;
-  }
-  return 0;
+/** Parses one v1 session record from untrusted JSON, or null when it does not match. */
+export function parseSessionRecord(value: unknown): NormalizedSessionRecord | null {
+  return isLedgerRow(value) ? sanitizeRecordForLedger(fromLedgerRow(value)) : null;
 }
 
 function compareIsoTimestamps(a: string, b: string): number {
@@ -323,23 +355,201 @@ function isSafeHostId(hostId: string): boolean {
   );
 }
 
-export async function atomicWriteFile(
-  filePath: string,
-  content: string,
-): Promise<void> {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  const rand = randomBytes(6).toString("hex");
-  const tmpPath = `${filePath}.tmp-${process.pid}-${rand}`;
+const PRIVATE_FILE_MODE = 0o600;
+const PRIVATE_DIR_MODE = 0o700;
+
+export interface AtomicWriteOptions {
+  /**
+   * agentyear's own state: always owner-only, tightening a wider existing
+   * file. Otherwise an existing file keeps its permission bits and a new one
+   * is owner-only.
+   */
+  readonly ownerOnly?: boolean;
+}
+
+export interface WriteTarget {
+  /** The file to read and replace: the link's real target when `viaLink`. */
+  readonly path: string;
+  /** The configured path is itself a symbolic link. */
+  readonly viaLink: boolean;
+  /**
+   * Canonical path of the file, with every link in it resolved, including a
+   * linked parent folder. keep records it so a later run can tell when the
+   * configured path has been repointed at another file.
+   */
+  readonly realPath: string;
+}
+
+/** Resolves the deepest existing ancestor, so a missing file still compares by its real folder. */
+async function canonicalPath(filePath: string): Promise<string> {
+  const missing: string[] = [];
+  for (let current = path.resolve(filePath); ; ) {
+    try {
+      return path.join(await realpath(current), ...missing);
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) {
+        return path.resolve(filePath);
+      }
+      missing.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function refuseLink(filePath: string, reason: string): Error {
+  return new Error(
+    `Refusing to edit "${filePath}": it is a symbolic link ${reason}. Fix the link, or apply the change to the file it manages by hand.`,
+  );
+}
+
+/**
+ * The file a write to `filePath` should edit. A symlink resolves to its target,
+ * so a dotfiles-managed settings file stays a link. A dangling, looping, or
+ * non-regular link is refused rather than replaced with a standalone copy.
+ * Messages name only `filePath`, never the link's target.
+ */
+export async function resolveWriteTarget(filePath: string): Promise<WriteTarget> {
   try {
-    await writeFile(tmpPath, content, "utf8");
-    await rename(tmpPath, filePath);
+    if (!(await lstat(filePath)).isSymbolicLink()) {
+      return { path: filePath, viaLink: false, realPath: await canonicalPath(filePath) };
+    }
   } catch (error) {
-    await unlink(tmpPath).catch(() => {});
+    if (errorCode(error) === "ENOENT") {
+      return { path: filePath, viaLink: false, realPath: await canonicalPath(filePath) };
+    }
+    throw error;
+  }
+  let target: string;
+  try {
+    target = await realpath(filePath);
+  } catch (error) {
+    const code = errorCode(error);
+    throw refuseLink(
+      filePath,
+      code === "ELOOP"
+        ? "that loops"
+        : code === "ENOENT"
+          ? "whose target is missing"
+          : "whose target cannot be reached",
+    );
+  }
+  let isFile: boolean;
+  try {
+    isFile = (await stat(target)).isFile();
+  } catch {
+    throw refuseLink(filePath, "whose target cannot be reached");
+  }
+  if (!isFile) {
+    throw refuseLink(filePath, "to something other than a regular file");
+  }
+  return { path: target, viaLink: true, realPath: target };
+}
+
+/**
+ * Refuses a linked target that the atomic rename cannot replace as-is: a
+ * read-only folder (a Nix store link) would fail mid-run, and on POSIX a file
+ * owned by another user would change owner.
+ */
+export async function assertReplaceableTarget(
+  filePath: string,
+  target: WriteTarget,
+): Promise<void> {
+  if (!target.viaLink) {
+    return;
+  }
+  try {
+    await access(path.dirname(target.path), fsConstants.W_OK);
+  } catch {
+    throw refuseLink(filePath, "whose target is in a folder agentyear cannot write");
+  }
+  const uid = process.platform === "win32" ? undefined : process.getuid?.();
+  if (uid !== undefined) {
+    let ownerUid: number;
+    try {
+      ownerUid = (await stat(target.path)).uid;
+    } catch {
+      throw refuseLink(filePath, "whose target cannot be reached");
+    }
+    if (ownerUid !== uid) {
+      throw refuseLink(filePath, "whose target is owned by another user");
+    }
+  }
+}
+
+interface ExistingFile {
+  readonly mode: number;
+  readonly gid: number;
+}
+
+async function existingFile(filePath: string): Promise<ExistingFile | null> {
+  try {
+    const stats = await stat(filePath);
+    // Special bits never carry over: sticky on a regular file fails on BSD/macOS.
+    return { mode: stats.mode & 0o777, gid: stats.gid };
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      return null;
+    }
     throw error;
   }
 }
 
-function errorCode(error: unknown): unknown {
+/** Filesystems without POSIX permissions (vfat, exFAT, some CIFS, FUSE, WSL DrvFS). */
+const CHMOD_UNSUPPORTED = new Set(["ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM"]);
+
+/** A link at `filePath` itself is replaced, not followed. */
+export async function atomicWriteFile(
+  filePath: string,
+  content: string,
+  options: AtomicWriteOptions = {},
+): Promise<void> {
+  await mkdir(path.dirname(filePath), { recursive: true, mode: PRIVATE_DIR_MODE });
+  const existing = options.ownerOnly === true ? null : await existingFile(filePath);
+  let mode = existing?.mode ?? PRIVATE_FILE_MODE;
+  const rand = randomBytes(6).toString("hex");
+  const tmpPath = `${filePath}.tmp-${process.pid}-${rand}`;
+  let created = false;
+  try {
+    // Created at `mode & 0o600`, so the temp file is never wider than the
+    // destination, even where the chmod below is rejected and skipped.
+    const handle = await open(tmpPath, "wx", mode & PRIVATE_FILE_MODE);
+    created = true;
+    try {
+      await handle.writeFile(content, "utf8");
+      const written = await handle.stat();
+      if (existing !== null && process.platform !== "win32" && written.gid !== existing.gid) {
+        try {
+          await handle.chown(-1, existing.gid);
+        } catch {
+          // The group changes, so neither its members nor former members
+          // excluded only by the old group may gain access through it.
+          mode &= ~0o077;
+        }
+      }
+      // Set through the handle so the umask cannot change it.
+      if ((written.mode & 0o777) !== mode) {
+        try {
+          await handle.chmod(mode);
+        } catch (error) {
+          if (!CHMOD_UNSUPPORTED.has(String(errorCode(error)))) {
+            throw error;
+          }
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+    await rename(tmpPath, filePath);
+  } catch (error) {
+    if (created) {
+      await unlink(tmpPath).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+export function errorCode(error: unknown): unknown {
   return typeof error === "object" && error !== null && "code" in error
     ? error.code
     : undefined;
@@ -367,8 +577,8 @@ function parseJsonlRecords(raw: string): ParsedMonthlyFile {
       preservedLines.push(line);
       continue;
     }
-    if (isNormalizedSessionRecord(parsed)) {
-      records.push(parsed);
+    if (isLedgerRow(parsed)) {
+      records.push(fromLedgerRow(parsed));
     } else {
       preservedLines.push(line);
     }
@@ -410,7 +620,7 @@ export async function withFileLock<T>(
   for (;;) {
     let acquired = false;
     try {
-      const handle = await open(lockPath, "wx");
+      const handle = await open(lockPath, "wx", PRIVATE_FILE_MODE);
       try {
         await handle.writeFile(lockToken, "utf8");
       } catch (error) {
@@ -510,7 +720,7 @@ export async function getOrCreateHostId(agentyearHome: string): Promise<string> 
     return existing;
   }
 
-  await mkdir(agentyearHome, { recursive: true });
+  await mkdir(agentyearHome, { recursive: true, mode: PRIVATE_DIR_MODE });
   return withFileLock(`${hostIdPath}.lock`, async () => {
     // Another process may have published the id while we waited for the lock.
     const published = await readHostId(hostIdPath);
@@ -519,8 +729,7 @@ export async function getOrCreateHostId(agentyearHome: string): Promise<string> 
     }
     // Missing or empty (left by a crash): publish a fresh id atomically.
     const hostId = randomUUID();
-    await atomicWriteFile(hostIdPath, `${hostId}
-`);
+    await atomicWriteFile(hostIdPath, `${hostId}\n`, { ownerOnly: true });
     return hostId;
   });
 }
@@ -666,7 +875,7 @@ export async function upsertLedgerSessions(
     }
 
     const filePath = path.join(hostDir, `${group.monthKey}.jsonl`);
-    await mkdir(hostDir, { recursive: true });
+    await mkdir(hostDir, { recursive: true, mode: PRIVATE_DIR_MODE });
 
     await withFileLock(`${filePath}.lock`, async () => {
       const { records: existingRecords, preservedLines } =
@@ -709,6 +918,11 @@ export async function upsertLedgerSessions(
             run: { ...updatedRecord.run, ancestorIds: updatedRecord.run?.ancestorIds ?? [], activitySpans },
           };
         }
+        // A row written before daily detail existed picks it up; totals and costs stay.
+        if (sanitizedRecord.dailyTokens !== undefined && updatedRecord.dailyTokens === undefined &&
+            sameUsage(existing.record, sanitizedRecord)) {
+          updatedRecord = { ...updatedRecord, dailyTokens: sanitizedRecord.dailyTokens };
+        }
         if (updatedRecord !== existing.record) {
           recordMap.set(key, { origin: "ledger", record: updatedRecord });
           updated += 1;
@@ -724,10 +938,10 @@ export async function upsertLedgerSessions(
           (entry) => entry.record,
         ).sort(compareSessionRecords);
         const lines = [
-          ...sorted.map((record) => JSON.stringify(record)),
+          ...sorted.map((record) => JSON.stringify(toLedgerRow(record))),
           ...preservedLines,
         ];
-        await atomicWriteFile(filePath, `${lines.join("\n")}\n`);
+        await atomicWriteFile(filePath, `${lines.join("\n")}\n`, { ownerOnly: true });
         filesWritten += 1;
       }
     });

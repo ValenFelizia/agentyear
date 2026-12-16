@@ -1,19 +1,19 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatLocalDay, normalizeTokens } from "../domain/normalize.js";
-import { sumTokens } from "../domain/tokens.js";
 import type {
   NormalizedSessionRecord,
-  NormalizedTokens,
   ProviderCoverage,
 } from "../domain/types.js";
 import type { ProviderScanOptions, ProviderScanResult } from "./interface.js";
 import {
-  buildSessionRecord,
+  buildSessionRecords,
   deriveProviderCoverage,
   findVersionedFiles,
   isWithinWindow,
+  type UsageEntry,
 } from "./shared.js";
+import { isRecord } from "../domain/parse.js";
 
 const CURSOR_ACCOUNT_CACHE_FILENAME_PATTERN =
   /^usage-cursor-account-cache-v(\d+)\.json$/;
@@ -49,10 +49,6 @@ type FileDecodeResult =
       readonly ok: false;
       readonly warning: string;
     };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isNonNegativeFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -337,9 +333,7 @@ export async function scanT3CursorAccountCache(
 
       let startedAtMs = Number.POSITIVE_INFINITY;
       let endedAtMs = Number.NEGATIVE_INFINITY;
-      const modelsMap: Record<string, NormalizedTokens> = {};
-      let reportedCostSum = 0;
-      let hasReportedCost = false;
+      const usage: UsageEntry[] = [];
 
       for (const row of rows) {
         if (row.timestampMs < startedAtMs) {
@@ -349,7 +343,10 @@ export async function scanT3CursorAccountCache(
           endedAtMs = row.timestampMs;
         }
 
-        const tokens = normalizeTokens(
+        usage.push({
+          atMs: row.timestampMs,
+          model: row.model,
+          tokens: normalizeTokens(
           {
             inputTokens: row.uncachedInputTokens,
             cachedInputTokens: row.cachedInputTokens,
@@ -358,15 +355,9 @@ export async function scanT3CursorAccountCache(
             reasoningTokens: 0,
           },
           "anthropic-split",
-        );
-
-        const existing = modelsMap[row.model];
-        modelsMap[row.model] = existing ? sumTokens(existing, tokens) : tokens;
-
-        if (row.reportedCostUsd !== null) {
-          reportedCostSum += row.reportedCostUsd;
-          hasReportedCost = true;
-        }
+          ),
+          reportedCostUsd: row.reportedCostUsd,
+        });
       }
 
       if (
@@ -380,7 +371,7 @@ export async function scanT3CursorAccountCache(
         continue;
       }
 
-      const record = buildSessionRecord({
+      sessionRecords.push(...buildSessionRecords({
         hostId: options.hostId,
         hostTimeZone: options.hostTimeZone,
         provider,
@@ -390,15 +381,10 @@ export async function scanT3CursorAccountCache(
         startedAtMs,
         endedAtMs,
         activityTimestampsMs: rows.map((row) => row.timestampMs),
-        models: modelsMap,
+        usage,
         tokenDefinitionApplied: "anthropic-split",
-        reportedCostUsd: hasReportedCost ? reportedCostSum : null,
         behavior: null,
-      });
-
-      if (record !== null) {
-        sessionRecords.push(record);
-      }
+      }));
     }
   }
 

@@ -1,4 +1,5 @@
 import { formatActiveDuration } from "./duration.js";
+import { displayModelName, isNamedModel } from "./modelName.js";
 import { getLocalHour } from "./normalize.js";
 import { collectActivityByDay, type ActivityByDay } from "./sessionRuns.js";
 import type {
@@ -255,7 +256,7 @@ const PERSONA_RULES: readonly [PersonaPresentation, ...PersonaRule[]] = [
         ? { value: s.medianDurationMs, threshold: 45 * MS_PER_MINUTE, full: 120 * MS_PER_MINUTE }
         : null,
     line: (s) =>
-      `Median session ${formatActiveDuration(s.medianDurationMs)}, and your longest ran ${formatActiveDuration(maxDurationMs(s))}.`,
+      `Median session ${formatActiveDuration(s.medianDurationMs)}. One session logged ${formatActiveDuration(maxDurationMs(s))} of activity.`,
     evidence: (s) => ({
       kind: "longest-sessions",
       durationsMs: s.durationsMs.slice(0, LONGEST_SESSIONS_SHOWN),
@@ -292,11 +293,12 @@ const PERSONA_RULES: readonly [PersonaPresentation, ...PersonaRule[]] = [
     measure: (s) => {
       const active = providersWithOutput(s);
       if (active.length === 0) return null;
-      if (active.length === 1) {
-        const topModel = topModelsForProvider(s, active[0]!)[0];
-        return topModel ? { value: topModel.share, threshold: 0.8, full: 1 } : null;
-      }
-      return { value: active[0]!.share, threshold: 0.85, full: 1 };
+      // The card lists the agent's models, so an agent whose logs name none has nothing to show.
+      const topModel = topModelsForProvider(s, active[0]!)[0];
+      if (topModel === undefined) return null;
+      return active.length === 1
+        ? { value: topModel.share, threshold: 0.8, full: 1 }
+        : { value: active[0]!.share, threshold: 0.85, full: 1 };
     },
     line: (s) => {
       const active = providersWithOutput(s);
@@ -384,7 +386,9 @@ function collectSignals(input: DerivePersonasInput): PersonaSignals {
       modelOutputByProvider.set(session.provider, byModel);
     }
     for (const [model, tokens] of Object.entries(session.models)) {
-      byModel.set(model, (byModel.get(model) ?? 0) + tokens.outputTokens);
+      const name = displayModelName(model);
+      if (!isNamedModel(name)) continue;
+      byModel.set(name, (byModel.get(name) ?? 0) + tokens.outputTokens);
     }
   }
 

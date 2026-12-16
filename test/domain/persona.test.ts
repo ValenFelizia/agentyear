@@ -88,7 +88,7 @@ function synthesize(profile: Profile): RecapReport {
         pricingVersion: "test",
         behavior: profile.messagePeakHour === undefined
           ? null
-          : { peakLocalHour: profile.messagePeakHour, messageCount: 10, toolCalls: {}, durationMs: 0 },
+          : { peakLocalHour: profile.messagePeakHour, messageCount: 10, toolCalls: {} },
       });
     }
   }
@@ -388,6 +388,6 @@ describe("personas over synthetic heavy-cache profiles", () => {
       days: everyOtherWeekday,
       durationMs: (n) => n === 0 ? 360 * MINUTE - 1 : 90 * MINUTE,
     });
-    expect(report.persona.line).toBe("Median session 1h 30m, and your longest ran 5h 59m.");
+    expect(report.persona.line).toBe("Median session 1h 30m. One session logged 5h 59m of activity.");
   });
 });

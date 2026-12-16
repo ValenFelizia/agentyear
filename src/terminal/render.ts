@@ -280,6 +280,12 @@ export function renderTerminalSummary(
     lines.push(`${style.dim("Top tools:")}      ${topFive}`);
   }
 
+  if (report.notes.length > 0) {
+    lines.push("");
+    lines.push(style.bold("Notes"));
+    for (const note of report.notes) lines.push(`  ${note.line}`);
+  }
+
   lines.push("");
   lines.push(`${style.bold("Coverage")} ${style.dim("(share of output tokens)")}`);
 

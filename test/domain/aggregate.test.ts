@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   aggregateRecap,
   computeStreaks,
+  MIN_COMPARABLE_DAYS,
 } from "../../src/domain/aggregate.js";
-import { EMPTY_TOKENS } from "../../src/domain/tokens.js";
+import { displayModelName } from "../../src/domain/modelName.js";
+import { dailyTokensByLocalDay, EMPTY_TOKENS } from "../../src/domain/tokens.js";
 import type {
   BehavioralSignals,
   NormalizedSessionRecord,
@@ -36,6 +38,7 @@ interface SessionOverrides {
   readonly costUsd?: number | null;
   readonly cacheSavingsUsd?: number | null;
   readonly activeDurationMs?: number;
+  readonly dailyTokens?: Readonly<Record<string, number>>;
   readonly behavior?: BehavioralSignals | null;
 }
 
@@ -67,6 +70,7 @@ function makeSession(overrides: SessionOverrides = {}): NormalizedSessionRecord 
       ? {}
       : { activeDurationMs: overrides.activeDurationMs }),
     localDay,
+    ...(overrides.dailyTokens === undefined ? {} : { dailyTokens: overrides.dailyTokens }),
     primaryModel,
     models: overrides.models ?? { [primaryModel]: totals },
     totals,
@@ -80,7 +84,6 @@ function makeSession(overrides: SessionOverrides = {}): NormalizedSessionRecord 
       overrides.behavior === undefined
         ? {
             toolCalls: { Read: 3, Edit: 1 },
-            durationMs: 1_800_000,
             messageCount: 10,
             peakLocalHour: 14,
           }
@@ -165,6 +168,22 @@ describe("computeStreaks", () => {
 });
 
 describe("aggregateRecap", () => {
+  it.each([
+    { year: 2027, count: 53, first: "2026-W53", last: "2027-W52" },
+    { year: 2025, count: 53, first: "2025-W01", last: "2026-W01" },
+    { year: 2026, count: 53, first: "2026-W01", last: "2026-W53" },
+  ])("labels $year ISO weeks from $first to $last", ({ year, count, first, last }) => {
+    const { byWeek } = aggregateRecap({
+      year,
+      hostTimeZone: "UTC",
+      sessions: [],
+      generatedAtUtc: `${year}-12-31T20:00:00.000Z`,
+    });
+    expect(byWeek).toHaveLength(count);
+    expect(byWeek[0]).toMatchObject({ period: first, startDay: `${year}-01-01` });
+    expect(byWeek.at(-1)).toMatchObject({ period: last, endDay: `${year}-12-31` });
+  });
+
   it("produces an empty year report with all nulls, zeros, and the fallback persona", () => {
     const report = aggregateRecap({
       year: 2026,
@@ -173,7 +192,10 @@ describe("aggregateRecap", () => {
       generatedAtUtc: "2026-12-06T20:00:00.000Z",
     });
 
-    const { persona, ...rest } = report;
+    const { persona, byWeek, byMonth, ...rest } = report;
+    expect(byWeek).toHaveLength(53);
+    expect(byMonth).toHaveLength(12);
+    expect([...byWeek, ...byMonth].every((b) => b.totalTokens === 0)).toBe(true);
     expect(persona).toMatchObject({
       id: "daily-builder",
       line: "No sessions recorded in 2026 yet.",
@@ -197,7 +219,8 @@ describe("aggregateRecap", () => {
       monthlyTokens: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       monthlyOutputTokens: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       peakMonthIndex: null,
-      peakDay: null,
+      dailyAttribution: { attributedTokens: 0, unattributedTokens: 0, attributedDays: 0 },
+      dailyPeak: null,
       peakActivityHour: null,
       peakStartHour: null,
       longestSession: null,
@@ -226,7 +249,11 @@ describe("aggregateRecap", () => {
         { id: "loyalist", qualified: false },
       ],
       runnersUp: [],
+      notes: [],
+      selectedNote: null,
       hasPartialCoverage: false,
+      planSuggestions: [],
+      subscriptionRoi: null,
     });
   });
 
@@ -432,13 +459,9 @@ describe("aggregateRecap", () => {
     expect(report.monthlyOutputTokens[4]).toBe(1_500);
     expect(report.peakMonthIndex).toBe(4);
 
-    // Peak day: 2026-02-10 has 6500 tokens vs 2026-05-01 (6000) and 2026-05-02 (1500)
-    expect(report.peakDay).toEqual({
-      localDay: "2026-02-10",
-      totalTokens: 6_500,
-      outputTokens: 2_000,
-      sessionCount: 1,
-    });
+    // No session dates its usage, so there is no daily peak to show.
+    expect(report.dailyAttribution).toEqual({ attributedTokens: 0, unattributedTokens: 14_000, attributedDays: 0 });
+    expect(report.dailyPeak).toBeNull();
 
     // Total tokens favor codex (7500 vs 6500) but output favors claude (2000 vs
     // 1500). Rankings follow output because `share` is output share.
@@ -498,36 +521,89 @@ describe("aggregateRecap", () => {
     ]);
   });
 
-  it("tie-breaks peakDay by outputTokens desc then localDay asc", () => {
+  it("compares the dated peak with the median day once enough days have dated usage", () => {
+    const day = (n: number) => `2026-08-${String(n).padStart(2, "0")}`;
+    const tokens = (total: number) => makeTokens({ uncachedInputTokens: total - 100, outputTokens: 100 });
+    const sessionsOver = (days: number) => Array.from({ length: days }, (_, i) => makeSession({
+      sessionId: `d${i}`,
+      hostTimeZone: "UTC",
+      localDay: day(i + 1),
+      totals: tokens(i === 2 ? 6_000 : 1_000 + i),
+      dailyTokens: { [day(i + 1)]: i === 2 ? 6_000 : 1_000 + i },
+    }));
+
+    expect(MIN_COMPARABLE_DAYS).toBe(7);
+    const sparse = aggregateRecap({ year: 2026, hostTimeZone: "UTC", sessions: sessionsOver(6) });
+    expect(sparse.dailyPeak).toEqual({
+      localDay: "2026-08-03", totalTokens: 6_000, typicalDayTokens: null, ratio: null,
+      comparableDays: 6, qualifier: "record",
+    });
+
+    // Seven days: 1000, 1001, 6000, 1003..1006 -> median 1004.
+    const seven = aggregateRecap({ year: 2026, hostTimeZone: "UTC", sessions: sessionsOver(7) });
+    expect(seven.dailyPeak).toEqual({
+      localDay: "2026-08-03", totalTokens: 6_000, typicalDayTokens: 1_004, ratio: 6_000 / 1_004,
+      comparableDays: 7, qualifier: "record",
+    });
+
+    // Eight days: 1000, 1001, 6000, 1003..1007 -> median of 1004 and 1005.
+    const full = aggregateRecap({ year: 2026, hostTimeZone: "UTC", sessions: sessionsOver(8) });
+    expect(full.dailyPeak).toMatchObject({ typicalDayTokens: 1_004.5, ratio: 6_000 / 1_004.5, comparableDays: 8 });
+  });
+
+  it("splits a session across the days its usage happened and leaves undated usage on its start day", () => {
     const report = aggregateRecap({
       year: 2026,
       hostTimeZone: "UTC",
-      sessions: [
-        makeSession({
-          sessionId: "d1",
-          localDay: "2026-08-03",
-          totals: makeTokens({ uncachedInputTokens: 700, outputTokens: 300 }),
-        }),
-        makeSession({
-          sessionId: "d2",
-          localDay: "2026-08-02",
-          totals: makeTokens({ uncachedInputTokens: 600, outputTokens: 400 }),
-        }),
-        makeSession({
-          sessionId: "d3",
-          localDay: "2026-08-01",
-          totals: makeTokens({ uncachedInputTokens: 600, outputTokens: 400 }),
-        }),
-      ],
+      sessions: [makeSession({
+        sessionId: "overnight",
+        localDay: "2026-08-01",
+        totals: makeTokens({ uncachedInputTokens: 1_190_000, outputTokens: 10_000 }),
+        // 90k has no timestamp; the busiest day, 2025-12-31, falls outside the recap year.
+        dailyTokens: { "2026-08-01": 10_000, "2026-08-02": 500_000, "2025-12-31": 600_000 },
+      })],
     });
 
-    // All three days have 1000 totalTokens; 08-01 and 08-02 tie at 400 outputTokens -> 08-01 wins
-    expect(report.peakDay).toEqual({
-      localDay: "2026-08-01",
-      totalTokens: 1_000,
-      outputTokens: 400,
-      sessionCount: 1,
+    expect(report.dailyAttribution).toEqual({ attributedTokens: 510_000, unattributedTokens: 690_000, attributedDays: 2 });
+    expect(report.dailyPeak).toMatchObject({ localDay: "2026-08-02", totalTokens: 500_000, qualifier: "highest-observed" });
+    const daily = report.providers[0]!.dailyTokens;
+    expect([daily[212], daily[213]]).toEqual([700_000, 500_000]); // Aug 1 holds its 10k plus the 690k without a day in 2026
+  });
+
+  it("puts monthlyTokens and the peak month on the dated days, matching byMonth", () => {
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [makeSession({
+        sessionId: "month-end",
+        localDay: "2026-07-31",
+        totals: makeTokens({ uncachedInputTokens: 90_000, outputTokens: 10_000 }),
+        dailyTokens: { "2026-07-31": 10_000, "2026-08-01": 90_000 },
+      })],
     });
+
+    expect(report.monthlyTokens).toEqual(report.byMonth.map((month) => month.totalTokens));
+    expect([report.monthlyTokens[6], report.monthlyTokens[7]]).toEqual([10_000, 90_000]);
+    expect(report.peakMonthIndex).toBe(7);
+    expect(report.monthlyOutputTokens[6]).toBe(10_000); // output stays on the start month
+  });
+
+  it("treats a session whose dated days claim more than its total as unattributed", () => {
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [makeSession({
+        sessionId: "overclaimed",
+        localDay: "2026-08-01",
+        totals: makeTokens({ uncachedInputTokens: 90_000, outputTokens: 10_000 }),
+        dailyTokens: { "2026-08-01": 80_000, "2026-08-02": 40_000 },
+      })],
+    });
+
+    expect(report.dailyAttribution).toEqual({ attributedTokens: 0, unattributedTokens: 100_000, attributedDays: 0 });
+    expect(report.dailyPeak).toBeNull();
+    const daily = report.providers[0]!.dailyTokens;
+    expect([daily[212], daily[213]]).toEqual([100_000, 0]);
   });
 
   it("computes weighted peakActivityHour, peakStartHour, longestSession with tie-breaking, and topTools", () => {
@@ -545,7 +621,6 @@ describe("aggregateRecap", () => {
           activeDurationMs: 60_000,
           behavior: {
             toolCalls: { Bash: 5, Read: 4, Edit: 2, Grep: 4 },
-            durationMs: 60_000,
             messageCount: 10,
             peakLocalHour: 22,
           },
@@ -559,7 +634,6 @@ describe("aggregateRecap", () => {
           activeDurationMs: 60_000,
           behavior: {
             toolCalls: { Read: 1, Write: 5, ZeroTool: 0 },
-            durationMs: 60_000,
             messageCount: 10,
             peakLocalHour: 9,
           },
@@ -573,7 +647,6 @@ describe("aggregateRecap", () => {
           activeDurationMs: 0,
           behavior: {
             toolCalls: { Glob: 1 },
-            durationMs: 0,
             messageCount: 0, // contributes weight Math.max(1, 0) = 1
             peakLocalHour: 9,
           },
@@ -586,7 +659,7 @@ describe("aggregateRecap", () => {
     // Two sessions started at 20:xx vs one at 07:xx -> peakStartHour = 20
     expect(report.peakStartHour).toBe(20);
 
-    // s-a and s-b tie on durationMs (60_000) and outputTokens (500) -> sessionId asc picks "s-a"
+    // s-a and s-b tie on active duration (60_000) and outputTokens (500) -> sessionId asc picks "s-a"
     expect(report.longestSession).toEqual({
       sessionId: "s-a",
       provider: "claude",
@@ -614,7 +687,6 @@ describe("aggregateRecap", () => {
           startedAtUtc: "2026-06-15T21:00:00.000Z",
           behavior: {
             toolCalls: {},
-            durationMs: 1_000,
             messageCount: 5,
             peakLocalHour: 23,
           },
@@ -625,7 +697,6 @@ describe("aggregateRecap", () => {
           startedAtUtc: "2026-06-15T04:00:00.000Z",
           behavior: {
             toolCalls: {},
-            durationMs: 1_000,
             messageCount: 5,
             peakLocalHour: 2,
           },
@@ -930,5 +1001,180 @@ describe("aggregateRecap", () => {
     expect(leapClaude.dailyTokens).toHaveLength(366);
     expect(leapClaude.dailyTokens[365]).toBe(150);
     expect(leapClaude.dailyTokens.reduce((sum, n) => sum + n, 0)).toBe(leapClaude.totalTokens);
+  });
+
+  it("counts effort levels of one model once, including in the longest session", () => {
+    const out = (outputTokens: number) => makeTokens({ outputTokens });
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      generatedAtUtc: "2026-12-06T20:00:00.000Z",
+      sessions: [
+        makeSession({
+          provider: "opencode",
+          sessionId: "variants",
+          localDay: "2026-06-02",
+          primaryModel: "grok-4.7-high",
+          activeDurationMs: 50_000,
+          costUsd: null,
+          models: {
+            "grok-4.7-high": out(500),
+            "grok-4.7-medium": out(400),
+          },
+          totals: out(900),
+        }),
+        makeSession({
+          provider: "opencode",
+          sessionId: "again",
+          localDay: "2026-06-03",
+          primaryModel: "grok-4.7-xhigh",
+          activeDurationMs: 10_000,
+          costUsd: null,
+          models: { "grok-4.7-xhigh": out(100) },
+          totals: out(100),
+        }),
+      ],
+    });
+
+    expect(report.models.map((model) => model.model)).toEqual(["grok-4.7"]);
+    expect(report.topModel?.model).toBe("grok-4.7");
+    expect(report.models[0]).toMatchObject({ sessionCount: 2, share: 1, tokens: out(1_000) });
+    expect(report.longestSession?.primaryModel).toBe("grok-4.7");
+    expect(report.longestStretch?.primaryModel).toBe("grok-4.7");
+    expect(report.topUnpricedModels).toEqual([
+      "grok-4.7-high",
+      "grok-4.7-medium",
+      "grok-4.7-xhigh",
+    ]);
+    expect(report.persona).toMatchObject({
+      id: "loyalist",
+      line: "grok-4.7 wrote 100% of your output.",
+      evidence: { kind: "agent-models", models: [{ model: "grok-4.7" }] },
+    });
+  });
+
+  it("names the longest session after its variants are added up", () => {
+    const out = (outputTokens: number) => makeTokens({ outputTokens });
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [
+        makeSession({
+          primaryModel: "claude-opus-5-5",
+          activeDurationMs: 50_000,
+          models: { "claude-opus-5-5": out(400), "grok-4.7-high": out(350), "grok-4.7-xhigh": out(250) },
+          totals: out(1_000),
+        }),
+      ],
+    });
+    expect(report.longestSession?.primaryModel).toBe("grok-4.7");
+  });
+
+  it("leaves unknown and default out of the model list", () => {
+    const out = (outputTokens: number) => makeTokens({ outputTokens });
+    const report = aggregateRecap({
+      year: 2026,
+      hostTimeZone: "UTC",
+      sessions: [
+        makeSession({
+          provider: "opencode",
+          sessionId: "unnamed",
+          primaryModel: "unknown",
+          activeDurationMs: 80_000,
+          models: {
+            unknown: out(600),
+            default: out(40),
+            "claude-sonnet-4-5": out(360),
+          },
+          totals: out(1_000),
+        }),
+      ],
+    });
+
+    expect(report.models.map((model) => model.model)).toEqual(["claude-sonnet-4-5"]);
+    expect(report.topModel?.model).toBe("claude-sonnet-4-5");
+    expect(report.longestSession?.primaryModel).toBe("unknown");
+    expect(report.models[0]?.share).toBeCloseTo(0.36);
+  });
+});
+
+describe("displayModelName", () => {
+  // Folding the wrong pairs is the bug: effort levels counted apart, or a
+  // version, tier, or private id collapsed into a public model.
+  const folds: readonly (readonly [string, string])[] = [
+    ["grok-4.7-high", "grok-4.7"],
+    ["grok-4.7-xhigh-fast", "grok-4.7"],
+    ["cursor-grok-4.5-low-fast", "grok-4.5"],
+    ["claude-fable-5-1-thinking-high", "claude-fable-5-1"],
+    ["claude-opus-5-5-max", "claude-opus-5-5"],
+    ["claude-4.5-sonnet", "claude-sonnet-4-5"],
+    ["gemini-4-hydrogen-tiered-xhigh", "gemini-4-hydrogen"],
+    ["gpt-5.1-codex-max-high", "gpt-5.1-codex-max"],
+    ["kimi-k3-max", "kimi-k3"],
+    ["composer-2.5-fast", "composer-2.5"],
+    ["deepseek-v4-1-flash-1017", "deepseek-v4.1-flash"],
+    ["deepseek-v4-flash-free", "deepseek-v4-flash"],
+    ["gpt-5-2025-08-07", "gpt-5"],
+  ];
+
+  const stays: readonly string[] = [
+    "gpt-6.1-sol",
+    "gpt-6.2-sol",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gpt-5.1-codex",
+    "gpt-5.1-codex-max",
+    "gpt-5.1-codex-mini",
+    "gpt-5.3-codex-max",
+    "qwen4-max",
+    "deepseek-v4-flash",
+    "deepseek-v4.1-flash",
+    "minimax-m3",
+    "minimax-m3.1-flash",
+    "hy4",
+    "hy4-flash",
+    "acme-internal-fast",
+    "grok-4.7-acmecorp-high",
+    "gpt-5-4821",
+    "unknown",
+    "default",
+    "grok-bot-default",
+    "grok-bot-automation",
+    "codex-auto-review",
+    "claude-3-5-sonnet",
+  ];
+
+  it.each(folds)("folds %s into %s", (raw, display) => {
+    expect(displayModelName(raw)).toBe(display);
+  });
+
+  it.each(stays)("leaves %s as its own model", (raw) => {
+    expect(displayModelName(raw)).toBe(raw);
+  });
+});
+
+describe("dailyTokensByLocalDay", () => {
+  const usage = (iso: string | null, outputTokens: number) => ({
+    atMs: iso === null ? null : Date.parse(iso),
+    tokens: makeTokens({ outputTokens, reasoningTokens: outputTokens }),
+  });
+
+  it("buckets usage by the host-local day, across a midnight and a DST change", () => {
+    const events = [
+      usage("2026-03-08T04:59:59Z", 1), // Mar 7, 23:59:59 EST
+      usage("2026-03-08T05:00:00Z", 10), // Mar 8, 00:00 EST
+      usage("2026-03-09T03:59:59Z", 100), // Mar 8, 23:59:59 EDT (clocks sprang forward)
+      usage("2026-03-09T04:00:00Z", 1_000), // Mar 9, 00:00 EDT
+    ];
+    expect(dailyTokensByLocalDay(events, "America/New_York")).toEqual({
+      "2026-03-07": 1, "2026-03-08": 110, "2026-03-09": 1_000,
+    });
+    expect(dailyTokensByLocalDay(events, "UTC")).toEqual({
+      "2026-03-08": 11, "2026-03-09": 1_100,
+    });
+  });
+
+  it("leaves undated and empty usage unattributed", () => {
+    expect(dailyTokensByLocalDay([usage(null, 5), usage("2026-03-08T12:00:00Z", 0)], "UTC")).toBeUndefined();
   });
 });
