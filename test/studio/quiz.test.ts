@@ -16,7 +16,7 @@ describe.skipIf(browser === null)("studio quiz browser flow", () => {
     };
     const report = createDemoReport();
     const studio = await startStudioServer({ report, guess: null });
-    const guessed = await startStudioServer({ report, guess: { time: "skip", model: "opus", agent: "codex" } });
+    const guessed = await startStudioServer({ report, guess: { time: "skip", model: "claude-opus-5-5", agent: "codex" } });
     const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
     const visible = async (selector: string): Promise<boolean> => page.locator(selector).isVisible();
     try {
@@ -56,6 +56,7 @@ describe.skipIf(browser === null)("studio quiz browser flow", () => {
       await page.locator("#quiz-dialog[open]").waitFor();
       expect(await page.locator("#quiz-kicker").textContent()).toBe("Result 1 of 2");
       expect(await page.locator("#quiz-guess").textContent()).toBe("You said Opus");
+      expect(await page.locator("#quiz-verdict").textContent()).toBe("You got it");
       await page.getByRole("button", { name: "Skip" }).click();
       expect(await visible("#quiz-dialog")).toBe(false);
       expect(await visible("#card")).toBe(true);

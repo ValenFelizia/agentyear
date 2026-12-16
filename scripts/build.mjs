@@ -17,6 +17,7 @@ execFileSync(process.execPath, [tscBin, "-p", path.join(rootDir, "tsconfig.build
 const assets = [
   ["src/pricing/rates.snapshot.json", "dist/pricing/rates.snapshot.json"],
   ["src/pricing/plans.snapshot.json", "dist/pricing/plans.snapshot.json"],
+  ["src/pricing/models.snapshot.json", "dist/pricing/models.snapshot.json"],
 ];
 
 for (const [srcRel, dstRel] of assets) {

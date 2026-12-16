@@ -69,7 +69,12 @@ const fill = {
     .join("\n            "),
   // `<` is escaped, so no choice or prompt can close the script element around this.
   "/* @quiz */": JSON.stringify(
-    quiz.QUIZ_IDS.map((id) => ({ id, prompt: quiz.QUIZ_PROMPTS[id], choices: choices[id] })),
+    quiz.QUIZ_IDS.map((id) => ({
+      id,
+      prompt: quiz.QUIZ_PROMPTS[id],
+      choices: choices[id],
+      ...(id === "model" ? { catalog: quiz.MODEL_CATALOG, quickPicks: quiz.MODEL_QUICK_PICKS } : {}),
+    })),
   ).replace(/</g, "\\u003c"),
 };
 let page = readFileSync(path.join(root, "site/index.html"), "utf8");

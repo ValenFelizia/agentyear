@@ -1,0 +1,1014 @@
+{
+  "catalogVersion": "models.dev-2026-12-16",
+  "updatedAt": "2026-12-16",
+  "models": [
+    {
+      "id": "claude-fable-5",
+      "label": "Claude Fable 5",
+      "provider": "anthropic",
+      "family": "fable"
+    },
+    {
+      "id": "claude-fable-5-1",
+      "label": "Claude Fable 5.1",
+      "provider": "anthropic",
+      "family": "fable"
+    },
+    {
+      "id": "claude-fable-5-2",
+      "label": "Claude Fable 5.2",
+      "provider": "anthropic",
+      "family": "fable"
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "label": "Claude Haiku 4.5",
+      "provider": "anthropic",
+      "family": "haiku"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "label": "Claude Haiku 5.5",
+      "provider": "anthropic",
+      "family": "haiku"
+    },
+    {
+      "id": "claude-opus-4-5",
+      "label": "Claude Opus 4.5",
+      "provider": "anthropic",
+      "family": "opus"
+    },
+    {
+      "id": "claude-opus-4-6",
+      "label": "Claude Opus 4.6",
+      "provider": "anthropic",
+      "family": "opus"
+    },
+    {
+      "id": "claude-opus-4-7",
+      "label": "Claude Opus 4.7",
+      "provider": "anthropic",
+      "family": "opus"
+    },
+    {
+      "id": "claude-opus-4-8",
+      "label": "Claude Opus 4.8",
+      "provider": "anthropic",
+      "family": "opus"
+    },
+    {
+      "id": "claude-opus-5",
+      "label": "Claude Opus 5",
+      "provider": "anthropic",
+      "family": "opus"
+    },
+    {
+      "id": "claude-opus-5-5",
+      "label": "Claude Opus 5.5",
+      "provider": "anthropic",
+      "family": "opus"
+    },
+    {
+      "id": "claude-sonnet-4-5",
+      "label": "Claude Sonnet 4.5",
+      "provider": "anthropic",
+      "family": "sonnet"
+    },
+    {
+      "id": "claude-sonnet-4-6",
+      "label": "Claude Sonnet 4.6",
+      "provider": "anthropic",
+      "family": "sonnet"
+    },
+    {
+      "id": "claude-sonnet-5",
+      "label": "Claude Sonnet 5",
+      "provider": "anthropic",
+      "family": "sonnet"
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "label": "Claude Sonnet 5.5",
+      "provider": "anthropic",
+      "family": "sonnet"
+    },
+    {
+      "id": "gpt-4.1",
+      "label": "GPT-4.1",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-4.1-mini",
+      "label": "GPT-4.1 mini",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-4o",
+      "label": "GPT-4o",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-4o-mini",
+      "label": "GPT-4o mini",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5",
+      "label": "GPT-5",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5-codex",
+      "label": "GPT-5 Codex",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5-mini",
+      "label": "GPT-5 mini",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.1",
+      "label": "GPT-5.1",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.1-codex",
+      "label": "GPT-5.1 Codex",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.1-codex-max",
+      "label": "GPT-5.1 Codex Max",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.1-codex-mini",
+      "label": "GPT-5.1 Codex mini",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.2",
+      "label": "GPT-5.2",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.2-codex",
+      "label": "GPT-5.2 Codex",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.2-pro",
+      "label": "GPT-5.2 Pro",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.3-codex",
+      "label": "GPT-5.3 Codex",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.4",
+      "label": "GPT-5.4",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.4-mini",
+      "label": "GPT-5.4 mini",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.4-nano",
+      "label": "GPT-5.4 nano",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.4-pro",
+      "label": "GPT-5.4 Pro",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.5",
+      "label": "GPT-5.5",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.5-pro",
+      "label": "GPT-5.5 Pro",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.6",
+      "label": "GPT-5.6",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "label": "GPT-5.6 Luna",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "label": "GPT-5.6 Sol",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "label": "GPT-5.6 Terra",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-6-astra",
+      "label": "GPT-6 Astra",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-6-luna",
+      "label": "GPT-6 Luna",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-6-sol",
+      "label": "GPT-6 Sol",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "label": "GPT-6.1 Sol",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "label": "GPT-6.1 Terra",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "label": "GPT-6.2 Astra",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "label": "GPT-6.2 Sol",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-daybreak-blue",
+      "label": "Daybreak Blue",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gpt-daybreak-red",
+      "label": "Daybreak Red",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "o3",
+      "label": "o3",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "o4-mini",
+      "label": "o4-mini",
+      "provider": "openai",
+      "family": "gpt"
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "label": "Gemini 2.5 Flash",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-2.5-flash-lite",
+      "label": "Gemini 2.5 Flash-Lite",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "label": "Gemini 2.5 Pro",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3-flash",
+      "label": "Gemini 3 Flash",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3-pro",
+      "label": "Gemini 3 Pro",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "label": "Gemini 3.1 Flash Lite",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3.1-pro",
+      "label": "Gemini 3.1 Pro",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "label": "Gemini 3.5 Flash",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "label": "Gemini 3.5 Flash Lite",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "label": "Gemini 3.6 Flash",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "label": "Gemini 3.7 Flash",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "label": "Gemini 3.8 Flash",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-4-argon",
+      "label": "Gemini 4 Argon",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "label": "Gemini 4 Carbon",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "label": "Gemini 4 Hydrogen",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-4-neon",
+      "label": "Gemini 4 Neon",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-flash",
+      "label": "Gemini Flash",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-flash-lite",
+      "label": "Gemini Flash-Lite",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemini-pro",
+      "label": "Gemini Pro",
+      "provider": "google",
+      "family": "gemini"
+    },
+    {
+      "id": "gemma-4-26b-a4b-it",
+      "label": "Gemma 4 26B A4B IT",
+      "provider": "google",
+      "family": "other"
+    },
+    {
+      "id": "gemma-4-31b-it",
+      "label": "Gemma 4 31B IT",
+      "provider": "google",
+      "family": "other"
+    },
+    {
+      "id": "grok-4.3",
+      "label": "Grok 4.3",
+      "provider": "xai",
+      "family": "grok"
+    },
+    {
+      "id": "grok-4.5",
+      "label": "Grok 4.5",
+      "provider": "xai",
+      "family": "grok"
+    },
+    {
+      "id": "grok-4.6",
+      "label": "Grok 4.6",
+      "provider": "xai",
+      "family": "grok"
+    },
+    {
+      "id": "grok-4.7",
+      "label": "Grok 4.7",
+      "provider": "xai",
+      "family": "grok"
+    },
+    {
+      "id": "deepseek-chat",
+      "label": "DeepSeek Chat",
+      "provider": "deepseek",
+      "family": "deepseek"
+    },
+    {
+      "id": "deepseek-reasoner",
+      "label": "DeepSeek Reasoner",
+      "provider": "deepseek",
+      "family": "deepseek"
+    },
+    {
+      "id": "deepseek-v4-flash",
+      "label": "DeepSeek V4 Flash",
+      "provider": "deepseek",
+      "family": "deepseek"
+    },
+    {
+      "id": "deepseek-v4-flash-vision-exp",
+      "label": "DeepSeek V4 Flash Vision Exp",
+      "provider": "deepseek",
+      "family": "deepseek"
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "label": "DeepSeek V4 Pro",
+      "provider": "deepseek",
+      "family": "deepseek"
+    },
+    {
+      "id": "deepseek-v4.1-flash",
+      "label": "DeepSeek V4.1 Flash",
+      "provider": "deepseek",
+      "family": "deepseek"
+    },
+    {
+      "id": "kimi-k2.5",
+      "label": "Kimi K2.5",
+      "provider": "moonshot",
+      "family": "kimi"
+    },
+    {
+      "id": "kimi-k2.6",
+      "label": "Kimi K2.6",
+      "provider": "moonshot",
+      "family": "kimi"
+    },
+    {
+      "id": "kimi-k2.7-code",
+      "label": "Kimi K2.7 Code",
+      "provider": "moonshot",
+      "family": "kimi"
+    },
+    {
+      "id": "kimi-k3",
+      "label": "Kimi K3",
+      "provider": "moonshot",
+      "family": "kimi"
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "label": "Kimi K3.1 Pro",
+      "provider": "moonshot",
+      "family": "kimi"
+    },
+    {
+      "id": "glm-4-32b-0414-128k",
+      "label": "GLM-4-32B-0414-128K",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.5",
+      "label": "GLM-4.5",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.5-air",
+      "label": "GLM-4.5-Air",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.5-flash",
+      "label": "GLM-4.5-Flash",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.5v",
+      "label": "GLM-4.5V",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.6",
+      "label": "GLM-4.6",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.6v",
+      "label": "GLM-4.6V",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.6v-flash",
+      "label": "GLM-4.6V-Flash",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.7",
+      "label": "GLM-4.7",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.7-flash",
+      "label": "GLM-4.7-Flash",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-4.7-flashx",
+      "label": "GLM-4.7-FlashX",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5",
+      "label": "GLM-5",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5-turbo",
+      "label": "GLM-5-Turbo",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5.1",
+      "label": "GLM-5.1",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5.2",
+      "label": "GLM-5.2",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5.3",
+      "label": "GLM-5.3",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "label": "GLM-5.3-Flash",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5.3-flashx",
+      "label": "GLM-5.3-FlashX",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5.4",
+      "label": "GLM-5.4",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "glm-5v-turbo",
+      "label": "GLM-5V-Turbo",
+      "provider": "zai",
+      "family": "glm"
+    },
+    {
+      "id": "minimax-m2",
+      "label": "MiniMax-M2",
+      "provider": "minimax",
+      "family": "minimax"
+    },
+    {
+      "id": "minimax-m2.1",
+      "label": "MiniMax-M2.1",
+      "provider": "minimax",
+      "family": "minimax"
+    },
+    {
+      "id": "minimax-m2.5",
+      "label": "MiniMax-M2.5",
+      "provider": "minimax",
+      "family": "minimax"
+    },
+    {
+      "id": "minimax-m2.7",
+      "label": "MiniMax-M2.7",
+      "provider": "minimax",
+      "family": "minimax"
+    },
+    {
+      "id": "minimax-m3",
+      "label": "MiniMax-M3",
+      "provider": "minimax",
+      "family": "minimax"
+    },
+    {
+      "id": "minimax-m3.1-flash",
+      "label": "MiniMax-M3.1-Flash",
+      "provider": "minimax",
+      "family": "minimax"
+    },
+    {
+      "id": "minimax-m4",
+      "label": "MiniMax-M4",
+      "provider": "minimax",
+      "family": "minimax"
+    },
+    {
+      "id": "qwen-flash",
+      "label": "Qwen Flash",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen-max",
+      "label": "Qwen Max",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen-plus",
+      "label": "Qwen Plus",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3-coder-flash",
+      "label": "Qwen3 Coder Flash",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3-vl-30b-a3b",
+      "label": "Qwen3-VL 30B-A3B",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3-vl-plus",
+      "label": "Qwen3-VL Plus",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.5-122b-a10b",
+      "label": "Qwen3.5 122B-A10B",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.5-27b",
+      "label": "Qwen3.5 27B",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.5-35b-a3b",
+      "label": "Qwen3.5 35B-A3B",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.5-397b-a17b",
+      "label": "Qwen3.5 397B-A17B",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.5-flash",
+      "label": "Qwen3.5 Flash",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.5-plus",
+      "label": "Qwen3.5 Plus",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.6-27b",
+      "label": "Qwen3.6 27B",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.6-35b-a3b",
+      "label": "Qwen3.6 35B-A3B",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.6-flash",
+      "label": "Qwen3.6 Flash",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.6-plus",
+      "label": "Qwen3.6 Plus",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.7-flash",
+      "label": "Qwen3.7 Flash",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.7-max",
+      "label": "Qwen3.7 Max",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.7-plus",
+      "label": "Qwen3.7 Plus",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.8-flash",
+      "label": "Qwen3.8 Flash",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.8-max",
+      "label": "Qwen3.8 Max",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen3.8-omni-flash",
+      "label": "Qwen3.8 Omni Flash",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "label": "Qwen4 35B-A3B",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "qwen4-max",
+      "label": "Qwen4 Max",
+      "provider": "qwen",
+      "family": "qwen"
+    },
+    {
+      "id": "muse-ember-1.0",
+      "label": "Muse Ember",
+      "provider": "meta",
+      "family": "muse"
+    },
+    {
+      "id": "muse-ember-1.1",
+      "label": "Muse Ember 1.1",
+      "provider": "meta",
+      "family": "muse"
+    },
+    {
+      "id": "muse-spark-1.1",
+      "label": "Muse Spark 1.1",
+      "provider": "meta",
+      "family": "muse"
+    },
+    {
+      "id": "muse-spark-1.2",
+      "label": "Muse Spark 1.2",
+      "provider": "meta",
+      "family": "muse"
+    },
+    {
+      "id": "muse-spark-1.2-contributor",
+      "label": "Muse Spark 1.2 Contributor",
+      "provider": "meta",
+      "family": "muse"
+    },
+    {
+      "id": "muse-spark-1.3",
+      "label": "Muse Spark 1.3",
+      "provider": "meta",
+      "family": "muse"
+    },
+    {
+      "id": "muse-spark-1.3-contributor",
+      "label": "Muse Spark 1.3 Contributor",
+      "provider": "meta",
+      "family": "muse"
+    },
+    {
+      "id": "muse-wonder-1.0",
+      "label": "Muse Wonder",
+      "provider": "meta",
+      "family": "muse"
+    },
+    {
+      "id": "codestral",
+      "label": "Codestral",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "codestral-2508",
+      "label": "Codestral 25.08",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "magistral-medium",
+      "label": "Magistral Medium",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "ministral-14b",
+      "label": "Ministral 3 14B",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "ministral-14b-2512",
+      "label": "Ministral 3 14B",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "ministral-3b",
+      "label": "Ministral 3 3B",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "ministral-3b-2512",
+      "label": "Ministral 3 3B",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "ministral-8b",
+      "label": "Ministral 3 8B",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "ministral-8b-2512",
+      "label": "Ministral 3 8B",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "mistral-large",
+      "label": "Mistral Large",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "mistral-large-2512",
+      "label": "Mistral Large 3",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "mistral-large-4",
+      "label": "Mistral Large 4",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "mistral-medium",
+      "label": "Mistral Medium",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "mistral-medium-2604",
+      "label": "Mistral Medium 3.5",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "mistral-small",
+      "label": "Mistral Small",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "mistral-small-2603",
+      "label": "Mistral Small 4",
+      "provider": "mistral",
+      "family": "mistral"
+    },
+    {
+      "id": "mimo-v2.6-flash",
+      "label": "MiMo-V2.6-Flash",
+      "provider": "xiaomi",
+      "family": "other"
+    },
+    {
+      "id": "mimo-v2.6-pro",
+      "label": "MiMo-V2.6-Pro",
+      "provider": "xiaomi",
+      "family": "other"
+    },
+    {
+      "id": "hy4",
+      "label": "HY4",
+      "provider": "tencent",
+      "family": "other"
+    },
+    {
+      "id": "hy4-flash",
+      "label": "HY4 Flash",
+      "provider": "tencent",
+      "family": "other"
+    },
+    {
+      "id": "composer-2.5",
+      "label": "Composer 2.5",
+      "provider": "other",
+      "family": "other"
+    }
+  ]
+}

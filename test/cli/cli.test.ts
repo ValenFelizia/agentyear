@@ -751,11 +751,15 @@ describe("agentyear CLI E2E", () => {
     expect(unknownFlagCtx.getStderr().length).toBeGreaterThan(0);
 
     const badGuess = await createFixtureIo();
-    expect(await runCli(["--guess", "night,nope,claude"], badGuess.io)).toBe(1);
+    expect(await runCli(["--guess", "night,../etc/passwd,claude"], badGuess.io)).toBe(1);
     expect(badGuess.getStdout()).toBe("");
-    expect(badGuess.getStderr()).toBe(
-      'agentyear: Invalid --guess model "nope": expected one of opus, sonnet, haiku, fable, gpt, gemini, grok, other, skip.\n',
-    );
+    expect(badGuess.getStderr()).toContain("agentyear: Invalid --guess model ");
+    expect(badGuess.getStderr()).not.toContain("/etc/passwd");
+
+    const concreteGuess = await createFixtureIo();
+    expect(await runCli(["--no-open", "--guess", "night,claude-opus-5-5,claude"], concreteGuess.io)).toBe(0);
+    expect(concreteGuess.getStdout()).toContain("agentyear 2026");
+    expect(concreteGuess.getStderr()).not.toContain("Invalid --guess");
   });
 
   it("keeps raw home paths out of fatal error messages", async () => {
