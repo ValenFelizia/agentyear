@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { Script } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { displayModelName } from "../../src/domain/modelName.js";
 import {
@@ -150,6 +152,40 @@ describe("gradeModelGuess", () => {
     expect(gradeModelGuess("skip", "claude-opus-5-5")).toBe("miss");
     expect(gradeModelGuess("other", "Custom model 1")).toBe("miss");
     expect(gradeModelGuess("Custom model 1", "Custom model 2")).toBe("miss");
+  });
+
+  it("matches browser WrappedFlow.gradeModelGuess across catalog labels, variants, families, and custom models", () => {
+    const source = readFileSync(new URL("../../src/studio/wrapped.js", import.meta.url), "utf8");
+    const wrapped = new Script(`${source}\nWrappedFlow`).runInNewContext() as {
+      gradeModelGuess: (guess: string, actual: string, catalog: typeof MODEL_CATALOG) => string;
+      searchModelCatalog: (
+        query: string,
+        catalog: typeof MODEL_CATALOG,
+        quickPicks: typeof MODEL_QUICK_PICKS,
+        limit?: number,
+      ) => readonly { id: string; label: string }[];
+    };
+    const pairs: readonly [string, string][] = [
+      ["claude-opus-5-5", "claude-opus-5-5"],
+      ["CLAUDE-OPUS-5.5", "claude-opus-5-5-high"],
+      ["Claude Opus 5.5", "claude-opus-5-5"],
+      ["gemini-3-pro", "gemini-3-pro-preview"],
+      ["mistral-large", "mistral-large-latest"],
+      ["my-custom-llm", "MY-CUSTOM-LLM"],
+      ["claude-opus-4-6", "claude-opus-5-5"],
+      ["opus", "claude-opus-5-5"],
+      ["deepseek-v4-pro", "deepseek-v4.1-flash"],
+      ["codestral", "mistral-large-4"],
+      ["claude-sonnet-5-5", "claude-opus-5-5"],
+      ["skip", "claude-opus-5-5"],
+      ["other", "Custom model 1"],
+      ["Custom model 1", "Custom model 2"],
+    ];
+    for (const [guess, actual] of pairs) {
+      expect(wrapped.gradeModelGuess(guess, actual, MODEL_CATALOG)).toBe(gradeModelGuess(guess, actual));
+    }
+    const found = wrapped.searchModelCatalog("opus 4-6", MODEL_CATALOG, MODEL_QUICK_PICKS, 5);
+    expect(found[0]?.id).toBe("claude-opus-4-6");
   });
 });
 
