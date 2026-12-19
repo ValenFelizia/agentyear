@@ -47,6 +47,12 @@ const PROVIDER_LABELS: Readonly<Record<ProviderId, string>> = {
   pi: "Pi",
   "grok-build": "Grok Build",
   "grok-bot": "Grok Bot",
+  copilot: "GitHub Copilot CLI",
+  droid: "Factory Droid",
+  hermes: "Hermes",
+  cursor: "Cursor",
+  muse: "Muse",
+  devin: "Devin",
 };
 
 export interface DerivePersonasInput {

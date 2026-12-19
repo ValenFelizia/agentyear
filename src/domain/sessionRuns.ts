@@ -271,8 +271,8 @@ function collectSessionFamilies(records: readonly NormalizedSessionRecord[], byY
   return allFamilies;
 }
 
-function hasUsage(record: NormalizedSessionRecord): boolean {
-  return record.run === undefined || hasRecordedUsage(record);
+function isCountedRecord(record: NormalizedSessionRecord): boolean {
+  return record.usageUnavailable === true || record.run === undefined || hasRecordedUsage(record);
 }
 
 function activityDays(
@@ -313,7 +313,7 @@ export function collectActivityByDay(records: readonly NormalizedSessionRecord[]
   const lastDayMs = Date.UTC(year ?? MAX_TARGET_YEAR, 11, 31);
   const byDay = new Map<string, Map<ProviderId, number>>();
   for (const [, members] of collectSessionFamilies(records)) {
-    const usage = members.find(hasUsage);
+    const usage = members.find(isCountedRecord);
     if (usage === undefined) continue;
     const days = new Set<string>();
     for (const member of members) {
@@ -333,19 +333,19 @@ export function collectActivityByDay(records: readonly NormalizedSessionRecord[]
 
 export function groupSessionRuns(records: readonly NormalizedSessionRecord[]): GroupedSession[] {
   return collectSessionFamilies(records, true)
-    .filter(([, members]) => members.some(hasUsage))
+    .filter(([, members]) => members.some(isCountedRecord))
     .map(([root, members]) => mergeFamily(root, members));
 }
 
 export function compactSessionRunsForLedger(records: readonly NormalizedSessionRecord[]): NormalizedSessionRecord[] {
   const archived: NormalizedSessionRecord[] = [];
   for (const [root, members] of collectSessionFamilies(records, true)) {
-    if (!members.some(hasUsage)) continue;
+    if (!members.some(isCountedRecord)) continue;
     const retained: NormalizedSessionRecord[] = [];
     const activity: ActivitySpan[] = [];
     const directChildRunCount = familyChildRunCount(root, members);
     for (const member of members) {
-      if (member.sessionId === root || hasUsage(member) ||
+      if (member.sessionId === root || isCountedRecord(member) ||
           Object.values(member.behavior?.toolCalls ?? {}).some((count) => count > 0)) {
         retained.push(member);
       } else {
