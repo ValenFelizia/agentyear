@@ -1,0 +1,43 @@
+# Audit agentyear
+
+Review what agentyear reads, writes, and starts, then verify the published package against its source.
+
+- [Private by design](#private-by-design)
+- [What each command touches](#what-each-command-touches)
+- [Check it yourself](#check-it-yourself)
+
+## Private by design
+
+- **Local only.** No account, no telemetry, no upload. Studio binds to `127.0.0.1`, opens through a one-time secret launch link, and exits on Ctrl+C or after 10 idle minutes (backgrounded in non-TTY shells so coding agents don't hang).
+- **No raw paths or repo names.** Workspace paths are hashed before they reach the ledger, JSON output, or Studio payload. Model and tool names that look like paths are hashed too; `--hide-private-names` replaces unrecognized model and tool names with aliases in reports/Studio (and hashes them in `collect` bundles).
+- **Numbers-only `collect` bundles.** Includes per-session IDs, token counts by model, timestamps/activity spans, local day, cost, hashed workspace, message counts and tool-call counts by tool name, per-agent coverage, a random machine ID (stored outside `~/.agentyear`), hashed hostname/OS user, and time zone — never prompts, raw paths, repo names, hostnames, or usernames.
+- **Optional plans, zero credentials.** Reads only `oauthAccount.billingType` and `subscriptionCreatedAt` from `~/.claude.json`, never credentials or keychains. Confirmed plans live in `~/.agentyear/plans.json`, separate from the ledger.
+- **Honest coverage.** Static shareable cards lead with output tokens instead of cache-inflated totals and mark partial history; Studio shows the real observed date range for each agent below the card.
+
+## What each command touches
+
+Every command except `quota` and `render` reads the agent history listed under [Supported agents](README.md#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. For Pi they also read its `settings.json`, to find a custom `sessionDir`. `quota` reads only Codex history and `host-id`. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `keep` also reads `~/.agentyear/config.json` and the Claude Code and T3 Code `settings.json` files it may change, and `keep --dry-run` reads only those. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
+
+| Command | Writes | Starts |
+| --- | --- | --- |
+| `--no-open`, `--json` | Nothing. A test runs the built CLI over every supported agent's history and an existing `~/.agentyear`, and fails if a file is added or changed. | Nothing. |
+| `agentyear` (default) | A one-time launch page in `~/.agentyear/studio`, deleted once your browser opens it. `~/.agentyear/plans.json` when you confirm a plan in the studio. | A server on `127.0.0.1`, and your default browser through `cmd /c start`, `open` or `xdg-open`. In a non-interactive shell, the server runs in a background Node process that stops after 10 idle minutes. |
+| `keep` | The ledger, and `host-id` on the first run, in `~/.agentyear`, even when you decline the diff. After you approve the diff, the SessionEnd hook in Claude Code's `settings.json` and `config.json` in `~/.agentyear`. With `--raise-retention`, also `cleanupPeriodDays` in Claude Code's `settings.json` and `usageHistoryRetentionDays` in T3 Code's `settings.json`. `--dry-run` writes nothing. | `npm root -g`, to find a global install for the hook. Without a global install, the hook runs `npx agentyear@<version>`, which downloads that exact version from npm if it is not in the npm cache. |
+| `snapshot` | The ledger, and `host-id` on the first run, in `~/.agentyear`. | Nothing. |
+| `quota` | Nothing. The same test covers it. | Nothing. |
+| `collect` | A random machine id, created on the first run, in `%LOCALAPPDATA%\agentyear`, `~/Library/Application Support/agentyear` or `~/.local/state/agentyear`. | Nothing. |
+| `render` | The PNG, in the current directory or at `--out`. A temporary browser profile in your OS temp directory, deleted afterwards. | A server on `127.0.0.1` and a headless Chrome, Edge or Chromium with background networking, sync and extensions turned off. |
+
+`npx` keeps its own copy of agentyear in the npm cache. Studio's **Export Reel** renders MP4/GIF locally inside your browser and downloads the file directly. Studio's **Share on X** button opens `x.com` in your browser with the post text filled in; nothing is sent unless you post it.
+
+## Check it yourself
+
+These checks take a few minutes and require zero trust in `agentyear`:
+
+1. `npm view agentyear scripts dependencies` confirms there are no `preinstall`, `install`, or `postinstall` scripts and that `fzstd` is the only runtime dependency.
+2. The Provenance section on [agentyear's npm page](https://www.npmjs.com/package/agentyear) names the exact commit and GitHub Actions run that built each release (`npm view agentyear dist.attestations` prints the signed attestation URL).
+3. In a clone at that commit:
+   - `grep -rnE "fetch\(|WebSocket|from \"node:(http|https|net|tls|dgram)\"" src` finds only Studio calling its own loopback server, `src/studio/server.ts`, and the local pipe `src/studio/browser.ts` uses under Bun on Windows.
+   - `grep -rnE "(^|[^.A-Za-z])(spawn|exec|execFile|fork)\(" src` finds only the processes listed in the table above.
+   - `grep -rnE "[wW]riteFile|copyFile|rename\(|mkdir|\brm\(|unlink" src` finds writes only in `src/ledger` and `src/studio` (`collect` writes its machine ID via `getOrCreateHostId` in `src/ledger/store.ts`).
+   - `test/cli/scan-read-only.test.ts` enforces the `--no-open`, `--json`, and `quota` read-only rows.
