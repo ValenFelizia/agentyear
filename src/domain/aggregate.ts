@@ -418,6 +418,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     return utcMs !== null && new Date(utcMs).getUTCFullYear() === options.year;
   });
   const yearSessions = groupSessionRuns(yearRuns);
+  const providersMissingUsage = new Set(yearRuns.filter((run) => run.usageUnavailable).map((run) => run.provider));
   const activityByDay = collectActivityByDay(options.sessions, options.year);
 
   let totals: NormalizedTokens = EMPTY_TOKENS;
@@ -703,13 +704,17 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
       const providerTotalTokens = totalTokenCount(acc.tokens);
       const adapterCov = adapterCoverageByProvider.get(provider);
 
+      const partial = resolvePartial(adapterCov, acc.sources.has("t3-cache"));
+      const usageUnavailable = providersMissingUsage.has(provider);
       const providerCoverage: ProviderCoverage = {
         provider,
         sources: Array.from(acc.sources).sort(compareStrings),
         sessionCount: acc.sessionCount,
         earliestDay: acc.earliestDay,
         latestDay: acc.latestDay,
-        ...resolvePartial(adapterCov, acc.sources.has("t3-cache")),
+        partial: partial.partial || usageUnavailable,
+        partialReason: [partial.partialReason, usageUnavailable ? "some sessions have no usage data" : null]
+          .filter(Boolean).join("; ") || null,
       };
 
       return {

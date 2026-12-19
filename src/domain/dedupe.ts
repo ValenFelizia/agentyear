@@ -163,6 +163,7 @@ export function shouldUpsertLedgerSession(
   existing: TaggedSessionRecord,
   candidate: TaggedSessionRecord,
 ): boolean {
+  if (existing.record.usageUnavailable === true && hasRecordedUsage(candidate.record)) return true;
   if (replacesUnsplitArchive(candidate, existing)) {
     return true;
   }
@@ -248,6 +249,15 @@ export function mergeSessionRecords(
 
       merged.set(key, mergeDuplicateSession(existing, candidate));
     }
+  }
+
+  // The Cursor CLI store only describes the conversation. T3 bills the same
+  // session under Grok Build or Grok Bot. Keep both billing streams distinct.
+  for (const { record } of merged.values()) {
+    if (record.source !== "t3-cache" || (record.provider !== "grok-build" && record.provider !== "grok-bot")) continue;
+    const { hostId, sessionId, localDay } = record;
+    const key = sessionDedupeKey({ hostId, provider: "cursor", sessionId, localDay });
+    if (merged.get(key)?.record.usageUnavailable) merged.delete(key);
   }
 
   return Array.from(merged.values(), (entry) => entry.record).sort((a, b) => {

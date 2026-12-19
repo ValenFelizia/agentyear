@@ -1,6 +1,8 @@
 export { antigravityAdapter } from "./adapters/antigravity.js";
 export { claudeAdapter } from "./adapters/claude.js";
 export { codexAdapter } from "./adapters/codex.js";
+export { copilotAdapter } from "./adapters/copilot.js";
+export { cursorAdapter, devinAdapter, droidAdapter, hermesAdapter, museAdapter } from "./adapters/localHarnesses.js";
 export type {
   ProviderAdapter,
   ProviderScanOptions,

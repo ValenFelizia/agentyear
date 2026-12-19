@@ -5,13 +5,8 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ProviderAdapter } from "../adapters/interface.js";
 import { DEFAULT_ADAPTERS } from "../adapters/registry.js";
-import {
-  mergeDuplicateSession,
-  sessionDedupeKey,
-  type TaggedSessionRecord,
-} from "../domain/dedupe.js";
+import { mergeSessionRecords, type SessionSourceBatch } from "../domain/dedupe.js";
 import { baseSessionId, compactSessionRunsForLedger } from "../domain/sessionRuns.js";
-import type { RecordOrigin } from "../domain/types.js";
 import {
   assertReplaceableTarget,
   atomicWriteFile,
@@ -887,7 +882,7 @@ export async function runSnapshot(
     }),
   );
 
-  const mergedIncoming = new Map<string, TaggedSessionRecord>();
+  const batches: SessionSourceBatch[] = [];
   const yearPrefix =
     options.year !== undefined ? `${options.year}-` : undefined;
 
@@ -909,21 +904,14 @@ export async function runSnapshot(
       continue;
     }
     warnings.push(...result.warnings);
-    const origin: RecordOrigin =
-      adapter.id === "t3-cache" ? "t3-cache" : "native";
-
-    for (const record of result.sessionRuns ?? result.sessions) {
-      if (yearPrefix !== undefined && !touchedSessions.has(sessionKey(record))) {
-        continue;
-      }
-      const key = sessionDedupeKey(record);
-      const candidate: TaggedSessionRecord = { origin, record };
-      const existing = mergedIncoming.get(key);
-      mergedIncoming.set(key, mergeDuplicateSession(existing, candidate));
-    }
+    const sessions = result.sessionRuns ?? result.sessions;
+    batches.push({
+      origin: adapter.id === "t3-cache" ? "t3-cache" : "native",
+      sessions: yearPrefix === undefined ? sessions : sessions.filter((record) => touchedSessions.has(sessionKey(record))),
+    });
   }
 
-  const compacted = compactSessionRunsForLedger(Array.from(mergedIncoming.values(), ({ record }) => record));
+  const compacted = compactSessionRunsForLedger(mergeSessionRecords(batches));
   const incoming: IncomingLedgerRecord[] = compacted.map((record) => ({
     record, origin: record.source === "t3-cache" ? "t3-cache" : "native",
   }));

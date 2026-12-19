@@ -6,6 +6,7 @@ import {
   shouldUpsertLedgerSession,
 } from "../../src/domain/dedupe.js";
 import { yearPieceSessionId } from "../../src/domain/sessionRuns.js";
+import { EMPTY_TOKENS } from "../../src/domain/tokens.js";
 import type {
   BehavioralSignals,
   NormalizedSessionRecord,
@@ -242,6 +243,23 @@ describe("shouldReplaceSession", () => {
 });
 
 describe("mergeSessionRecords", () => {
+  it("only drops Cursor metadata for the same host and local year, keeping both T3 billing streams", () => {
+    const cursor = makeSession({
+      provider: "cursor", source: "cursor", usageUnavailable: true,
+      totals: EMPTY_TOKENS, costUsd: null,
+    });
+    const otherHost = { ...cursor, hostId: "host-2" };
+    const otherYear = { ...cursor, localDay: "2025-12-31" };
+    const build = makeSession({ provider: "grok-build", source: "t3-cache", sessionId: "sess-1@2026" });
+    const bot = makeSession({ provider: "grok-bot", source: "t3-cache" });
+    const merged = mergeSessionRecords([
+      { origin: "ledger", sessions: [build, bot] },
+      { origin: "native", sessions: [cursor, otherHost, otherYear] },
+    ]);
+    expect(merged).toHaveLength(4);
+    expect(merged).toEqual(expect.arrayContaining([otherHost, otherYear, build, bot]));
+  });
+
   it("merges across all three tiers without double counting regardless of batch order", () => {
     const cacheCopy = makeSession({
       sessionId: "shared-1",

@@ -9,7 +9,7 @@
 
 <p align="center">
   Make a 6-second reel and trading card from your local sessions in<br>
-  <strong>Claude Code, Codex, OpenCode, Antigravity, Pi, Grok Build, and Grok Bot</strong>.
+  <strong>Claude Code, Codex, OpenCode, Antigravity, Pi, Grok Build, Grok Bot, GitHub Copilot CLI, Factory Droid, Hermes, Cursor CLI, Muse, and Devin CLI</strong>.
 </p>
 
 <p align="center">
@@ -93,10 +93,20 @@ Each persona shows the stat that earned it. Specialists have minimum data thresh
 | **Codex** | `~/.codex/sessions`, `~/.codex/archived_sessions` | `CODEX_HOME` |
 | **OpenCode** | `~/.local/share/opencode` and platform equivalents | `OPENCODE_DATA_DIR` |
 | **Antigravity** | `~/.gemini/antigravity/brain` and platform equivalents | `ANTIGRAVITY_DATA_DIR` |
+| **GitHub Copilot CLI** | `~/.copilot/session-store.db` and `~/.copilot/session-state` | `COPILOT_HOME` |
+| **Factory Droid** | `~/.factory/sessions` | `FACTORY_HOME` |
+| **Hermes** | `~/.hermes/state.db` | `HERMES_HOME` |
+| **Cursor CLI** | `~/.cursor/chats` | `CURSOR_HOME` |
+| **Muse** | `$XDG_DATA_HOME/muse/sessions` (default `~/.local/share/muse/sessions`) | `MUSE_DATA_DIR` |
+| **Devin CLI** | `$XDG_DATA_HOME/devin/cli/sessions.db` (default `~/.local/share/devin/cli/sessions.db`) | `DEVIN_CLI_HOME` |
 | **Pi** | `~/.pi/agent/sessions` | `PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR`, or `sessionDir` in Pi's `settings.json` |
 | **Grok Build, Grok Bot** | `~/.t3/userdata/usage-cursor-account-cache-v*.json` (T3 Code Cursor cache) | `T3_HOME` |
 | **T3 Code scan cache** | `~/.t3/userdata/usage-scan-cache-v*.json` (fills in pruned sessions) | `T3_HOME` |
 | **Antigravity via T3 Code** | `~/.t3/userdata/usage-antigravity-cache-v*.json` (fills in tokenless transcripts) | `T3_HOME` |
+
+Cursor CLI stores session dates without token counts. When T3 Code has usage for the same session, the recap counts it once under Grok Build or Grok Bot. Other Cursor CLI sessions show partial coverage.
+
+Copilot, Droid, and Hermes can report totals for a session or model window. The recap includes those totals without assigning them to individual days. SQLite databases open read-only.
 
 Set `AGENTYEAR_HOME` to move the `~/.agentyear` ledger. Antigravity totals can differ from T3 Code because agentyear covers the full year and deduplicates retries in older conversations.
 

@@ -5,5 +5,11 @@
   "antigravity": { "label": "Antigravity", "color": "#00b95c" },
   "pi": { "label": "Pi", "color": "#22b8cf" },
   "grok-build": { "label": "Grok Build", "color": "#000000", "edge": "#8c8c8c" },
-  "grok-bot": { "label": "Grok Bot", "color": "#000000", "edge": "#8c8c8c", "split": "#ffffff" }
+  "grok-bot": { "label": "Grok Bot", "color": "#000000", "edge": "#8c8c8c", "split": "#ffffff" },
+  "copilot": { "label": "GitHub Copilot CLI", "color": "#537bb4" },
+  "droid": { "label": "Factory Droid", "color": "#b52e68" },
+  "hermes": { "label": "Hermes", "color": "#c48726" },
+  "cursor": { "label": "Cursor CLI", "color": "#7261a8" },
+  "muse": { "label": "Muse", "color": "#d04e61" },
+  "devin": { "label": "Devin CLI", "color": "#3c829a" }
 }
