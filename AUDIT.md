@@ -3,6 +3,7 @@
 Review what agentyear reads, writes, and starts, then verify the published package against its source.
 
 - [Private by design](#private-by-design)
+- [How local agents count input tokens](#how-local-agents-count-input-tokens)
 - [What each command touches](#what-each-command-touches)
 - [Check it yourself](#check-it-yourself)
 
@@ -13,6 +14,19 @@ Review what agentyear reads, writes, and starts, then verify the published packa
 - **Numbers-only `collect` bundles.** Includes per-session IDs, token counts by model, timestamps/activity spans, local day, cost, hashed workspace, message counts and tool-call counts by tool name, per-agent coverage, a random machine ID (stored outside `~/.agentyear`), hashed hostname/OS user, and time zone — never prompts, raw paths, repo names, hostnames, or usernames.
 - **Optional plans, zero credentials.** Reads only `oauthAccount.billingType` and `subscriptionCreatedAt` from `~/.claude.json`, never credentials or keychains. Confirmed plans live in `~/.agentyear/plans.json`, separate from the ledger.
 - **Honest coverage.** Static shareable cards lead with output tokens instead of cache-inflated totals and mark partial history; Studio shows the real observed date range for each agent below the card.
+
+## How local agents count input tokens
+
+These examples show counters from local records with identifiers and conversation content removed. The recap counts each input token once. Reasoning tokens are part of output.
+
+| Agent and source | How to read the counters |
+| --- | --- |
+| GitHub Copilot CLI, `assistant_usage_events` | `input_tokens` includes both cache reads and writes. One row reports 44,802 input. Its `token_details_json` itemizes 3 input, 42,201 cache reads and 2,598 cache writes. The same split applies to `inputTokens` in usage events and shutdown summaries. |
+| Factory Droid, `*.settings.json` | `tokenUsage` reports 506 `inputTokens`, 9,897,504 `cacheReadTokens` and 269,783 `cacheCreationTokens` separately. Use this session total once. |
+| Hermes, `session_model_usage` or `sessions` | [Hermes adds input, cache reads and cache writes](https://github.com/NousResearch/hermes-agent/blob/2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19/agent/usage_pricing.py#L65-L77) to get prompt tokens. Prefer the per-model rows when available. |
+| Cursor CLI, `store.db` | The conversation metadata has `agentId`, `createdAt` and `latestRootBlobId` but no usage counters. A matching T3 Cursor account record supplies usage under Grok Build or Grok Bot. |
+| Muse, `model_completed` | A record with 40,235 `input_tokens` reports 32,625 in both `cache_read_tokens` and `cached_tokens`. Treat those as the same cached subset. Count 7,610 uncached. |
+| Devin CLI, assistant `metadata.metrics` | A record reports 59,631 `context_input_tokens`, the sum of 2,287 `input_tokens` and 57,344 `cache_read_tokens`. |
 
 ## What each command touches
 

@@ -50,9 +50,9 @@ const PROVIDER_LABELS: Readonly<Record<ProviderId, string>> = {
   copilot: "GitHub Copilot CLI",
   droid: "Factory Droid",
   hermes: "Hermes",
-  cursor: "Cursor",
+  cursor: "Cursor CLI",
   muse: "Muse",
-  devin: "Devin",
+  devin: "Devin CLI",
 };
 
 export interface DerivePersonasInput {

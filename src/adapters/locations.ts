@@ -284,12 +284,12 @@ export const ADAPTER_LOCATION_SPECS: readonly AdapterLocationSpec[] = [
       };
     },
   },
-  homeLocation("copilot", "GitHub Copilot CLI", "COPILOT_HOME", (_env, homeDir) => path.join(homeDir, ...[".copilot"])),
-  homeLocation("droid", "Factory Droid", "FACTORY_HOME", (_env, homeDir) => path.join(homeDir, ...[".factory"])),
-  homeLocation("hermes", "Hermes", "HERMES_HOME", (_env, homeDir) => path.join(homeDir, ...[".hermes"])),
-  homeLocation("cursor", "Cursor", "CURSOR_HOME", (_env, homeDir) => path.join(homeDir, ...[".cursor"])),
-  homeLocation("muse", "Muse", "MUSE_DATA_DIR", (env, homeDir) => path.resolve(homeDir, ...[env.XDG_DATA_HOME || path.join(homeDir, ".local", "share"), "muse"])),
-  homeLocation("devin", "Devin", "DEVIN_CLI_HOME", (env, homeDir) => path.resolve(homeDir, ...[env.XDG_DATA_HOME || path.join(homeDir, ".local", "share"), "devin", "cli"])),
+  homeLocation("copilot", "GitHub Copilot CLI", "COPILOT_HOME", (_env, homeDir) => path.join(homeDir, ".copilot")),
+  homeLocation("droid", "Factory Droid", "FACTORY_HOME", (_env, homeDir) => path.join(homeDir, ".factory")),
+  homeLocation("hermes", "Hermes", "HERMES_HOME", (_env, homeDir) => path.join(homeDir, ".hermes")),
+  homeLocation("cursor", "Cursor CLI", "CURSOR_HOME", (_env, homeDir) => path.join(homeDir, ".cursor")),
+  homeLocation("muse", "Muse", "MUSE_DATA_DIR", (env, homeDir) => path.resolve(homeDir, env.XDG_DATA_HOME || path.join(homeDir, ".local", "share"), "muse")),
+  homeLocation("devin", "Devin CLI", "DEVIN_CLI_HOME", (env, homeDir) => path.resolve(homeDir, env.XDG_DATA_HOME || path.join(homeDir, ".local", "share"), "devin", "cli")),
   {
     id: "t3-cache",
     label: "T3 Code scan cache",

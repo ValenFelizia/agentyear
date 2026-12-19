@@ -29,7 +29,8 @@ export function parseObject(value: string): DataRow {
 }
 
 export async function readObject(file: string): Promise<DataRow> {
-  return parseObject(await readFile(file, "utf8"));
+  const contents = await readFile(file, "utf8");
+  return contents.trim() ? parseObject(contents) : {};
 }
 
 export async function* readEvents(file: string): AsyncGenerator<DataRow> {

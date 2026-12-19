@@ -9,7 +9,7 @@
   "copilot": { "label": "GitHub Copilot CLI", "color": "#537bb4" },
   "droid": { "label": "Factory Droid", "color": "#b52e68" },
   "hermes": { "label": "Hermes", "color": "#c48726" },
-  "cursor": { "label": "Cursor", "color": "#7261a8" },
+  "cursor": { "label": "Cursor CLI", "color": "#7261a8" },
   "muse": { "label": "Muse", "color": "#d04e61" },
-  "devin": { "label": "Devin", "color": "#3c829a" }
+  "devin": { "label": "Devin CLI", "color": "#3c829a" }
 }

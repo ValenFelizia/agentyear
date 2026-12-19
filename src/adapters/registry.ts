@@ -182,9 +182,12 @@ export async function scanAllAdapters(
     batches.push({ origin: "ledger", sessions: options.ledgerSessions });
   }
 
+  const sessions = mergeSessionRecords(batches);
   return {
-    sessions: mergeSessionRecords(batches),
-    coverage,
+    sessions,
+    // Suppress the empty Cursor row when T3 accounted for every conversation.
+    coverage: coverage.filter((entry) => entry.provider !== "cursor" || entry.partial ||
+      entry.sessionCount === 0 || sessions.some((session) => session.provider === "cursor")),
     warnings,
     ...(codexPlanTypes === undefined ? {} : { codexPlanTypes }),
   };

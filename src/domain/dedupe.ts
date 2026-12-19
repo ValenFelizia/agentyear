@@ -251,6 +251,15 @@ export function mergeSessionRecords(
     }
   }
 
+  // The Cursor CLI store only describes the conversation. T3 bills the same
+  // session under Grok Build or Grok Bot. Keep both billing streams distinct.
+  for (const { record } of merged.values()) {
+    if (record.source !== "t3-cache" || (record.provider !== "grok-build" && record.provider !== "grok-bot")) continue;
+    const { hostId, sessionId, localDay } = record;
+    const key = sessionDedupeKey({ hostId, provider: "cursor", sessionId, localDay });
+    if (merged.get(key)?.record.usageUnavailable) merged.delete(key);
+  }
+
   return Array.from(merged.values(), (entry) => entry.record).sort((a, b) => {
     const startDiff = compareIsoTimestamps(a.startedAtUtc, b.startedAtUtc);
     if (startDiff !== 0) {

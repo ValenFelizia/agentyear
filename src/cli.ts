@@ -20,6 +20,7 @@ import {
   MIN_TARGET_YEAR as MIN_YEAR,
   resolveTargetYear,
 } from "./domain/normalize.js";
+import { PROVIDER_IDS } from "./domain/types.js";
 import { collectActivityByDay } from "./domain/sessionRuns.js";
 import {
   planKeepChanges,
@@ -65,6 +66,8 @@ export { sanitizeWarning };
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60_000;
 const EXIT_CONFIRMATION_REQUIRED = 2;
 
+const GUESS_AGENTS = PROVIDER_IDS.join(", ").replace(/(.{1,48},) /g, "$1\n                     ");
+
 const USAGE_TEXT = [
   "Usage: agentyear [command] [options]",
   "",
@@ -84,7 +87,7 @@ const USAGE_TEXT = [
   "                     Bet before the reveal. Three comma-separated values:",
   "                     time (morning, afternoon, evening, night), model (opus,",
   "                     sonnet, haiku, fable, gpt, gemini, grok, other), agent",
-  "                     (see the supported agents in the README).",
+  `                     (${GUESS_AGENTS}).`,
   "                     skip is allowed in any position. Example: --guess night,opus,claude",
   "      --hide-private-names",
   "                     Replace model and tool names agentyear does not recognize",
