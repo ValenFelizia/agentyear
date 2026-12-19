@@ -66,7 +66,7 @@ export { sanitizeWarning };
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60_000;
 const EXIT_CONFIRMATION_REQUIRED = 2;
 
-const GUESS_AGENTS = PROVIDER_IDS.join(", ").replace(/(.{1,48},) /g, "$1\n                     ");
+const GUESS_AGENTS = PROVIDER_IDS.join(", ").replace(/(.{1,48},) (?=.{12})/g, "$1\n                     ");
 
 const USAGE_TEXT = [
   "Usage: agentyear [command] [options]",

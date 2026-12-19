@@ -9,16 +9,6 @@ import {
   timestamp, withDatabase, type DataRow, type LocalSession,
 } from "./localUsage.js";
 
-function maxTokens(a: NormalizedTokens, b: NormalizedTokens): NormalizedTokens {
-  return {
-    uncachedInputTokens: Math.max(a.uncachedInputTokens, b.uncachedInputTokens),
-    cachedInputTokens: Math.max(a.cachedInputTokens, b.cachedInputTokens),
-    cacheCreationTokens: Math.max(a.cacheCreationTokens, b.cacheCreationTokens),
-    outputTokens: Math.max(a.outputTokens, b.outputTokens),
-    reasoningTokens: Math.max(a.reasoningTokens, b.reasoningTokens),
-  };
-}
-
 function remainingTokens(total: NormalizedTokens, known: NormalizedTokens): NormalizedTokens {
   // A newer exact event can expose more reasoning tokens than an older summary.
   const outputTokens = Math.max(total.outputTokens - known.outputTokens, 0);
@@ -45,35 +35,46 @@ interface ExactUsage extends UsageEntry {
   readonly atMs: number;
 }
 
-interface ShutdownUsage {
-  readonly atMs: number;
-  readonly tokens: NormalizedTokens;
+// Older databases lack a shared request ID. Pair a JSONL event with at most
+// one database row, allowing for timestamps rounded to whole seconds.
+function requestKey({ model, tokens }: ExactUsage): string {
+  return JSON.stringify([model, tokens.uncachedInputTokens, tokens.cachedInputTokens,
+    tokens.cacheCreationTokens, tokens.outputTokens]);
 }
 
-function reconcile(dbEntries: readonly ExactUsage[], eventEntries: Iterable<ExactUsage>, shutdowns: ReadonlyMap<string, ShutdownUsage>): UsageEntry[] {
-  const dbWindows = new Map<string, { start: number; end: number }>();
-  for (const { model, atMs } of dbEntries) {
-    const old = dbWindows.get(model);
-    dbWindows.set(model, { start: Math.min(old?.start ?? atMs, atMs), end: Math.max(old?.end ?? atMs, atMs) });
+function reconcile(dbEntries: readonly ExactUsage[], events: Iterable<ExactUsage>, shutdowns: ExactUsage[]): UsageEntry[] {
+  const dbTimes = new Map<string, number[]>();
+  for (const entry of dbEntries) {
+    const key = requestKey(entry);
+    const times = dbTimes.get(key) ?? [];
+    times.push(entry.atMs);
+    dbTimes.set(key, times);
   }
   const exact = [...dbEntries];
-  for (const entry of eventEntries) {
-    // The DB and JSONL lack a shared request key in some builds. Prefer the DB
-    // within its model's window and the JSONL before or after it.
-    const window = dbWindows.get(entry.model);
-    if (!window || entry.atMs < window.start - 2000 || entry.atMs > window.end + 2000) exact.push(entry);
+  for (const event of events) {
+    const times = dbTimes.get(requestKey(event));
+    const match = times?.findIndex((at) => Math.abs(at - event.atMs) <= 2000) ?? -1;
+    if (times && match >= 0) times.splice(match, 1);
+    else exact.push(event);
   }
-  const beforeShutdown = new Map<string, NormalizedTokens>();
-  for (const { model, atMs, tokens } of exact) {
-    const shutdown = shutdowns.get(model);
-    if (shutdown && atMs <= shutdown.atMs) {
-      beforeShutdown.set(model, sumTokens(beforeShutdown.get(model) ?? EMPTY_TOKENS, tokens));
-    }
-  }
+
+  // A resumed session can have several cumulative summaries. Only the
+  // increase since the preceding requests and summaries belongs to this one.
+  if (shutdowns.length === 0) return exact;
   const usage: UsageEntry[] = [...exact];
-  for (const [model, shutdown] of shutdowns) {
-    const tokens = remainingTokens(shutdown.tokens, beforeShutdown.get(model) ?? EMPTY_TOKENS);
-    if (totalTokenCount(tokens) > 0) usage.push({ atMs: shutdown.atMs, estimatedTime: true, model, tokens });
+  const known = new Map<string, NormalizedTokens>();
+  exact.sort((a, b) => a.atMs - b.atMs);
+  let index = 0;
+  for (const summary of shutdowns.sort((a, b) => a.atMs - b.atMs)) {
+    while (index < exact.length && exact[index]!.atMs <= summary.atMs) {
+      const { model, tokens } = exact[index++]!;
+      known.set(model, sumTokens(known.get(model) ?? EMPTY_TOKENS, tokens));
+    }
+    const previous = known.get(summary.model) ?? EMPTY_TOKENS;
+    const tokens = remainingTokens(summary.tokens, previous);
+    if (totalTokenCount(tokens) === 0) continue;
+    usage.push({ ...summary, estimatedTime: true, tokens });
+    known.set(summary.model, sumTokens(previous, tokens));
   }
   return usage;
 }
@@ -126,11 +127,11 @@ export const copilotAdapter = localAdapter("copilot", async (root, options, resu
   }
   for (const [id, session] of sessions) {
     const events = new Map<string, ExactUsage>();
-    const shutdowns = new Map<string, ShutdownUsage>();
+    const shutdowns: ExactUsage[] = [];
     const file = files.get(id);
     if (file !== undefined && await pathExists(file)) {
       try {
-        for await (const event of readEvents(file)) {
+        for await (const event of readEvents(file, result)) {
           const atMs = timestamp(event.timestamp);
           if (atMs === null) continue;
           const data = object(event.data);
@@ -147,8 +148,7 @@ export const copilotAdapter = localAdapter("copilot", async (root, options, resu
           } else if (event.type === "session.shutdown") {
             for (const [model, metric] of Object.entries(object(data.modelMetrics))) {
               const tokens = eventTokens(object(object(metric).usage));
-              const old = shutdowns.get(model);
-              shutdowns.set(model, { atMs: Math.max(old?.atMs ?? atMs, atMs), tokens: maxTokens(old?.tokens ?? EMPTY_TOKENS, tokens) });
+              shutdowns.push({ atMs, model, tokens });
             }
           }
         }

@@ -33,15 +33,16 @@ export async function readObject(file: string): Promise<DataRow> {
   return contents.trim() ? parseObject(contents) : {};
 }
 
-export async function* readEvents(file: string): AsyncGenerator<DataRow> {
+export async function* readEvents(file: string, result: LocalScan): AsyncGenerator<DataRow> {
   const stream = createReadStream(file, { encoding: "utf8" });
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   try {
     for await (const line of lines) {
+      if (!line.trim()) continue;
       try {
         yield parseObject(line);
       } catch {
-        // An incomplete append does not invalidate the previous events.
+        result.malformed++;
       }
     }
   } finally {
@@ -140,6 +141,7 @@ export function sessionRecords(
 export interface LocalScan {
   readonly sessions: NormalizedSessionRecord[];
   skipped: number;
+  malformed: number;
 }
 
 export function localAdapter(
@@ -151,7 +153,7 @@ export function localAdapter(
     providersCovered: [provider],
     detectRoots: (env, homeDir) => detectAdapterRoots(provider, env, homeDir),
     async scan(options) {
-      const result: LocalScan = { sessions: [], skipped: 0 };
+      const result: LocalScan = { sessions: [], skipped: 0, malformed: 0 };
       for (const root of options.roots) {
         try {
           await readRoot(root, options, result);
@@ -159,13 +161,15 @@ export function localAdapter(
           result.skipped++;
         }
       }
-      const warning = result.skipped ? `${provider}: could not read ${result.skipped} history source(s).` : null;
+      const warnings: string[] = [];
+      if (result.skipped) warnings.push(`${provider}: could not read ${result.skipped} history source(s).`);
+      if (result.malformed) warnings.push(`${provider}: skipped ${result.malformed} malformed record(s).`);
       return {
         sessions: result.sessions,
         coverage: [deriveProviderCoverage({
-          provider, source: provider, sessions: result.sessions, partial: warning !== null, partialReason: warning,
+          provider, source: provider, sessions: result.sessions, partial: warnings.length > 0, partialReason: warnings.join(" ") || null,
         })],
-        warnings: warning === null ? [] : [warning],
+        warnings,
       };
     },
   };

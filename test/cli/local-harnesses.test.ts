@@ -185,3 +185,91 @@ it.skipIf(!existsSync(cli))("counts T3 Cursor account usage once across live and
   await rename(source, path.join(sandbox, "offline"));
   expect(report().coverage).toEqual(live.coverage);
 });
+
+it.skipIf(!existsSync(cli))("fills gaps between Copilot database rows without duplicating matching events", async () => {
+  const { root, report } = await fixture();
+  await database(root("copilot", "session-store.db"), `
+    CREATE TABLE sessions (id, cwd, created_at, updated_at);
+    CREATE TABLE assistant_usage_events
+      (session_id, model, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens);
+    INSERT INTO assistant_usage_events VALUES ('gap','gpt-5',${whenMs},0,10,0,0,0);
+    INSERT INTO assistant_usage_events VALUES ('gap','gpt-5',${whenMs + 120000},0,30,0,0,0);
+  `);
+  await events(root("copilot", "session-state", "gap", "events.jsonl"),
+    ...[10, 20, 30].map((outputTokens, i) => ({
+      type: "session.usage_record", timestamp: whenMs + i * 60000, id: String(i),
+      data: { usage: { model: "gpt-5", outputTokens } },
+    })),
+  );
+  expect(report()).toMatchObject({ totalTokens: 60, dailyAttribution: { attributedTokens: 60 } });
+});
+
+it.skipIf(!existsSync(cli))("keeps cumulative usage in its original year after a snapshot and a January resume", async () => {
+  const { root, run, report, source, sandbox } = await fixture();
+  const december = "2026-12-31T20:00:00Z";
+  const january = "2027-01-02T10:00:00Z";
+  const start = { type: "session_start", id: "d1", timestamp: december };
+  const message = (timestamp: string) => ({ type: "message", timestamp, message: { role: "assistant" } });
+  const shutdown = (timestamp: string, outputTokens: number) => ({
+    type: "session.shutdown", timestamp, data: { modelMetrics: { "gpt-5": { usage: { outputTokens } } } },
+  });
+  const log = root("droid", "sessions", "d1.jsonl");
+  const settings = root("droid", "sessions", "d1.settings.json");
+  const copilot = root("copilot", "session-state", "c1", "events.jsonl");
+  await events(log, start, message(december));
+  await json(settings, { tokenUsage: { outputTokens: 10 } });
+  await events(copilot, shutdown(december, 10));
+  const hermes = root("hermes", "state.db");
+  await database(hermes, `
+    CREATE TABLE sessions (id, model, started_at, ended_at, parent_session_id, message_count,
+      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens);
+    INSERT INTO sessions VALUES ('h1','gpt-5','${december}','${december}',NULL,1,0,10,0,0,0);
+    INSERT INTO sessions VALUES ('h2','gpt-5','${december}','${december}',NULL,1,0,10,0,0,0);
+    CREATE TABLE session_model_usage (session_id, model, first_seen, last_seen,
+      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens);
+    INSERT INTO session_model_usage VALUES ('h1','gpt-5','${december}','${december}',0,10,0,0,0);
+  `);
+  expect(run("snapshot")).toContain("+4 added");
+  await events(log, start, message(december), message(january));
+  await json(settings, { tokenUsage: { outputTokens: 15 } });
+  await events(copilot, shutdown(december, 10), shutdown(january, 15));
+  await database(hermes, `
+    UPDATE sessions SET ended_at = '${january}', output_tokens = 15;
+    UPDATE session_model_usage SET last_seen = '${january}', output_tokens = 15;
+  `);
+  const checkYears = () => {
+    // Droid and both Hermes totals stay in December. Copilot has two dated summaries.
+    expect(report().totalTokens).toBe(55);
+    expect(JSON.parse(run("--json", "--year", "2027")).totalTokens).toBe(5);
+  };
+  checkYears();
+  run("snapshot");
+  await rename(source, path.join(sandbox, "offline"));
+  checkYears();
+});
+
+it.skipIf(!existsSync(cli))("keeps valid usage beside corrupt records and flags incomplete sources", async () => {
+  const { root, report } = await fixture();
+  const muse = root("muse", "sessions", "m1", "session.jsonl");
+  const event = {
+    payload_type: "runtime.session", recorded_at: whenMs * 1000,
+    payload: { event: { kind: "model_completed", model: "gpt-5", usage: { output_tokens: 12 } } },
+  };
+  await events(muse, { retained_frame: true, children: [{ record_json: "PRIVATE_PROMPT" }, { record_json: event }] });
+  const copilot = root("copilot", "session-state", "c1", "events.jsonl");
+  await events(copilot, {
+    type: "session.usage_record", timestamp: when, id: "one", data: { usage: { model: "gpt-5", outputTokens: 10 } },
+  });
+  await writeFile(copilot, "{partial", { flag: "a" });
+  await database(root("devin", "sessions.db"), `
+    CREATE TABLE sessions (id, working_directory, model, created_at, last_activity_at);
+    INSERT INTO sessions VALUES ('de1',NULL,'gpt-5',${whenMs},${whenMs});
+    CREATE TABLE message_nodes (row_id, session_id, created_at, chat_message);
+    INSERT INTO message_nodes VALUES (1,'de1',${whenMs},'{"role":"assistant","metadata":{"metrics":{"output_tokens":11}}}');
+    INSERT INTO message_nodes VALUES (2,'de1',${whenMs},'{"role":"assistant","metadata":{"metrics":"unknown"}}');
+  `);
+  const live = report();
+  expect(live.totalTokens).toBe(33);
+  expect(live.providers).toHaveLength(3);
+  for (const provider of live.providers) expect(provider.coverage.partial).toBe(true);
+});

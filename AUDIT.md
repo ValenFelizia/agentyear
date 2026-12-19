@@ -19,6 +19,8 @@ Review what agentyear reads, writes, and starts, then verify the published packa
 
 These examples show counters from local records with identifiers and conversation content removed. The recap counts each input token once. Reasoning tokens are part of output.
 
+When a total spans New Year, Droid and Hermes keep it in the year the session or model window started. For repeated Copilot shutdown summaries, only the increase beyond earlier usage counts toward the shutdown year. These estimates do not contribute to daily peaks.
+
 | Agent and source | How to read the counters |
 | --- | --- |
 | GitHub Copilot CLI, `assistant_usage_events` | `input_tokens` includes both cache reads and writes. One row reports 44,802 input. Its `token_details_json` itemizes 3 input, 42,201 cache reads and 2,598 cache writes. The same split applies to `inputTokens` in usage events and shutdown summaries. |

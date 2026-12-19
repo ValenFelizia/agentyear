@@ -6,7 +6,7 @@ import { pathExists, walkFiles, withSessionAncestors } from "./shared.js";
 import {
   count, localAdapter, markActivity, newSession, object, parseObject, readEvents, readObject,
   rows, sessionRecords, splitUsage, text, timestamp, withDatabase,
-  type LocalSession,
+  type LocalScan, type LocalSession,
 } from "./localUsage.js";
 
 export const droidAdapter = localAdapter("droid", async (root, options, result) => {
@@ -18,7 +18,7 @@ export const droidAdapter = localAdapter("droid", async (root, options, result) 
       let id = session.id;
       let singleModel: string | null = null;
       let mixedModels = false;
-      for await (const event of readEvents(file)) {
+      for await (const event of readEvents(file, result)) {
         const at = timestamp(event.timestamp);
         if (event.type === "session_start") {
           id = text(event.id) ?? id;
@@ -45,7 +45,7 @@ export const droidAdapter = localAdapter("droid", async (root, options, result) 
         reasoningTokens: count(usage.thinkingTokens),
       }, "anthropic-split");
       // The sidecar is a session total. Make no per-call or mixed-model attribution.
-      const atMs = session.times.at(-1) ?? session.start;
+      const atMs = session.start ?? session.times[0] ?? null;
       session.usage.push({ atMs, estimatedTime: true, model: mixedModels ? "unknown" : singleModel ?? text(settings.model) ?? "unknown", tokens });
       result.sessions.push(...sessionRecords("droid", options, { ...session, id }, "anthropic-split", totalTokenCount(tokens) === 0));
     } catch {
@@ -79,7 +79,10 @@ export const hermesAdapter = localAdapter("hermes", async (root, options, result
         const tokens = normalizeTokens(splitUsage(row), "anthropic-split");
         if (!session || totalTokenCount(tokens) === 0) continue;
         modeled.add(session.id);
-        session.usage.push({ atMs: timestamp(row.last_seen) ?? timestamp(row.first_seen), estimatedTime: true, model: text(row.model) ?? "unknown", tokens });
+        const last = timestamp(row.last_seen);
+        const atMs = timestamp(row.first_seen) ?? session.start ?? last;
+        if (last !== null) session.end = Math.max(session.end ?? last, last);
+        session.usage.push({ atMs, estimatedTime: true, model: text(row.model) ?? "unknown", tokens });
       }
     }
     for (const row of rows(db, "SELECT id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens FROM sessions")) {
@@ -88,7 +91,7 @@ export const hermesAdapter = localAdapter("hermes", async (root, options, result
       const session = sessions.get(id);
       const tokens = normalizeTokens(splitUsage(row), "anthropic-split");
       if (session && totalTokenCount(tokens) > 0) {
-        session.usage.push({ atMs: session.end, estimatedTime: true, model: text(row.model) ?? "unknown", tokens });
+        session.usage.push({ atMs: session.start, estimatedTime: true, model: text(row.model) ?? "unknown", tokens });
       }
     }
     return { sessions, parents };
@@ -97,8 +100,8 @@ export const hermesAdapter = localAdapter("hermes", async (root, options, result
   result.sessions.push(...withSessionAncestors(records, parents));
 });
 
-async function* readMuseEvents(file: string) {
-  for await (const row of readEvents(file)) {
+async function* readMuseEvents(file: string, result: LocalScan) {
+  for await (const row of readEvents(file, result)) {
     if (row.retained_frame !== true || !Array.isArray(row.children)) {
       yield row;
       continue;
@@ -108,7 +111,7 @@ async function* readMuseEvents(file: string) {
       try {
         yield typeof child === "string" ? parseObject(child) : object(child);
       } catch {
-        // A malformed frame child does not discard the other records.
+        result.malformed++;
       }
     }
   }
@@ -122,7 +125,7 @@ export const museAdapter = localAdapter("muse", async (root, options, result) =>
       const dir = path.dirname(file);
       const session = newSession(path.basename(dir));
       const seen = new Set<string>();
-      for await (const row of readMuseEvents(file)) {
+      for await (const row of readMuseEvents(file, result)) {
         if (row.payload_type !== "runtime.session") continue;
         const event = object(object(row.payload).event);
         const recordedAt = row.recorded_at;
@@ -199,6 +202,7 @@ export const devinAdapter = localAdapter("devin", async (root, options, result) 
       SELECT session_id, created_at, json_extract(chat_message, '$.message_id') AS message_id,
         json_extract(chat_message, '$.metadata.request_id') AS request_id,
         json_extract(chat_message, '$.metadata.generation_model') AS generation_model,
+        json_type(chat_message, '$.metadata.metrics') AS metrics_type,
         json_extract(chat_message, '$.metadata.metrics') AS metrics
       FROM message_nodes
       WHERE CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.role') = 'assistant' END
@@ -207,7 +211,11 @@ export const devinAdapter = localAdapter("devin", async (root, options, result) 
       const sid = text(row.session_id);
       const entry = sid === null ? undefined : sessions.get(sid);
       const at = timestamp(row.created_at);
-      if (!entry || sid === null || at === null || typeof row.metrics !== "string") continue;
+      if (!entry || sid === null || at === null || row.metrics == null) continue;
+      if (row.metrics_type !== "object" || typeof row.metrics !== "string") {
+        result.malformed++;
+        continue;
+      }
       const tokens = normalizeTokens(splitUsage(parseObject(row.metrics)), "anthropic-split");
       if (totalTokenCount(tokens) === 0) continue;
       const key = text(row.request_id) ?? text(row.message_id);
