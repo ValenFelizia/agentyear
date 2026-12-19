@@ -6,6 +6,12 @@ export const PROVIDER_IDS = [
   "pi",
   "grok-build",
   "grok-bot",
+  "copilot",
+  "droid",
+  "hermes",
+  "cursor",
+  "muse",
+  "devin",
 ] as const;
 
 export type ProviderId = (typeof PROVIDER_IDS)[number];
@@ -77,6 +83,8 @@ export interface NormalizedSessionRecord {
   readonly sessionId: string;
   /** Optional v1 ledger extension for providers that record subagent runs. */
   readonly run?: SessionRun;
+  /** The harness recorded session activity without metered usage. */
+  readonly usageUnavailable?: true;
   readonly workspaceHash: string | null;
   readonly startedAtUtc: string;
   readonly endedAtUtc: string;

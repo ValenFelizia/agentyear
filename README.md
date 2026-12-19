@@ -116,10 +116,23 @@ Your persona comes from how you actually worked, backed by the exact number that
 | **Codex** | `~/.codex/sessions`, `~/.codex/archived_sessions` | `CODEX_HOME` |
 | **OpenCode** | `~/.local/share/opencode` and platform equivalents | `OPENCODE_DATA_DIR` |
 | **Antigravity** | `~/.gemini/antigravity/brain` and platform equivalents | `ANTIGRAVITY_DATA_DIR` |
+| **GitHub Copilot CLI** | `~/.copilot/session-store.db` and `~/.copilot/session-state` | `COPILOT_HOME` |
+| **Factory Droid** | `~/.factory/sessions` | `FACTORY_HOME` |
+| **Hermes** | `~/.hermes/state.db` | `HERMES_HOME` |
+| **Cursor CLI** | `~/.cursor/chats` | `CURSOR_HOME` |
+| **Muse** | `$XDG_DATA_HOME/muse/sessions` (default `~/.local/share/muse/sessions`) | `MUSE_DATA_DIR` |
+| **Devin CLI** | `$XDG_DATA_HOME/devin/cli/sessions.db` (default `~/.local/share/devin/cli/sessions.db`) | `DEVIN_CLI_HOME` |
 | **Pi** | `~/.pi/agent/sessions` | `PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR`, or `sessionDir` in Pi's `settings.json` |
 | **Grok Build, Grok Bot** | `~/.t3/userdata/usage-cursor-account-cache-v*.json` (T3 Code Cursor cache) | `T3_HOME` |
 | **T3 Code scan cache** | `~/.t3/userdata/usage-scan-cache-v*.json` (fills in pruned sessions) | `T3_HOME` |
 | **Antigravity via T3 Code** | `~/.t3/userdata/usage-antigravity-cache-v*.json` (fills in tokenless transcripts) | `T3_HOME` |
+
+Cursor CLI's local stores supply session dates and activity. The recap marks their token coverage
+as partial. T3's Cursor account cache supplies Grok Build and Grok Bot usage separately.
+
+Copilot's session summaries, Droid's sidecars, and Hermes' database may report totals for a whole
+session or model window. These totals contribute to the recap without estimated daily token counts.
+Use the override for a harness installed in a custom directory. SQLite databases open read-only.
 
 The local retention ledger lives in `~/.agentyear` (`AGENTYEAR_HOME` to move it). Antigravity totals can differ from T3 Code's usage panel because `agentyear` covers the full year and deduplicates retried requests in older conversations.
 
@@ -197,7 +210,7 @@ Compares how far Codex's logged weekly quota percentage moved after each turn ag
 
 ## What each command touches
 
-Every command except `quota` and `render` reads the agent history listed under [Supported agents](#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. For Pi they also read its `settings.json`, to find a custom `sessionDir`. `quota` reads only Codex history and `host-id`. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `keep` also reads `~/.agentyear/config.json` and the Claude Code and T3 Code `settings.json` files it may change, and `keep --dry-run` reads only those. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
+Every command except `quota` and `render` reads the agent history listed under [Supported agents](#supported-agents), plus the ledger and `host-id` in `~/.agentyear` when they exist. For Pi and Droid they also read settings to find a custom session directory or the session token counters. `quota` reads only Codex history and `host-id`. The default command, `--no-open` and `--json` also read `~/.agentyear/plans.json` and the two plan fields of `~/.claude.json` described above. `keep` also reads `~/.agentyear/config.json` and the Claude Code and T3 Code `settings.json` files it may change, and `keep --dry-run` reads only those. `render` reads only the files you pass with `--from`. No command opens a network connection except to `127.0.0.1`.
 
 | Command | Writes | Starts |
 | --- | --- | --- |

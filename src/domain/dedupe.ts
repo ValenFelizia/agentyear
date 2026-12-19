@@ -163,6 +163,7 @@ export function shouldUpsertLedgerSession(
   existing: TaggedSessionRecord,
   candidate: TaggedSessionRecord,
 ): boolean {
+  if (existing.record.usageUnavailable === true && hasRecordedUsage(candidate.record)) return true;
   if (replacesUnsplitArchive(candidate, existing)) {
     return true;
   }

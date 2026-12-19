@@ -213,6 +213,7 @@ function isLedgerRow(
     typeof sessionId !== "string" ||
     sessionId.length === 0 ||
     (value.run !== undefined && !isSessionRun(value.run)) ||
+    (value.usageUnavailable !== undefined && value.usageUnavailable !== true) ||
     (workspaceHash !== null && typeof workspaceHash !== "string") ||
     typeof startedAtUtc !== "string" ||
     typeof endedAtUtc !== "string" ||
@@ -293,6 +294,7 @@ export function sanitizeRecordForLedger(
         }),
       },
     }),
+    ...(record.usageUnavailable === true ? { usageUnavailable: true } : {}),
     workspaceHash: record.workspaceHash,
     startedAtUtc: record.startedAtUtc,
     endedAtUtc: record.endedAtUtc,

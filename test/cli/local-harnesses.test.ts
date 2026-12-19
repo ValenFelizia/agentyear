@@ -1,0 +1,146 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it } from "vitest";
+
+const cli = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
+const when = "2026-06-10T10:00:00Z";
+const whenMs = Date.parse(when);
+
+async function json(file: string, value: unknown): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(value), "utf8");
+}
+
+async function events(file: string, ...values: unknown[]): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, values.map((row) => JSON.stringify(row)).join("\n") + "\n", "utf8");
+}
+
+async function database(file: string, sql: string): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
+}
+
+it.skipIf(!existsSync(cli))("recaps six local harnesses and preserves usage and partial coverage in the ledger", async () => {
+  const sandbox = await mkdtemp(path.join(os.tmpdir(), "agentyear-local-harnesses-"));
+  const home = path.join(sandbox, "home");
+  const source = path.join(sandbox, "history");
+  const root = (...parts: string[]) => path.join(source, ...parts);
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    LOCALAPPDATA: home,
+    APPDATA: home,
+    XDG_DATA_HOME: home,
+    AGENTYEAR_HOME: path.join(home, ".agentyear"),
+    CLAUDE_CONFIG_DIR: path.join(home, "claude"),
+    CODEX_HOME: path.join(home, "codex"),
+    ANTIGRAVITY_DATA_DIR: path.join(home, "antigravity"),
+    OPENCODE_DATA_DIR: path.join(home, "opencode"),
+    T3_HOME: path.join(home, "t3"),
+    PI_CODING_AGENT_SESSION_DIR: path.join(home, "pi"),
+    COPILOT_HOME: root("copilot"),
+    FACTORY_HOME: root("droid"),
+    HERMES_HOME: root("hermes"),
+    CURSOR_HOME: root("cursor"),
+    MUSE_DATA_DIR: root("muse"),
+    DEVIN_CLI_HOME: root("devin"),
+    TZ: "UTC",
+  };
+  const run = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [cli, ...args], { env, encoding: "utf8", timeout: 60_000 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toContain("/private/workspace");
+    expect(result.stdout).not.toContain("PRIVATE_PROMPT");
+    return result.stdout;
+  };
+
+  try {
+    const copilotUsage = { model: "gpt-5", inputTokens: 100, outputTokens: 15, cacheReadTokens: 30, cacheWriteTokens: 10, reasoningTokens: 4 };
+    await database(root("copilot", "session-store.db"), `
+      CREATE TABLE sessions (id, cwd, created_at, updated_at);
+      INSERT INTO sessions VALUES ('c1','/private/workspace','${when}','${when}');
+      CREATE TABLE assistant_usage_events
+        (session_id, model, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens);
+      INSERT INTO assistant_usage_events VALUES ('c1','gpt-5','${when}',100,15,30,10,4);
+      INSERT INTO assistant_usage_events VALUES ('db-only','gpt-5','${when}',10,5,0,0,0);
+    `);
+    await events(root("copilot", "session-state", "c1", "events.jsonl"),
+      { type: "session.usage_record", timestamp: when, id: "one", data: { usage: copilotUsage } },
+      { type: "session.shutdown", timestamp: when, data: { modelMetrics: { "gpt-5": { usage: { ...copilotUsage, inputTokens: 120, outputTokens: 19 } } } } },
+      { type: "session.usage_record", timestamp: "2026-06-10T10:01:00Z", id: "two", data: { usage: copilotUsage } },
+    );
+    await json(root("droid", "sessions", "work", "d1.settings.json"), { model: "gpt-5", tokenUsage: { inputTokens: 14, outputTokens: 4, cacheReadTokens: 6 }, lastCallTokenUsage: { inputTokens: 5 } });
+    await events(root("droid", "sessions", "work", "d1.jsonl"),
+      { type: "session_start", id: "d1", timestamp: when },
+      { type: "message", timestamp: when, message: { role: "assistant", content: "PRIVATE_PROMPT" } },
+    );
+    await database(root("hermes", "state.db"), `
+      CREATE TABLE sessions (id, model, started_at, ended_at, parent_session_id, message_count,
+        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens);
+      INSERT INTO sessions VALUES ('h1','gpt-5',${whenMs}/1000,${whenMs}/1000,NULL,2,90,70,0,0,0);
+      INSERT INTO sessions VALUES ('h2','gpt-5',${whenMs}/1000,${whenMs}/1000,NULL,2,3,2,0,0,0);
+      CREATE TABLE session_model_usage (session_id, model, first_seen, last_seen,
+        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens);
+      INSERT INTO session_model_usage VALUES ('h1','gpt-5',${whenMs}/1000,${whenMs}/1000,10,6,7,3,1);
+    `);
+    const cursorMeta = Buffer.from(JSON.stringify({ agentId: "cursor-1", latestRootBlobId: "root", createdAt: when })).toString("hex");
+    await database(root("cursor", "chats", "workspace", "cursor-1", "store.db"), `
+      CREATE TABLE meta (key, value);
+      INSERT INTO meta VALUES ('0','${cursorMeta}');
+    `);
+    await json(root("cursor", "chats", "workspace", "cursor-1", "meta.json"), { hasConversation: true, createdAtMs: whenMs, updatedAtMs: whenMs + 120000, cwd: "/private/workspace" });
+    const museEvent = {
+      id: "one", payload_type: "runtime.session", recorded_at: whenMs * 1000,
+      payload: { event: { kind: "model_completed", model: "gpt-5", usage: { input_tokens: 17, cache_read_tokens: 7, output_tokens: 4 } } },
+    };
+    await events(root("muse", "sessions", "2026", "06", "10", "m1", "session.jsonl"),
+      museEvent, museEvent,
+      { ...museEvent, payload: { event: { kind: "goal_usage_attribution", record: { quantity: { output_tokens: 4 } } } } },
+      { retained_frame: true, children: [{ record_json: JSON.stringify({ ...museEvent, id: "two" }) }] },
+    );
+    const message = JSON.stringify({
+      role: "assistant", message_id: "message-1", content: "PRIVATE_PROMPT",
+      metadata: { request_id: "request-1", metrics: { input_tokens: 9, cache_read_tokens: 4, output_tokens: 5 } },
+    });
+    await database(root("devin", "sessions.db"), `
+      CREATE TABLE sessions (id, working_directory, model, created_at, last_activity_at);
+      INSERT INTO sessions VALUES ('de1','/private/workspace','gpt-5',${whenMs}/1000,${whenMs}/1000);
+      CREATE TABLE message_nodes (row_id, session_id, created_at, chat_message);
+      INSERT INTO message_nodes VALUES (1,'de1',${whenMs}/1000,'${message}');
+      INSERT INTO message_nodes VALUES (2,'de1',${whenMs}/1000,'${message}');
+      INSERT INTO message_nodes VALUES (3,'de1',${whenMs}/1000,'{partial');
+    `);
+
+    const report = () => JSON.parse(run("--json", "--year", "2026"));
+    const live = report();
+    const counts = (value: ReturnType<typeof report>) => Object.fromEntries(
+      value.providers.map(({ provider, sessionCount, totalTokens }: { provider: string; sessionCount: number; totalTokens: number }) =>
+        [provider, [sessionCount, totalTokens]]),
+    );
+    expect(counts(live)).toEqual({
+      copilot: [2, 269], droid: [1, 24], hermes: [2, 31], cursor: [1, 0], muse: [1, 42], devin: [1, 18],
+    });
+    expect(live.coverage.find(({ provider }: { provider: string }) => provider === "cursor")).toMatchObject({
+      partial: true, partialReason: "some sessions have no usage data",
+    });
+    expect(run("snapshot", "--year", "2026")).toContain("+8 added");
+    await rename(source, path.join(sandbox, "offline"));
+    const stored = report();
+    expect(counts(stored)).toEqual(counts(live));
+    expect(stored.coverage).toEqual(live.coverage);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

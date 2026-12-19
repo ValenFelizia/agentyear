@@ -18,6 +18,8 @@ import {
 } from "./codex.js";
 import type { CodexQuotaTurn } from "../domain/quota.js";
 import type { ProviderAdapter, ProviderScanOptions, ProviderScanResult } from "./interface.js";
+import { copilotAdapter } from "./copilot.js";
+import { cursorAdapter, devinAdapter, droidAdapter, hermesAdapter, museAdapter } from "./localHarnesses.js";
 import { opencodeAdapter } from "./opencode.js";
 import { piAdapter } from "./pi.js";
 import { t3CacheAdapter } from "./t3Cache.js";
@@ -28,6 +30,12 @@ export const DEFAULT_ADAPTERS: readonly ProviderAdapter[] = [
   opencodeAdapter,
   antigravityAdapter,
   piAdapter,
+  copilotAdapter,
+  droidAdapter,
+  hermesAdapter,
+  cursorAdapter,
+  museAdapter,
+  devinAdapter,
   t3CacheAdapter,
 ];
 
