@@ -218,7 +218,19 @@ it.skipIf(!existsSync(cli))("keeps cumulative usage in its original year after a
   const copilot = root("copilot", "session-state", "c1", "events.jsonl");
   await events(log, start, message(december));
   await json(settings, { tokenUsage: { outputTokens: 10 } });
-  await events(copilot, shutdown(december, 10));
+  // The DB timestamp rounds past shutdown. The same request in JSONL
+  // belongs before that summary, even after the next resume.
+  const request = {
+    type: "session.usage_record", id: "r1", timestamp: Date.parse(december) - 150,
+    data: { usage: { model: "gpt-5", outputTokens: 10 } },
+  };
+  await database(root("copilot", "session-store.db"), `
+    CREATE TABLE sessions (id, cwd, created_at, updated_at);
+    CREATE TABLE assistant_usage_events
+      (session_id, model, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens);
+    INSERT INTO assistant_usage_events VALUES ('c1','gpt-5',${Date.parse(december) + 150},0,10,0,0,0);
+  `);
+  await events(copilot, request, shutdown(december, 10));
   const hermes = root("hermes", "state.db");
   await database(hermes, `
     CREATE TABLE sessions (id, model, started_at, ended_at, parent_session_id, message_count,
@@ -232,7 +244,7 @@ it.skipIf(!existsSync(cli))("keeps cumulative usage in its original year after a
   expect(run("snapshot")).toContain("+4 added");
   await events(log, start, message(december), message(january));
   await json(settings, { tokenUsage: { outputTokens: 15 } });
-  await events(copilot, shutdown(december, 10), shutdown(january, 15));
+  await events(copilot, request, shutdown(december, 10), shutdown(january, 15));
   await database(hermes, `
     UPDATE sessions SET ended_at = '${january}', output_tokens = 15;
     UPDATE session_model_usage SET last_seen = '${january}', output_tokens = 15;

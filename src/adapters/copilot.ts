@@ -43,19 +43,25 @@ function requestKey({ model, tokens }: ExactUsage): string {
 }
 
 function reconcile(dbEntries: readonly ExactUsage[], events: Iterable<ExactUsage>, shutdowns: ExactUsage[]): UsageEntry[] {
-  const dbTimes = new Map<string, number[]>();
-  for (const entry of dbEntries) {
+  const dbIndexes = new Map<string, number[]>();
+  for (const [index, entry] of dbEntries.entries()) {
     const key = requestKey(entry);
-    const times = dbTimes.get(key) ?? [];
-    times.push(entry.atMs);
-    dbTimes.set(key, times);
+    const indexes = dbIndexes.get(key) ?? [];
+    indexes.push(index);
+    dbIndexes.set(key, indexes);
   }
   const exact = [...dbEntries];
   for (const event of events) {
-    const times = dbTimes.get(requestKey(event));
-    const match = times?.findIndex((at) => Math.abs(at - event.atMs) <= 2000) ?? -1;
-    if (times && match >= 0) times.splice(match, 1);
-    else exact.push(event);
+    const indexes = dbIndexes.get(requestKey(event));
+    const match = indexes?.findIndex((i) => Math.abs(dbEntries[i]!.atMs - event.atMs) <= 2000) ?? -1;
+    if (!indexes || match < 0) {
+      exact.push(event);
+      continue;
+    }
+    // Compare against shutdowns on the event log's clock. A rounded DB
+    // timestamp can otherwise put the request after its own summary.
+    const index = indexes.splice(match, 1)[0]!;
+    exact[index] = { ...dbEntries[index]!, atMs: event.atMs };
   }
 
   // A resumed session can have several cumulative summaries. Only the
