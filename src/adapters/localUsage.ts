@@ -30,7 +30,13 @@ export function parseObject(value: string): DataRow {
 
 export async function readObject(file: string): Promise<DataRow> {
   const contents = await readFile(file, "utf8");
-  return contents.trim() ? parseObject(contents) : {};
+  try {
+    return parseObject(contents);
+  } catch (error) {
+    // Cursor can leave a preallocated meta.json full of NULs. The store is still usable.
+    if (error instanceof SyntaxError) return {};
+    throw error;
+  }
 }
 
 export async function* readEvents(file: string, result: LocalScan): AsyncGenerator<DataRow> {

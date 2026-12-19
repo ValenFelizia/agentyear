@@ -157,11 +157,13 @@ it.skipIf(!existsSync(cli))("recaps six local harnesses and preserves usage and 
   expect(stored.coverage).toEqual(live.coverage);
 });
 
-it.skipIf(!existsSync(cli))("reads Cursor store metadata when the sidecar contains only whitespace", async () => {
+it.skipIf(!existsSync(cli))("reads Cursor store metadata when optional sidecars are invalid", async () => {
   const { cursor, report } = await fixture();
-  await cursor("local", " \n\t");
+  await cursor("blank", " \n\t");
+  await cursor("preallocated", "\0".repeat(240));
+  await cursor("truncated", '{"hasConversation":');
   expect(report().coverage).toMatchObject([
-    { provider: "cursor", sessionCount: 1, earliestDay: "2026-06-10", partialReason: "some sessions have no usage data" },
+    { provider: "cursor", sessionCount: 3, earliestDay: "2026-06-10", partialReason: "some sessions have no usage data" },
   ]);
 });
 
@@ -169,7 +171,7 @@ it.skipIf(!existsSync(cli))("counts T3 Cursor account usage once across live and
   const { root, cursor, report, run, source, sandbox } = await fixture();
   await cursor("build", "{}");
   expect(run("snapshot", "--year", "2026")).toContain("+1 added");
-  await cursor("bot", "{}");
+  await cursor("bot", "\0".repeat(240));
   await json(root("t3", "userdata", "usage-cursor-account-cache-v2.json"), {
     version: 2, strings: ["grok-4.7", "build", "grok-bot", "bot"],
     accounts: { synthetic: {
