@@ -62,7 +62,7 @@ Export a Horizontal or Story PNG. **Hide USD** removes every dollar amount.
 | Numbers | Processed tokens, per-agent totals, weekly or monthly activity, and token breakdown |
 | API Cost | Estimated API cost, uncached input pricing for comparison, cache savings, and plan ROI if you confirm what you paid for plans such as Claude Pro or ChatGPT Plus |
 
-Choose a **Theme** in Studio. **Poster** uses an editorial layout. **Trading card** gives each persona woodblock animal art and uses your strongest stat as its special ability. **Receipt** prints per-agent line items, cache savings as a discount, and your persona as the cashier stamp. **Boring v0** keeps the original launch look.
+Choose a **Theme** in Studio. **Poster** uses an editorial layout. **Trading card** gives each persona woodblock animal art and uses your strongest stat as its special ability. **Receipt** prints per-agent line items, cache savings as a discount, and your persona as the cashier stamp. **Terminal / CRT** renders the card as a phosphor-green terminal with a `$ agentyear --year 2026` prompt, scanlines, block-bar evidence and agent-mix meters. **Boring v0** keeps the original launch look.
 
 <p align="center">
   <img alt="Sample Multi-Agent Conductor trading card with an octopus and the Sampler ability" src="docs/assets/card-trading-card.png" width="350">

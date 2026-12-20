@@ -209,7 +209,7 @@ describe.skipIf(browser === null)("landing page", () => {
       }
       expect(drawn.size).toBe(PERSONA_IDS.length);
 
-      for (const theme of ["Poster", "Receipt", "Boring v0", "Trading card"]) {
+      for (const theme of ["Poster", "Receipt", "Boring v0", "Trading card", "Terminal / CRT"]) {
         await page.getByRole("radio", { name: theme }).check();
         await expect.poll(label).toContain(`${theme} theme`);
       }

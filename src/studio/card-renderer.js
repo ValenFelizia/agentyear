@@ -54,6 +54,22 @@ const CardRenderer = (function () {
           heroTechS: { size: 204, weight: 600, spacing: -204 * 0.055, lineHeight: 204 * 0.88 },
           prose: { family: "display", weight: 400 },
         },
+        terminal: {
+          families: {
+            sans: '"Geist Mono", ui-monospace, monospace',
+            mono: '"Geist Mono", ui-monospace, monospace',
+            display: '"Geist Mono", ui-monospace, monospace',
+          },
+          upperTitles: true,
+          eyebrowGap: 8,
+          titleH: { max: 44, min: 28, weight: 500, family: "mono", spacingEm: 0, lineHeightEm: 1.1 },
+          titleS: { size: 72, weight: 500, family: "mono", lineHeight: 72 * 1.1 },
+          heroH: { size: 92, weight: 500, family: "mono", lineHeight: 92 * 1.12 },
+          heroS: { size: 156, weight: 500, family: "mono", lineHeight: 156 * 1.14 },
+          heroTechH: { size: 92, weight: 500, family: "mono", lineHeight: 92 * 1.12 },
+          heroTechS: { size: 156, weight: 500, family: "mono", lineHeight: 156 * 1.14 },
+          prose: { family: "mono", weight: 400 },
+        },
       };
       // Swapped by renderCard for the active theme; the draw functions read these.
       let TYPE = TYPE_THEMES.poster;
@@ -3063,6 +3079,750 @@ const CardRenderer = (function () {
         ctx.restore();
       }
 
+      // ---------- terminal / crt theme ----------
+
+      const TERM = {
+        bg: "#060b07",
+        panel: "#09120b",
+        primary: "#44ff77",
+        bright: "#7dff9e",
+        dim: "#1f8f47",
+        mid: "#2bb35a",
+        faint: "#0c2014",
+        track: "#0a1b10",
+        rule: "#143d24",
+        amber: "#ffb84d",
+      };
+      const TERM_MIX_SHADES = [TERM.bright, TERM.primary, TERM.mid, TERM.amber];
+      const H_TERM = {
+        section: 11, axis: 9.5, axisGap: 6, barH: 104, barGap: 3, blockH: 5, blockGap: 2, maxBarW: 44,
+        gridCellH: 10, gridCellGap: 3, gridCellMaxW: 12,
+        modelFont: 11.5, modelMin: 8, modelPctW: 38,
+        mixFont: 12, mixGap: 5, mixHeadGap: 8, mixBarH: 12, mixBarGap: 10, mixSegGap: 3, mixSwatch: 9, mixSwatchGap: 8,
+        statsKey: 12, statsVal: 13.5, statsPad: 5,
+        modelsFont: 11.5, modelsRowGap: 5, modelsHeadGap: 8,
+      };
+      const S_TERM = {
+        section: 19, axis: 14, axisGap: 10, barH: 150, barGap: 5, blockH: 8, blockGap: 3, maxBarW: 72,
+        gridCellH: 14, gridCellGap: 4, gridCellMaxW: 22,
+        modelFont: 20, modelMin: 12, modelPctW: 72,
+        mixFont: 21, mixGap: 10, mixHeadGap: 14, mixBarH: 22, mixBarGap: 16, mixSegGap: 5, mixSwatch: 16, mixSwatchGap: 14,
+        modelsFont: 21, modelsRowGap: 8, modelsHeadGap: 10,
+      };
+
+      function termRule(ctx, x, y, w, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, w, 1);
+      }
+      function drawTermBackdrop(ctx, w, h) {
+        ctx.fillStyle = TERM.bg;
+        ctx.fillRect(0, 0, w, h);
+        const cx = w / 2, cy = h * 0.44;
+        const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.72);
+        glow.addColorStop(0, "rgba(38, 165, 86, 0.12)");
+        glow.addColorStop(0.55, "rgba(16, 80, 40, 0.04)");
+        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(w, 0);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      function drawTermScanlines(ctx, w, h, spacing) {
+        ctx.save();
+        ctx.fillStyle = "rgba(0, 0, 0, 0.16)";
+        for (let y = 0; y < h; y += spacing) ctx.fillRect(0, y, w, 1);
+        const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.36, w / 2, h / 2, Math.max(w, h) * 0.74);
+        vg.addColorStop(0, "rgba(0, 0, 0, 0)");
+        vg.addColorStop(1, "rgba(0, 0, 0, 0.55)");
+        ctx.fillStyle = vg;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(w, 0);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      function drawTermFrame(ctx, w, h, chromeH, s) {
+        const x = s.frameX, y = s.frameY, fw = s.frameW, fh = s.frameH;
+        const line = s.frameLine;
+        // Bezel: dim phosphor outline, bright corner brackets, and a slightly raised shell bar.
+        ctx.fillStyle = TERM.dim;
+        ctx.fillRect(x, y, fw, line);
+        ctx.fillRect(x, y + fh - line, fw, line);
+        ctx.fillRect(x, y, line, fh);
+        ctx.fillRect(x + fw - line, y, line, fh);
+        ctx.fillStyle = TERM.panel;
+        ctx.fillRect(x + line, y + line, fw - line * 2, chromeH);
+        ctx.fillStyle = TERM.rule;
+        ctx.fillRect(x + line, y + line + chromeH, fw - line * 2, 1);
+        const c = s.corner, t = Math.max(2, line * 2);
+        ctx.fillStyle = TERM.primary;
+        [[x, y, 1, 1], [x + fw, y, -1, 1], [x, y + fh, 1, -1], [x + fw, y + fh, -1, -1]].forEach(function (b) {
+          ctx.fillRect(b[2] > 0 ? b[0] : b[0] - c, b[3] > 0 ? b[1] : b[1] - t, c, t);
+          ctx.fillRect(b[2] > 0 ? b[0] : b[0] - t, b[3] > 0 ? b[1] : b[1] - c, t, c);
+        });
+        const dot = s.chromeDot;
+        [TERM.primary, TERM.amber, TERM.dim].forEach(function (color, i) {
+          ctx.fillStyle = color;
+          ctx.fillRect(x + s.chromePad + i * (dot + s.chromeDotGap), y + line + (chromeH - dot) / 2, dot, dot);
+        });
+        const titleO = { size: s.chromeFont, family: "mono", weight: 500, color: TERM.bright };
+        const title = "agentyear - terminal";
+        const titleTop = y + line + (chromeH - normalLineHeight(ctx, titleO)) / 2;
+        const tx = x + s.chromePad + 3 * dot + 2 * s.chromeDotGap + s.chromeFont * 0.9;
+        draw(ctx, title, tx, titleTop, titleO);
+        const rightO = Object.assign({}, titleO, { weight: 400, color: TERM.dim, align: "right" });
+        draw(ctx, "[ " + s.year + " ]", x + fw - s.chromePad, titleTop, rightO);
+      }
+      function drawTermFooter(ctx, card, x, r, bottom, s, commandO, footO) {
+        const command = "npx agentyear";
+        const cmdW = width(ctx, command, commandO);
+        const lh = normalLineHeight(ctx, commandO);
+        const top = bottom - lh;
+        const ruleY = top - s.footPad - 1;
+        termRule(ctx, x, ruleY, r - x, TERM.rule);
+        ctx.fillStyle = TERM.dim;
+        ctx.fillRect(x, ruleY - 1, s.footTick, 3);
+        const status = "[ " + card.year + " · EOF ]";
+        const statusO = { size: footO.size, family: "mono", color: TERM.dim, align: "center" };
+        const statusW = width(ctx, status, statusO);
+        const mid = (x + r) / 2;
+        const leftMax = mid - statusW / 2 - x - 20;
+        if (card.footnote) {
+          const fitted = fitLine(ctx, card.footnote, Object.assign({}, footO, { color: TERM.amber, maxWidth: leftMax }), footO.size * 0.75);
+          draw(ctx, card.footnote, x, top, Object.assign({ lineHeight: lh }, fitted));
+        } else {
+          draw(ctx, "EOF", x, top, Object.assign({ lineHeight: lh }, footO));
+        }
+        draw(ctx, status, mid, top, Object.assign({ lineHeight: lh }, statusO));
+        draw(ctx, command, r, top, Object.assign({ lineHeight: lh, align: "right" }, commandO));
+        return ruleY;
+      }
+
+      function drawTerminalMultiLegend(ctx, rightX, top, s) {
+        const o = { size: s.axis, family: "mono", weight: 500, spacing: s.axis * 0.08, color: TERM.dim };
+        const lh = normalLineHeight(ctx, o);
+        const sq = Math.round(s.axis * 0.9), sqGap = Math.round(s.axis * 0.55), itemGap = Math.round(s.axis * 1.5);
+        const items = [
+          { label: "2+ AGENTS", color: TERM.amber },
+          { label: "1 AGENT", color: TERM.dim },
+        ];
+        const totalW = items.reduce(function (acc, item, i) {
+          return acc + sq + sqGap + width(ctx, item.label, o) + (i > 0 ? itemGap : 0);
+        }, 0);
+        let cx = rightX - totalW;
+        const sy = top + (lh - sq) / 2;
+        items.forEach(function (item, i) {
+          if (i > 0) cx += itemGap;
+          ctx.fillStyle = item.color;
+          ctx.fillRect(cx, sy, sq, sq);
+          cx += sq + sqGap;
+          cx += draw(ctx, item.label, cx, top, o);
+        });
+        return totalW;
+      }
+      function terminalMultiLegendWidth(ctx, s) {
+        const o = { size: s.axis, family: "mono", weight: 500, spacing: s.axis * 0.08, color: TERM.dim };
+        const sq = Math.round(s.axis * 0.9), sqGap = Math.round(s.axis * 0.55), itemGap = Math.round(s.axis * 1.5);
+        return sq + sqGap + width(ctx, "2+ AGENTS", o) + itemGap + sq + sqGap + width(ctx, "1 AGENT", o);
+      }
+      function terminalMeter(ctx, x, y, w, h, ratio, color) {
+        const segGap = Math.max(1.5, Math.round(h * 0.28));
+        const segments = Math.max(6, Math.round(w / (h + segGap)));
+        const segW = (w - segGap * (segments - 1)) / segments;
+        const filled = ratio > 0 ? Math.max(1, Math.round(segments * Math.min(1, ratio))) : 0;
+        for (let i = 0; i < segments; i += 1) {
+          ctx.fillStyle = i < filled ? color : TERM.track;
+          ctx.fillRect(x + i * (segW + segGap), y, Math.max(1, segW), h);
+        }
+      }
+
+      const TERM_EVIDENCE = {
+        hours: function (ev) {
+          const hl = new Set(ev.highlightHours || []);
+          const values = (ev.sessionsByHour || []).slice(0, 24);
+          return { bars: { values: values, highlight: values.map(function (_, h) { return hl.has(h); }) } };
+        },
+        weekdays: function (ev) {
+          const values = (ev.activeDaysByWeekday || []).slice(0, 7);
+          return { bars: { values: values, highlight: values.map(function (_, d) { return d >= 5; }), gapScale: 5 } };
+        },
+        "longest-sessions": function (ev) {
+          const values = (ev.durationsMs || []).slice(0, 10);
+          return {
+            bars: { values: values, highlight: values.map(function (v) { return v > ev.highlightAboveMs; }), gapScale: 2 },
+            labels: values.map(function (v) { return formatActiveDuration(v) ?? ""; }),
+          };
+        },
+        "sessions-per-day": function (ev) {
+          const values = ev.activeDaysBySessionCount || [];
+          return {
+            bars: { values: values, highlight: values.map(function (_, i) { return i + 1 >= ev.highlightFrom; }), gapScale: 2 },
+            labels: values.map(function (_, i) { return i === values.length - 1 ? i + 1 + "+" : String(i + 1); }),
+          };
+        },
+        "tool-calls-per-session": function (ev) {
+          const buckets = Array.isArray(ev.buckets) ? ev.buckets : [];
+          const values = buckets.map(function (b) { return num(b.sessions); });
+          return {
+            bars: { values: values, highlight: values.map(function (_, i) { return i >= ev.highlightFromIndex; }), gapScale: buckets.length <= 4 ? 5 : 3 },
+            labels: buckets.map(function (b) { return String(b.label); }),
+          };
+        },
+        "child-runs-per-session": function (ev) {
+          const buckets = Array.isArray(ev.buckets) ? ev.buckets : [];
+          const values = buckets.map(function (b) { return num(b.sessions); });
+          return {
+            bars: { values: values, highlight: values.map(function (_, i) { return i >= ev.highlightFromIndex; }), gapScale: buckets.length <= 4 ? 5 : 3 },
+            labels: buckets.map(function (b) { return String(b.label); }),
+          };
+        },
+        "agent-models": function (ev) {
+          return { models: (ev.models || []).slice(0, 5) };
+        },
+      };
+
+      function termGridHeight(s) {
+        return 7 * s.gridCellH + 6 * s.gridCellGap;
+      }
+      function drawTerminalEvidence(ctx, ev, x, top, w, chartH, s) {
+        const axisTop = top + chartH + s.axisGap;
+        function labels(items) {
+          const o = { size: s.axis, family: "mono", color: TERM.dim };
+          items.forEach(function (it) { draw(ctx, it.text, it.x, axisTop, Object.assign({ align: it.align || "center" }, o)); });
+        }
+        function drawsBlockBars(spec) {
+          const values = spec.values;
+          const n = values.length;
+          if (n === 0) return function (i) { return x + i * (w / 8); };
+          const gap = s.barGap * (spec.gapScale || 1);
+          const slotW = (w - gap * (n - 1)) / n;
+          const bw = Math.min(s.maxBarW, slotW);
+          const max = Math.max.apply(null, values.concat([0]));
+          const rows = Math.max(1, Math.floor((chartH + s.blockGap) / (s.blockH + s.blockGap)));
+          const totalH = rows * s.blockH + (rows - 1) * s.blockGap;
+          const baseY = top + chartH - totalH;
+          const centers = [];
+          for (let i = 0; i < n; i += 1) {
+            const slotX = x + i * (slotW + gap);
+            const bx = slotX + (slotW - bw) / 2;
+            centers.push(slotX + slotW / 2);
+            for (let r = 0; r < rows; r += 1) {
+              const by = baseY + (rows - 1 - r) * (s.blockH + s.blockGap);
+              ctx.fillStyle = TERM.track;
+              ctx.fillRect(bx, by, bw, s.blockH);
+            }
+            const v = num(values[i]);
+            const filled = max > 0 && v > 0 ? Math.max(1, Math.ceil(rows * (v / max))) : 0;
+            ctx.fillStyle = spec.highlight[i] ? TERM.amber : TERM.mid;
+            for (let r = 0; r < filled; r += 1) {
+              const by = baseY + (rows - 1 - r) * (s.blockH + s.blockGap);
+              ctx.fillRect(bx, by, bw, s.blockH);
+            }
+          }
+          return function (i) { return centers[i]; };
+        }
+        if (ev.kind === "agent-models") {
+          const models = (ev.models || []).slice(0, 5);
+          const area = chartH + s.axisGap + normalLineHeight(ctx, { size: s.axis, family: "mono" });
+          const rowH = area / 5;
+          const nameW = w * 0.52;
+          const pctW = s.modelPctW;
+          const modelBase = { size: s.modelFont, family: "mono", weight: 500, color: TERM.bright };
+          const pctO = { size: s.modelFont, family: "mono", weight: 500, color: TERM.bright, align: "right" };
+          models.forEach(function (m, i) {
+            const rowTop = top + i * rowH;
+            const nameO = fitLine(ctx, m.model, Object.assign({}, modelBase, { maxWidth: nameW - 12 }), s.modelMin);
+            draw(ctx, m.model, x, rowTop, Object.assign({ lineHeight: rowH }, nameO));
+            const trackX = x + nameW;
+            const trackW = Math.max(24, w - nameW - pctW - 10);
+            const barH = Math.max(4, Math.round(Math.min(11, rowH * 0.34)));
+            terminalMeter(ctx, trackX, rowTop + (rowH - barH) / 2, trackW, barH, num(m.share), i === 0 ? TERM.amber : TERM.primary);
+            draw(ctx, fmtPct(m.share), x + w, rowTop, Object.assign({ lineHeight: rowH }, pctO));
+          });
+          return;
+        }
+        if (isGridEvidence(ev)) {
+          const multiAgent = ev.kind === "multi-agent-days";
+          const streak = ev.kind === "streak-grid";
+          const returns = ev.kind === "return-grid" ? new Set(ev.returnDayIndices || []) : null;
+          const days = multiAgent
+            ? (Array.isArray(ev.dailyAgentCounts) ? ev.dailyAgentCounts : [])
+            : (Array.isArray(ev.dailyOutputTokens) ? ev.dailyOutputTokens : []);
+          const active = multiAgent ? days.map(function (v) { return v > 0; })
+            : (ev.dailyActive || days.map(function (v) { return v !== null; }));
+          const lastDayIndex = Math.max(num(ev.lastDayIndex), active.lastIndexOf(true));
+          const offset = (new Date(Date.UTC(ev.year, 0, 1)).getUTCDay() + 6) % 7;
+          const cols = Math.max(1, Math.ceil((offset + days.length) / 7));
+          const cw = Math.min(s.gridCellMaxW, (w - s.gridCellGap * (cols - 1)) / cols);
+          const max = multiAgent ? 0 : Math.max.apply(null, days.concat([0]));
+          days.forEach(function (value, i) {
+            if (i > lastDayIndex) return;
+            const slot = offset + i;
+            const cx = x + Math.floor(slot / 7) * (cw + s.gridCellGap);
+            const cy = top + (slot % 7) * (s.gridCellH + s.gridCellGap);
+            let color = TERM.faint;
+            if (multiAgent) {
+              if (value >= 2) color = TERM.amber;
+              else if (value === 1) color = TERM.dim;
+            } else {
+              const level = max > 0 && value > 0 ? 0.15 + 0.85 * Math.sqrt(value / max) : 0;
+              if ((streak && i >= ev.streakStartIndex && i <= ev.streakEndIndex) || (returns && returns.has(i))) color = TERM.amber;
+              else if (active[i]) color = mix(TERM.primary, TERM.faint, 0.2 + level * 0.6);
+            }
+            ctx.fillStyle = color;
+            ctx.fillRect(cx, cy, cw, s.gridCellH);
+          });
+          return;
+        }
+        const printed = TERM_EVIDENCE[ev.kind](ev);
+        if (!printed || !printed.bars) return;
+        const center = drawsBlockBars(printed.bars);
+        const values = printed.bars.values;
+        if (printed.labels) {
+          labels(printed.labels.map(function (text, i) { return { text: text, x: center(i) }; }));
+        } else if (ev.kind === "hours") {
+          labels([0, 6, 12, 18, 23].filter(function (h) { return h < values.length; }).map(function (h) {
+            return { text: String(h).padStart(2, "0"), x: center(h) };
+          }));
+        } else if (ev.kind === "weekdays") {
+          labels(WEEKDAYS.map(function (d, i) { return { text: d.toUpperCase(), x: center(i) }; }));
+        } else {
+          labels(values.map(function (_, i) { return { text: String(i + 1), x: center(i) }; }));
+        }
+      }
+
+      function measureTermStatList(ctx, stats, w, s) {
+        const keyO = { size: s.statsKey, family: "mono", color: TERM.dim };
+        const valBase = { size: s.statsVal, family: "mono", weight: 500, color: TERM.bright };
+        const keyLh = normalLineHeight(ctx, keyO);
+        const rows = stats.map(function (st) {
+          const key = st[0], value = st[1];
+          const keyW = width(ctx, key, keyO);
+          const avail = w - keyW - 14;
+          let valO = valBase;
+          let single = width(ctx, value, valO) <= avail;
+          if (!single) {
+            let size = valO.size;
+            while (size > 11 && width(ctx, value, Object.assign({}, valO, { size: size })) > avail) size -= 0.5;
+            valO = Object.assign({}, valO, { size: size });
+            single = width(ctx, value, valO) <= avail;
+          }
+          let valLh = normalLineHeight(ctx, valO);
+          if (!single) {
+            let size = valBase.size;
+            while (size > 9 && width(ctx, value, Object.assign({}, valBase, { size: size })) > w) size -= 0.5;
+            valO = Object.assign({}, valBase, { size: size });
+            valLh = normalLineHeight(ctx, valO);
+            return {
+              key: key, value: value, single: false, keyW: keyW, valO: valO,
+              keyLh: keyLh, valLh: valLh,
+              height: s.statsPad * 2 + keyLh + 3 + valLh + 1,
+            };
+          }
+          return {
+            key: key, value: value, single: true, keyW: keyW, valO: valO,
+            keyLh: keyLh, valLh: valLh,
+            height: s.statsPad * 2 + Math.max(keyLh, valLh) + 1,
+          };
+        });
+        return { rows: rows, height: rows.reduce(function (sum, r) { return sum + r.height; }, 0) };
+      }
+      function drawTermStatList(ctx, plan, x, top, r, w, s) {
+        const keyO = { size: s.statsKey, family: "mono", color: TERM.dim };
+        let y = top;
+        plan.rows.forEach(function (row) {
+          if (row.single) {
+            const lineH = Math.max(row.keyLh, row.valLh);
+            const contentTop = y + s.statsPad;
+            draw(ctx, row.key, x, contentTop + (lineH - row.keyLh) / 2, Object.assign({ lineHeight: row.keyLh }, keyO));
+            const textW = width(ctx, row.value, row.valO);
+            const dotsStart = x + row.keyW + 8;
+            const dotsEnd = r - textW - 8;
+            if (dotsEnd > dotsStart + 6) {
+              ctx.fillStyle = TERM.dim;
+              const dy = contentTop + lineH / 2 - 1;
+              for (let dx = dotsStart; dx < dotsEnd; dx += 5) ctx.fillRect(dx, dy, 1.5, 1.5);
+            }
+            draw(ctx, row.value, r, contentTop + (lineH - row.valLh) / 2, Object.assign({ lineHeight: row.valLh, align: "right" }, row.valO));
+          } else {
+            draw(ctx, row.key, x, y + s.statsPad, Object.assign({ lineHeight: row.keyLh }, keyO));
+            draw(ctx, row.value, r, y + s.statsPad + row.keyLh + 3, Object.assign({ lineHeight: row.valLh, align: "right" }, row.valO));
+          }
+          y += row.height;
+          termRule(ctx, x, y - 1, w, TERM.rule);
+        });
+        return plan.height;
+      }
+      function measureTermStatsGrid(ctx, stats, w, cellGap) {
+        const keyO = { size: 17, family: "mono", color: TERM.dim };
+        const valBase = { size: 34, family: "mono", weight: 500, color: TERM.bright };
+        const keyLh = normalLineHeight(ctx, keyO);
+        const valLhBase = normalLineHeight(ctx, valBase);
+        const cellW = (w - cellGap) / 2;
+        const pad = 13;
+        const rows = stats.map(function (st) {
+          const valO = fitLine(ctx, st[1], Object.assign({}, valBase, { maxWidth: cellW }), 13);
+          return { key: st[0], value: st[1], valO: valO };
+        });
+        return {
+          rows: rows, cellW: cellW, keyO: keyO, keyLh: keyLh, valBase: valBase, valLhBase: valLhBase, pad: pad,
+          rowH: pad + keyLh + 6 + valLhBase + pad + 1,
+          height: Math.ceil(stats.length / 2) * (pad + keyLh + 6 + valLhBase + pad + 1),
+        };
+      }
+      function drawTermStatsGrid(ctx, plan, x, top, w, cellGap) {
+        plan.rows.forEach(function (row, i) {
+          const cx = x + (i % 2) * (plan.cellW + cellGap);
+          const cy = top + Math.floor(i / 2) * plan.rowH;
+          draw(ctx, row.key, cx, cy + plan.pad, Object.assign({ lineHeight: plan.keyLh }, plan.keyO));
+          const valLh = normalLineHeight(ctx, row.valO);
+          const valTop = cy + plan.pad + plan.keyLh + 6 + Math.max(0, (plan.valLhBase - valLh) / 2);
+          draw(ctx, row.value, cx, valTop, Object.assign({ lineHeight: valLh, maxWidth: plan.cellW }, row.valO));
+          termRule(ctx, cx, cy + plan.rowH - 1, plan.cellW, TERM.rule);
+        });
+        return plan.height;
+      }
+      function termMixMetrics(ctx, card, w, s) {
+        const headLh = normalLineHeight(ctx, { size: s.section, family: "mono", weight: 500 });
+        const rowLh = normalLineHeight(ctx, { size: s.mixFont, family: "mono" });
+        const n = card.mix.length;
+        const legendH = n === 0 ? 0 : n * rowLh + (n - 1) * s.mixGap;
+        return {
+          headLh: headLh, rowLh: rowLh, legendH: legendH,
+          height: headLh + s.mixHeadGap + s.mixBarH + (legendH > 0 ? s.mixBarGap + legendH : 0),
+        };
+      }
+      function drawTermMix(ctx, card, x, top, w, s, plan) {
+        const headO = { size: s.section, family: "mono", weight: 500, color: TERM.mid };
+        draw(ctx, "> AGENT MIX", x, top, Object.assign({ lineHeight: plan.headLh }, headO));
+        const count = card.agentCount + (card.agentCount === 1 ? " AGENT" : " AGENTS");
+        draw(ctx, count, x + w, top, Object.assign({}, headO, { lineHeight: plan.headLh, color: TERM.dim, align: "right" }));
+        const barTop = top + plan.headLh + s.mixHeadGap;
+        ctx.fillStyle = TERM.track;
+        ctx.fillRect(x, barTop, w, s.mixBarH);
+        const n = card.mix.length;
+        const gap = n > 1 ? s.mixSegGap : 0;
+        const usable = w - gap * Math.max(0, n - 1);
+        let cx = x;
+        card.mix.forEach(function (m, i) {
+          const segW = Math.max(0, num(m.share) * usable);
+          if (segW <= 0) return;
+          ctx.fillStyle = TERM_MIX_SHADES[i % TERM_MIX_SHADES.length];
+          ctx.fillRect(cx, barTop, Math.max(1.5, segW), s.mixBarH);
+          cx += segW + gap;
+        });
+        if (plan.legendH > 0) {
+          const legendTop = barTop + s.mixBarH + s.mixBarGap;
+          const rowBase = { size: s.mixFont, family: "mono", color: TERM.primary };
+          const pctO = Object.assign({}, rowBase, { weight: 500, color: TERM.bright, align: "right" });
+          card.mix.forEach(function (m, i) {
+            const rowTop = legendTop + i * (plan.rowLh + s.mixGap);
+            ctx.fillStyle = TERM_MIX_SHADES[i % TERM_MIX_SHADES.length];
+            ctx.fillRect(x, rowTop + (plan.rowLh - s.mixSwatch) / 2, s.mixSwatch, s.mixSwatch);
+            const pct = fmtPct(m.share);
+            const pctW = width(ctx, pct, pctO);
+            const labelMax = w - s.mixSwatch - s.mixSwatchGap - pctW - 12;
+            const labelO = fitLine(ctx, m.label, Object.assign({}, rowBase, { maxWidth: labelMax }), s.mixFont * 0.75);
+            draw(ctx, m.label, x + s.mixSwatch + s.mixSwatchGap, rowTop, Object.assign({ lineHeight: plan.rowLh }, labelO));
+            draw(ctx, pct, x + w, rowTop, Object.assign({ lineHeight: plan.rowLh }, pctO));
+          });
+        }
+      }
+      function termModelsMetrics(ctx, card, s) {
+        const headLh = normalLineHeight(ctx, { size: s.section, family: "mono", weight: 500 });
+        const rowLh = normalLineHeight(ctx, { size: s.modelsFont, family: "mono" });
+        const n = card.topModels.length;
+        return {
+          headLh: headLh, rowLh: rowLh,
+          rowsH: n === 0 ? 0 : n * rowLh + (n - 1) * s.modelsRowGap,
+          height: headLh + s.modelsHeadGap + (n === 0 ? 0 : n * rowLh + (n - 1) * s.modelsRowGap),
+        };
+      }
+      function drawTermModels(ctx, card, x, top, w, s, plan) {
+        const headO = { size: s.section, family: "mono", weight: 500, color: TERM.mid };
+        draw(ctx, "> TOP MODELS", x, top, Object.assign({ lineHeight: plan.headLh }, headO));
+        let y = top + plan.headLh + s.modelsHeadGap;
+        const rowBase = { size: s.modelsFont, family: "mono", color: TERM.primary };
+        const pctO = Object.assign({}, rowBase, { weight: 500, color: TERM.bright, align: "right" });
+        card.topModels.forEach(function (m, i) {
+          const idx = "[" + (i + 1) + "]";
+          const idxO = Object.assign({}, rowBase, { color: TERM.dim });
+          const idxW = draw(ctx, idx, x, y, Object.assign({ lineHeight: plan.rowLh }, idxO));
+          const pct = fmtPct(m.share);
+          const pctW = width(ctx, pct, pctO);
+          const nameMax = w - idxW - 12 - pctW - 12;
+          const nameO = fitLine(ctx, m.model, Object.assign({}, rowBase, { maxWidth: nameMax }), s.modelsFont * 0.65);
+          draw(ctx, m.model, x + idxW + 12, y, Object.assign({ lineHeight: plan.rowLh }, nameO));
+          draw(ctx, pct, x + w, y, Object.assign({ lineHeight: plan.rowLh }, pctO));
+          y += plan.rowLh + s.modelsRowGap;
+        });
+      }
+
+      function layoutTermTitle(ctx, text, maxW, s) {
+        let size = s.titleMax;
+        let lines = [];
+        for (;;) {
+          const o = { size: size, weight: 500, family: "mono" };
+          lines = wrap(ctx, text, maxW - size * 0.62, o);
+          if (lines.length <= 2 || size <= s.titleMin) break;
+          size -= 1;
+        }
+        return { o: { size: size, weight: 500, family: "mono", spacing: 0, color: TERM.bright, lineHeight: size * 1.1 }, lines: lines };
+      }
+
+      function drawTerminalHorizontal(ctx, card) {
+        const W = 1200, H = 675;
+        drawTermBackdrop(ctx, W, H);
+        drawTermFrame(ctx, W, H, 26, {
+          frameX: 24, frameY: 20, frameW: 1152, frameH: 635, frameLine: 1, corner: 12,
+          chromePad: 18, chromeDot: 7, chromeDotGap: 5, chromeFont: 11, year: card.year,
+        });
+        const X = 56, R = 1144, Wd = R - X, colW = 684, sideX = R - 340, sideW = 340;
+        const p = card.persona, ev = p.evidence;
+        const isGrid = isGridEvidence(ev);
+        const T = 58;
+        const promptO = { size: 13, family: "mono", weight: 500, color: TERM.bright };
+        const promptLh = normalLineHeight(ctx, promptO);
+        const dollarW = draw(ctx, "$", X, T, Object.assign({}, promptO, { color: TERM.amber }));
+        draw(ctx, "agentyear --year " + card.year, X + dollarW + 6, T, promptO);
+        const spanO = { size: 11, family: "mono", color: TERM.dim, align: "right" };
+        draw(ctx, card.span.toUpperCase(), R, T + 1, Object.assign({ maxWidth: 420 }, spanO));
+        const divY = T + promptLh + 6;
+        termRule(ctx, X, divY, Wd, TERM.rule);
+        const footO = { size: 11, family: "mono", color: TERM.dim };
+        const cmdO = { size: 12.5, family: "mono", weight: 500, color: TERM.bright };
+        const footRuleY = drawTermFooter(ctx, card, X, R, 636, { footPad: 12, footTick: 9 }, cmdO, footO);
+        const contentBottom = footRuleY - 16;
+        const mainTop = divY + 12;
+        ctx.fillStyle = TERM.rule;
+        ctx.fillRect(786, mainTop, 1, contentBottom - mainTop + 4);
+
+        // Left column: persona prompt, note, hero output and evidence chart.
+        const eyebrowO = { size: 11, family: "mono", weight: 500, spacing: 1.1, color: TERM.mid };
+        let y = mainTop;
+        draw(ctx, "> YOUR " + card.year + " PERSONA", X, y, eyebrowO);
+        y += normalLineHeight(ctx, eyebrowO) + 10;
+        const titleText = p.title.toUpperCase();
+        const th = TYPE.titleH;
+        let titleSize = th.max;
+        while (titleSize > th.min && width(ctx, titleText, { size: titleSize, weight: th.weight, family: th.family }) + titleSize * 0.54 + 6 > colW) titleSize -= 1;
+        const titleO = { size: titleSize, weight: th.weight, family: th.family, spacing: 0, color: TERM.bright, lineHeight: titleSize * 1.1 };
+        const titleW = draw(ctx, titleText, X, y, titleO);
+        ctx.fillStyle = TERM.primary;
+        ctx.fillRect(X + titleW + 6, y + titleSize * 0.1, titleSize * 0.46, titleSize * 0.82);
+        y += titleO.lineHeight + 12;
+        const lineO = { size: 17, family: "mono", color: TERM.primary, lineHeight: 17 * 1.32 };
+        wrapBalanced(ctx, p.line, colW, lineO).forEach(function (l) { draw(ctx, l, X, y, lineO); y += lineO.lineHeight; });
+        if (card.note) {
+          y += 10;
+          const prefix = "! ";
+          const prefixO = { size: 14, family: "mono", weight: 500, color: TERM.amber };
+          const prefixW = width(ctx, prefix, prefixO);
+          const noteO = { size: 14, family: "mono", color: TERM.amber, lineHeight: 19 };
+          wrapBalanced(ctx, card.note, colW - prefixW, noteO).forEach(function (l, i) {
+            if (i === 0) draw(ctx, prefix, X, y, prefixO);
+            draw(ctx, l, X + prefixW, y, noteO);
+            y += noteO.lineHeight;
+          });
+        }
+
+        const labelO = { size: 11, family: "mono", weight: 500, spacing: 0.8, color: TERM.mid };
+        const labelLh = normalLineHeight(ctx, labelO);
+        const axisLh = normalLineHeight(ctx, { size: H_TERM.axis, family: "mono" });
+        const evHeight = isGrid ? termGridHeight(H_TERM) : H_TERM.barH + H_TERM.axisGap + axisLh;
+        const evLabelTop = contentBottom - (labelLh + 9 + evHeight);
+        const chartTop = evLabelTop + labelLh + 9;
+        const isMultiAgent = ev.kind === "multi-agent-days";
+        const legendW = isMultiAgent ? terminalMultiLegendWidth(ctx, H_TERM) : 0;
+        draw(ctx, evidenceTitle(ev, card.year).toUpperCase(), X, evLabelTop, Object.assign({}, labelO, {
+          maxWidth: colW - (legendW > 0 ? legendW + 16 : 0),
+        }));
+        if (isMultiAgent) drawTerminalMultiLegend(ctx, X + colW, evLabelTop, H_TERM);
+
+        const captionO = { size: 12.5, family: "mono", color: TERM.dim };
+        const caption = "output tokens written by your agents";
+        const captionH = normalLineHeight(ctx, captionO);
+        const heroRoom = evLabelTop - 14 - y;
+        const heroBase = TYPE.heroH;
+        let heroO = null;
+        [1, 0.9, 0.8, 0.7, 0.6, 0.5].some(function (k) {
+          const o = Object.assign({}, heroBase, { size: heroBase.size * k, lineHeight: heroBase.lineHeight * k, color: TERM.bright });
+          if (18 + o.lineHeight + 8 + captionH <= heroRoom) { heroO = o; return true; }
+          return false;
+        });
+        if (!heroO) heroO = Object.assign({}, heroBase, { size: heroBase.size * 0.5, lineHeight: heroBase.lineHeight * 0.5, color: TERM.bright });
+        y += 18;
+        draw(ctx, card.hero, X, y, heroO);
+        y += heroO.lineHeight + 8;
+        draw(ctx, caption, X, y, captionO);
+        drawTerminalEvidence(ctx, ev, X, chartTop, colW, H_TERM.barH, H_TERM);
+
+        // Right column: stats, agent mix, and top models where the persona carries them.
+        let sy = mainTop;
+        const headO = { size: H_TERM.section, family: "mono", weight: 500, color: TERM.mid };
+        draw(ctx, "> STATS", sideX, sy, headO);
+        sy += normalLineHeight(ctx, headO) + 8;
+        const statPlan = measureTermStatList(ctx, card.stats, sideW, H_TERM);
+        sy += drawTermStatList(ctx, statPlan, sideX, sy, R, sideW, H_TERM);
+        const mixPlan = termMixMetrics(ctx, card, sideW, H_TERM);
+        sy += 20;
+        drawTermMix(ctx, card, sideX, sy, sideW, H_TERM, mixPlan);
+        sy += mixPlan.height;
+        if (p.id === "multi-agent-conductor" && card.topModels.length > 0) {
+          const modelsPlan = termModelsMetrics(ctx, card, H_TERM);
+          if (sy + 16 + modelsPlan.height <= contentBottom + 4) {
+            sy += 16;
+            drawTermModels(ctx, card, sideX, sy, sideW, H_TERM, modelsPlan);
+          }
+        }
+        drawTermScanlines(ctx, W, H, 3);
+      }
+
+      function drawTerminalStory(ctx, card) {
+        const W = 1080, H = 1920;
+        drawTermBackdrop(ctx, W, H);
+        drawTermFrame(ctx, W, H, 46, {
+          frameX: 40, frameY: 34, frameW: 1000, frameH: 1852, frameLine: 1.5, corner: 20,
+          chromePad: 32, chromeDot: 12, chromeDotGap: 8, chromeFont: 17, year: card.year,
+        });
+        const X = 84, R = 996, w = R - X;
+        const p = card.persona, ev = p.evidence;
+        const isGrid = isGridEvidence(ev);
+        const T = 108;
+        const promptO = { size: 22, family: "mono", weight: 500, color: TERM.bright };
+        const promptLh = normalLineHeight(ctx, promptO);
+        const dollarW = draw(ctx, "$", X, T, Object.assign({}, promptO, { color: TERM.amber }));
+        draw(ctx, "agentyear --year " + card.year, X + dollarW + 12, T, promptO);
+        const spanO = { size: 17, family: "mono", color: TERM.dim, align: "right" };
+        draw(ctx, card.span.toUpperCase(), R, T + 2, Object.assign({ maxWidth: 440 }, spanO));
+        const divY = T + promptLh + 12;
+        termRule(ctx, X, divY, w, TERM.rule);
+        const footO = { size: 18, family: "mono", color: TERM.dim };
+        const cmdO = { size: 24, family: "mono", weight: 500, color: TERM.bright };
+        const footRuleY = drawTermFooter(ctx, card, X, R, 1850, { footPad: 22, footTick: 14 }, cmdO, footO);
+        const contentBottom = footRuleY - 30;
+        const topY = divY + 22;
+
+        const eyebrowO = { size: 20, family: "mono", weight: 500, spacing: 2, color: TERM.mid };
+        const eyebrowLh = normalLineHeight(ctx, eyebrowO);
+        const titleBlock = layoutTermTitle(ctx, p.title.toUpperCase(), w, { titleMax: 74, titleMin: 44 });
+        const titleH = titleBlock.lines.length * titleBlock.o.lineHeight;
+        const lineO = { size: 25, family: "mono", color: TERM.primary, lineHeight: 25 * 1.32 };
+        const lineLines = wrapBalanced(ctx, p.line, w, lineO);
+        const lineH = lineLines.length * lineO.lineHeight;
+        let noteO = { size: 23, family: "mono", color: TERM.amber, lineHeight: 30 };
+        const notePrefix = "! ";
+        const notePrefixO = { size: 22, family: "mono", weight: 500, color: TERM.amber };
+        const notePrefixW = width(ctx, notePrefix, notePrefixO);
+        let noteLines = [];
+        if (card.note) {
+          for (let size = 23; size >= 17; size -= 1) {
+            noteO = { size: size, family: "mono", color: TERM.amber, lineHeight: size * 1.3 };
+            noteLines = wrapBalanced(ctx, card.note, w - notePrefixW, noteO);
+            if (noteLines.length <= 2) break;
+          }
+        }
+        const noteBlockH = card.note ? 18 + noteLines.length * noteO.lineHeight : 0;
+        const headH = eyebrowLh + 10 + titleH + 14 + lineH + noteBlockH;
+        const captionO = { size: 24, family: "mono", color: TERM.dim };
+        const caption = "output tokens written by your agents";
+        const captionLh = normalLineHeight(ctx, captionO);
+        const heroBase = TYPE.heroS;
+        const statsPlan = measureTermStatsGrid(ctx, card.stats, w, 48);
+        const statsH = statsPlan.height;
+        const labelO = { size: S_TERM.section, family: "mono", weight: 500, spacing: 1.2, color: TERM.mid };
+        const labelLh = normalLineHeight(ctx, labelO);
+        const axisLh = normalLineHeight(ctx, { size: S_TERM.axis, family: "mono" });
+        const evBlockH = isGrid ? termGridHeight(S_TERM) : S_TERM.barH + S_TERM.axisGap + axisLh;
+        const evH = labelLh + 12 + evBlockH;
+        const mixPlan = termMixMetrics(ctx, card, w, S_TERM);
+        const mixH = mixPlan.height;
+        const hasModels = p.id === "multi-agent-conductor" && card.topModels.length > 0;
+        const modelsPlan = hasModels ? termModelsMetrics(ctx, card, S_TERM) : null;
+        const modelsH = modelsPlan ? modelsPlan.height : 0;
+        const available = contentBottom - topY;
+        const gapCount = hasModels ? 5 : 4;
+        const layouts = [];
+        [1, 0.9, 0.8, 0.7, 0.6].forEach(function (heroScale) {
+          [1, 0.82, 0.66].forEach(function (gScale) {
+            const heroO = Object.assign({}, heroBase, {
+              size: heroBase.size * heroScale,
+              lineHeight: heroBase.lineHeight * heroScale,
+              color: TERM.bright,
+            });
+            const gaps = {
+              headHero: Math.round(26 * gScale), heroStats: Math.round(30 * gScale),
+              statsEv: Math.round(34 * gScale), evMix: Math.round(32 * gScale), mixModels: Math.round(24 * gScale),
+            };
+            const heroH = heroO.lineHeight + 12 + captionLh;
+            const fixed = headH + heroH + statsH + evH + mixH + modelsH +
+              gaps.headHero + gaps.heroStats + gaps.statsEv + gaps.evMix + (hasModels ? gaps.mixModels : 0);
+            layouts.push({ heroO: heroO, gaps: gaps, fixed: fixed, leftover: available - fixed });
+          });
+        });
+        let L = layouts.find(function (l) { return l.leftover >= 0; }) || layouts[layouts.length - 1];
+        const extra = Math.max(0, L.leftover) / gapCount;
+        const gaps = {
+          headHero: L.gaps.headHero + extra, heroStats: L.gaps.heroStats + extra,
+          statsEv: L.gaps.statsEv + extra, evMix: L.gaps.evMix + extra,
+          mixModels: L.gaps.mixModels + (hasModels ? extra : 0),
+        };
+
+        let y = topY;
+        draw(ctx, "> YOUR " + card.year + " PERSONA", X, y, eyebrowO);
+        y += eyebrowLh + 10;
+        let lastTitleTop = y;
+        titleBlock.lines.forEach(function (l) {
+          lastTitleTop = y;
+          draw(ctx, l, X, y, titleBlock.o);
+          y += titleBlock.o.lineHeight;
+        });
+        const lastTitle = titleBlock.lines[titleBlock.lines.length - 1] || "";
+        const lastTitleW = width(ctx, lastTitle, titleBlock.o);
+        ctx.fillStyle = TERM.primary;
+        ctx.fillRect(X + lastTitleW + titleBlock.o.size * 0.16, lastTitleTop + titleBlock.o.size * 0.1, titleBlock.o.size * 0.42, titleBlock.o.size * 0.82);
+        y += 14;
+        lineLines.forEach(function (l) { draw(ctx, l, X, y, lineO); y += lineO.lineHeight; });
+        if (card.note) {
+          y += 18;
+          noteLines.forEach(function (l, i) {
+            if (i === 0) draw(ctx, notePrefix, X, y, notePrefixO);
+            draw(ctx, l, X + notePrefixW, y, noteO);
+            y += noteO.lineHeight;
+          });
+        }
+        y += gaps.headHero;
+        draw(ctx, card.hero, X, y, L.heroO);
+        y += L.heroO.lineHeight + 12;
+        draw(ctx, caption, X, y, captionO);
+        y += captionLh + gaps.heroStats;
+        y += drawTermStatsGrid(ctx, statsPlan, X, y, w, 48);
+        y += gaps.statsEv;
+        const isMultiAgent = ev.kind === "multi-agent-days";
+        const legendW = isMultiAgent ? terminalMultiLegendWidth(ctx, S_TERM) : 0;
+        draw(ctx, evidenceTitle(ev, card.year).toUpperCase(), X, y, Object.assign({}, labelO, {
+          maxWidth: w - (legendW > 0 ? legendW + 20 : 0),
+        }));
+        if (isMultiAgent) drawTerminalMultiLegend(ctx, R, y + (labelLh - normalLineHeight(ctx, { size: S_TERM.axis, family: "mono" })) / 2, S_TERM);
+        y += labelLh + 12;
+        drawTerminalEvidence(ctx, ev, X, y, w, S_TERM.barH, S_TERM);
+        y += evBlockH + gaps.evMix;
+        drawTermMix(ctx, card, X, y, w, S_TERM, mixPlan);
+        y += mixH;
+        if (hasModels && modelsPlan) {
+          y += gaps.mixModels;
+          drawTermModels(ctx, card, X, y, w, S_TERM, modelsPlan);
+        }
+        drawTermScanlines(ctx, W, H, 4);
+      }
+
       // The legend has room for four rows. Past that, the smallest agents fold into one
       // "N others" row so the donut always closes at 100% and matches the agent count.
       const MIX_ROWS = 4;
@@ -3109,6 +3869,12 @@ const CardRenderer = (function () {
           file: "-trading-card",
           type: TYPE_THEMES.poster,
           views: { persona: { horizontal: drawTradingHorizontal, story: drawTradingStory } },
+        },
+        terminal: {
+          label: "Terminal / CRT",
+          file: "-terminal",
+          type: TYPE_THEMES.terminal,
+          views: { persona: { horizontal: drawTerminalHorizontal, story: drawTerminalStory } },
         },
         "boring-v0": {
           label: "Boring v0",

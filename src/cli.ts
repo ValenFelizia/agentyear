@@ -124,7 +124,7 @@ const USAGE_TEXT = [
   "                     A file printed by `agentyear collect`; repeat per machine, - reads stdin",
   "      --view <persona|numbers|api-cost>   Card view (default persona)",
   "      --format <horizontal|story>         Card format (default horizontal)",
-  "      --theme <poster|receipt|trading-card|boring-v0>",
+  "      --theme <poster|receipt|trading-card|terminal|boring-v0>",
   "                     Card theme (default poster)",
   "      --hide-usd     Leave dollar amounts off the card and the printed summary",
   "      --hide-private-names",

@@ -1967,6 +1967,22 @@
             ],
           );
         }
+        if (activeTheme() === "terminal") {
+          return [
+            ["Persona", card.persona.title],
+            ["Persona line", card.persona.line],
+          ].concat(card.note ? [["Note", card.note]] : [], [
+            ["Output tokens", card.hero],
+          ], card.stats, [
+            ["Evidence chart", evidenceTitle(card.persona.evidence, card.year)],
+            ["Agent mix", card.mix.map(function (m) { return m.label + " " + fmtPct(m.share); }).join(", ")],
+          ], card.persona.id === "multi-agent-conductor"
+            ? [["Top models", card.topModels.map(function (m) { return m.model + " " + fmtPct(m.share); }).join(", ")]]
+            : [], [
+            ["Date span", card.span],
+            ["Footer", cardFooterText(card)],
+          ]);
+        }
         return [
           ["Persona", card.persona.title],
           ["Persona line", card.persona.line],
