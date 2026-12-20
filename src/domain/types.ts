@@ -473,4 +473,6 @@ export interface RecapReport {
   readonly planSuggestions: readonly PlanSuggestion[];
   /** Null until the user confirms a paid plan and the usage has an API estimate. */
   readonly subscriptionRoi: SubscriptionRoi | null;
+  /** Present only when the report was built from bundled sample data (`--demo`). */
+  readonly demo?: true;
 }

@@ -72,6 +72,7 @@ export interface AggregateRecapOptions {
   readonly topToolsLimit?: number | undefined;
   readonly planSignals?: PlanSignals | undefined;
   readonly confirmedPlans?: readonly PlanEntry[] | undefined;
+  readonly demo?: true | undefined;
 }
 
 export interface StreakSummary {
@@ -831,6 +832,7 @@ export function aggregateRecap(options: AggregateRecapOptions): RecapReport {
     hasPartialCoverage,
     planSuggestions: detectPlanSuggestions(byMonth, options.planSignals ?? {}),
     subscriptionRoi: computeSubscriptionRoi(options.confirmedPlans ?? [], byMonth, costUsd),
+    ...(options.demo === true ? { demo: true as const } : {}),
   };
   const notes = deriveNotes({ report, datedDailyTokens, activityByDay });
   return { ...report, notes, selectedNote: selectNote(notes, persona.id) };

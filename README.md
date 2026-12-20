@@ -40,6 +40,7 @@ npx agentyear
 Use [Node 22.15+](https://nodejs.org) or run `bunx agentyear` with Bun. No native compilation (`node-gyp`-free) on macOS, Linux, or Windows.
 
 - Run `npx agentyear --no-open` for a terminal preview with no file writes or server.
+- Run `npx agentyear --demo` to try the full summary, Wrapped, Guess your year, cards, and Export Reel on bundled sample data without reading or writing local history. Demo defaults to the 2026 sample year; add `--year YYYY` to generate the sample for another year.
 - Try the [live preview](https://valenfelizia.github.io/agentyear/) for sample Wrapped stats, Guess your year, and the 12-persona card studio.
 - See [what each command touches](AUDIT.md#what-each-command-touches) or [give your coding agent the audit prompt](#check-it-yourself).
 
@@ -178,6 +179,8 @@ npx agentyear --no-open # Terminal only, no writes
 npx agentyear --json # Full report as JSON
 npx agentyear --guess night,claude-opus-5-5,claude # Guess (time, model ID or family, agent)
 npx agentyear --hide-private-names # Alias unrecognized model and tool names
+npx agentyear --demo # Full experience on bundled sample data (year 2026)
+npx agentyear --demo --year 2025 # Generate the sample for another year
 
 npx agentyear keep # Hook + numbers-only ledger
 npx agentyear keep --dry-run # Preview changes, no writes
@@ -191,7 +194,7 @@ npx agentyear quota # Estimated API value of a full Codex quota week
 npx agentyear quota --json # Same estimate as JSON
 ```
 
-See [collect and render examples](#one-recap-from-several-machines).
+See [collect and render examples](#one-recap-from-several-machines). `--demo` only works with the default recap command; combining it with `keep`, `snapshot`, `quota`, `collect`, or `render` exits with code 2.
 
 <details>
 <summary>JSON report schema</summary>

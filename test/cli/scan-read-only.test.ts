@@ -62,6 +62,8 @@ it.skipIf(!existsSync(BUILT_CLI)).each([
   { args: ["--no-open", "--year", "2026"], prints: "Output tokens" },
   { args: ["--json", "--year", "2026"], prints: '"sessionCount"' },
   { args: ["quota"], prints: "weekly quota" },
+  { args: ["--demo", "--no-open"], prints: "Demo data" },
+  { args: ["--demo", "--json"], prints: '"demo": true' },
 ])(
   "$args prints its report and leaves every file as it was",
   async ({ args, prints }) => {
