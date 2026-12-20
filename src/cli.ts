@@ -11,6 +11,7 @@ import { listCheckedAdapterLocations } from "./adapters/locations.js";
 import { scanAllAdapters, scanCodexQuota } from "./adapters/registry.js";
 import { startProgress } from "./terminal/progress.js";
 import { aggregateRecap } from "./domain/aggregate.js";
+import { createDemoReport, DEMO_YEAR } from "./domain/demo.js";
 import { parseGuess, type QuizGuess } from "./domain/quiz.js";
 import { buildQuotaReport } from "./domain/quota.js";
 import { hidePrivateNames } from "./domain/privateNames.js";
@@ -20,7 +21,7 @@ import {
   MIN_TARGET_YEAR as MIN_YEAR,
   resolveTargetYear,
 } from "./domain/normalize.js";
-import { PROVIDER_IDS } from "./domain/types.js";
+import { PROVIDER_IDS, type RecapReport } from "./domain/types.js";
 import { collectActivityByDay } from "./domain/sessionRuns.js";
 import {
   planKeepChanges,
@@ -65,6 +66,7 @@ export { sanitizeWarning };
 
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60_000;
 const EXIT_CONFIRMATION_REQUIRED = 2;
+const EXIT_INVALID_USAGE = 2;
 
 const GUESS_AGENTS = PROVIDER_IDS.join(", ").replace(/(.{1,48},) (?=.{12})/g, "$1\n                     ");
 
@@ -83,6 +85,10 @@ const USAGE_TEXT = [
   "  -y, --year <YYYY>  Target recap year (defaults to previous year in January)",
   "      --json         Print RecapReport JSON to stdout and exit",
   "      --no-open      Print terminal summary without starting browser studio",
+  "      --demo         Run on bundled sample data instead of local history. Reads and",
+  "                     writes no agent history, ledger, or plans; defaults to sample",
+  "                     year 2026, or generates the sample year for --year. Cannot be",
+  "                     combined with keep, snapshot, quota, collect, or render",
   "      --guess <time,model,agent>",
   "                     Bet before the reveal. Three comma-separated values:",
   "                     time (morning, afternoon, evening, night), model (opus,",
@@ -158,6 +164,7 @@ export interface ParsedCliArgs {
   readonly year: number | undefined;
   readonly json: boolean;
   readonly noOpen: boolean;
+  readonly demo: boolean;
   readonly hidePrivateNames: boolean;
   readonly dryRun: boolean;
   readonly yes: boolean;
@@ -234,6 +241,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           "no-hook": { type: "boolean", default: false },
           "raise-retention": { type: "boolean", default: false },
           uninstall: { type: "boolean", default: false },
+          demo: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -246,6 +254,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         options: {
           quiet: { type: "boolean", short: "q", default: false },
           year: { type: "string", short: "y" },
+          demo: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -257,6 +266,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         allowPositionals: false,
         options: {
           json: { type: "boolean", default: false },
+          demo: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -269,6 +279,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         options: {
           year: { type: "string", short: "y" },
           "hide-private-names": { type: "boolean", default: false },
+          demo: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -287,6 +298,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           "hide-private-names": { type: "boolean", default: false },
           out: { type: "string" },
           year: { type: "string", short: "y" },
+          demo: { type: "boolean", default: false },
           help: { type: "boolean", short: "h", default: false },
           version: { type: "boolean", short: "v", default: false },
         },
@@ -300,6 +312,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           year: { type: "string", short: "y" },
           json: { type: "boolean", default: false },
           "no-open": { type: "boolean", default: false },
+          demo: { type: "boolean", default: false },
           "hide-private-names": { type: "boolean", default: false },
           guess: { type: "string" },
           help: { type: "boolean", short: "h", default: false },
@@ -322,6 +335,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     year,
     json: Boolean(parsed.values["json"]),
     noOpen: Boolean(parsed.values["no-open"]),
+    demo: Boolean(parsed.values["demo"]),
     hidePrivateNames: Boolean(parsed.values["hide-private-names"]),
     dryRun: Boolean(parsed.values["dry-run"]),
     yes: Boolean(parsed.values["yes"]),
@@ -563,6 +577,13 @@ async function runCommand(
     return 0;
   }
 
+  if (parsed.demo && parsed.command !== "recap") {
+    stderr(
+      `agentyear: --demo only works with the default recap command, not \`${parsed.command}\`. Run \`agentyear --demo\` for a sample recap.\n`,
+    );
+    return EXIT_INVALID_USAGE;
+  }
+
   if (parsed.command === "snapshot") {
     const result = await runSnapshot({
       env,
@@ -697,58 +718,69 @@ async function runCommand(
     return 0;
   }
 
-  const targetYear = resolveTargetYear(now, parsed.year, hostTimeZone);
+  const targetYear = parsed.demo
+    ? (parsed.year ?? DEMO_YEAR)
+    : resolveTargetYear(now, parsed.year, hostTimeZone);
   const agentyearHome = resolveAgentyearHome(env, homeDir);
-  const stopProgress = isTTY && !parsed.json && parsed.command === "recap" ? startProgress(stderr) : () => {};
-  const machine = parsed.command === "collect" ? await getMachineIdentity(env, homeDir) : null;
-  let hostId: string;
-  let scanned: Awaited<ReturnType<typeof scanAllAdapters>>;
-  try {
-    ({ hostId, scanned } = await scanLocalYear({
-      env, homeDir, hostTimeZone, agentyearHome, year: targetYear, machineHostId: machine?.hostId ?? null,
-    }));
-  } finally {
-    stopProgress();
-  }
+  let report: RecapReport;
+  let warnings: readonly string[] = [];
+  let hostId = "";
+  let plansFile: string | undefined;
+  if (parsed.demo) {
+    const demoReport: RecapReport = { ...createDemoReport({ year: targetYear }), demo: true };
+    report = parsed.hidePrivateNames ? hidePrivateNames(demoReport) : demoReport;
+  } else {
+    const stopProgress = isTTY && !parsed.json && parsed.command === "recap" ? startProgress(stderr) : () => {};
+    const machine = parsed.command === "collect" ? await getMachineIdentity(env, homeDir) : null;
+    let scanned: Awaited<ReturnType<typeof scanAllAdapters>>;
+    try {
+      ({ hostId, scanned } = await scanLocalYear({
+        env, homeDir, hostTimeZone, agentyearHome, year: targetYear, machineHostId: machine?.hostId ?? null,
+      }));
+    } finally {
+      stopProgress();
+    }
 
-  if (machine !== null) {
-    return runCollect({
-      stdout,
-      writeWarnings: (warnings) => writeWarnings(warnings, homeDir, stderr),
-      machine,
-      hostTimeZone,
+    if (machine !== null) {
+      return runCollect({
+        stdout,
+        writeWarnings: (found) => writeWarnings(found, homeDir, stderr),
+        machine,
+        hostTimeZone,
+        year: targetYear,
+        now,
+        scanned,
+        hidePrivateNames: parsed.hidePrivateNames,
+      });
+    }
+
+    plansFile = plansConfigFile(agentyearHome);
+    const [claudeSubscription, confirmedPlans] = await Promise.all([
+      readClaudeSubscription(env, homeDir, hostTimeZone),
+      readConfirmedPlans(plansFile).catch(() => null),
+    ]);
+    const aggregated = aggregateRecap({
       year: targetYear,
-      now,
-      scanned,
-      hidePrivateNames: parsed.hidePrivateNames,
+      hostTimeZone,
+      sessions: scanned.sessions,
+      coverage: scanned.coverage,
+      generatedAtUtc: now.toISOString(),
+      planSignals: { codexPlanTypes: scanned.codexPlanTypes, claudeSubscription },
+      confirmedPlans: confirmedPlans ?? [],
     });
+    report = parsed.hidePrivateNames ? hidePrivateNames(aggregated) : aggregated;
+    warnings = scanned.warnings;
   }
-
-  const plansFile = plansConfigFile(agentyearHome);
-  const [claudeSubscription, confirmedPlans] = await Promise.all([
-    readClaudeSubscription(env, homeDir, hostTimeZone),
-    readConfirmedPlans(plansFile).catch(() => null),
-  ]);
-  const aggregated = aggregateRecap({
-    year: targetYear,
-    hostTimeZone,
-    sessions: scanned.sessions,
-    coverage: scanned.coverage,
-    generatedAtUtc: now.toISOString(),
-    planSignals: { codexPlanTypes: scanned.codexPlanTypes, claudeSubscription },
-    confirmedPlans: confirmedPlans ?? [],
-  });
-  const report = parsed.hidePrivateNames ? hidePrivateNames(aggregated) : aggregated;
 
   if (parsed.json) {
     stdout(`${JSON.stringify(report, null, 2)}\n`);
     return 0;
   }
 
-  writeWarnings(scanned.warnings, homeDir, stderr);
+  writeWarnings(warnings, homeDir, stderr);
 
   const useColor = isTTY && !env["NO_COLOR"];
-  if (report.activeDays === 0 && report.sessionCount === 0) {
+  if (!parsed.demo && report.activeDays === 0 && report.sessionCount === 0) {
     const [locations, availableYears] = await Promise.all([
       listCheckedAdapterLocations(env, homeDir, io.platform),
       findAvailableYears({
@@ -775,6 +807,7 @@ async function runCommand(
 
   stdout(`${renderTerminalSummary(report, { color: useColor })}\n`);
 
+  const studioPlans = plansFile === undefined ? {} : { plansFile };
   if (!parsed.noOpen) {
     if (!isTTY && keepAlive === undefined) {
       const handle = await startDetachedStudioServer({
@@ -782,7 +815,7 @@ async function runCommand(
         namesHidden: parsed.hidePrivateNames,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
         launchDir: studioLaunchDir(agentyearHome),
-        plansFile,
+        ...studioPlans,
         guess: parsed.guess,
       });
       const idleMinutes = Math.round(DEFAULT_IDLE_TIMEOUT_MS / 60_000);
@@ -804,7 +837,7 @@ async function runCommand(
         onClose: resolveServerClosed,
         guess: parsed.guess,
         launchDir: studioLaunchDir(agentyearHome),
-        plansFile,
+        ...studioPlans,
       });
       stdout(`\nStudio running at ${handle.url}\n${LINK_WORKS_ONCE}`);
       if (handle.launchFile !== null) {

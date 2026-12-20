@@ -2587,6 +2587,7 @@ const ReelExporter = (function () {
     const CR = rendererHelpers();
     return (
       "agentyear-" +
+      (resolved.report && resolved.report.demo === true ? "demo-" : "") +
       resolved.report.year +
       CR.VIEWS[resolved.view].file(resolved.period) +
       CR.THEMES[resolved.theme].file +

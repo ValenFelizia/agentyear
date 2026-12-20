@@ -24,6 +24,18 @@
     .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
     .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .brand { font-weight: 600; letter-spacing: .02em; margin-right: 8px; }
+    .demo-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px;
+      font-family: "Martian Mono", ui-monospace, monospace;
+      font-size: 10.5px; font-weight: 600; letter-spacing: .08em;
+      color: #141417; background: #e3b25a; border: 1px solid #e3b25a;
+      white-space: nowrap;
+    }
+    .demo-badge::before {
+      content: ""; width: 6px; height: 6px; border-radius: 50%; background: #c84b31;
+    }
+    .demo-badge[hidden] { display: none; }
     button {
       font: inherit; font-size: 13px; color: var(--text); background: var(--panel);
       border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer;
@@ -224,6 +236,12 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+    }
+    .wrapped-topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
     }
     .wrapped-counter {
       margin: 0;
@@ -1150,6 +1168,7 @@
     <header class="toolbar" aria-label="Recap card controls">
       <div class="group">
         <span class="brand">agentyear</span>
+        <span id="demo-badge" class="demo-badge" hidden>Demo data</span>
         <div class="seg" role="group" aria-label="Card view">
           <button id="btn-view-persona" type="button" aria-pressed="true">Persona</button>
           <button id="btn-view-numbers" type="button" aria-pressed="false">Numbers</button>
@@ -1205,7 +1224,10 @@
     <div class="wrapped-chrome">
       <nav id="wrapped-progress" class="wrapped-progress" aria-label="Wrapped progress"></nav>
       <div class="wrapped-topbar">
-        <p id="wrapped-counter" class="wrapped-counter"></p>
+        <div class="wrapped-topbar-left">
+          <p id="wrapped-counter" class="wrapped-counter"></p>
+          <span id="wrapped-demo-badge" class="demo-badge" hidden>Demo data</span>
+        </div>
         <button id="quiz-skip" class="wrapped-skip" type="button">Skip</button>
       </div>
     </div>
@@ -1240,9 +1262,14 @@
       url.searchParams.set("url", "https://github.com/ValenFelizia/agentyear");
       return url.toString();
     }
+    function sharePrefix(report) {
+      return report && report.demo === true
+        ? "Sample " + report.year + " recap from agentyear --demo: "
+        : "My " + report.year + " with AI coding agents: ";
+    }
     function buildXShareUrl(report, persona) {
       const text =
-        "My " + report.year + " with AI coding agents: " + persona.title + ". " +
+        sharePrefix(report) + persona.title + ". " +
         fmtTokens(report.totals && report.totals.outputTokens) +
         " output tokens. Get yours: npx agentyear";
       return xIntentUrl(text);
@@ -1264,7 +1291,7 @@
         cacheClause = ", " + pct + " read from cache";
       }
       const text =
-        "My " + report.year + " with AI coding agents: " +
+        sharePrefix(report) +
         fmtTokens(processed) + " tokens processed" + cacheClause +
         ". Get yours: npx agentyear";
       return xIntentUrl(text);
@@ -1853,7 +1880,7 @@
       }
 
       function exportName() {
-        return "agentyear-" + state.report.year + VIEWS[state.view].file(state.period) + THEMES[activeTheme()].file + FORMATS[state.format].file + ".png";
+        return "agentyear-" + (state.report.demo === true ? "demo-" : "") + state.report.year + VIEWS[state.view].file(state.period) + THEMES[activeTheme()].file + FORMATS[state.format].file + ".png";
       }
       function exportSize() {
         return canvas.width + "×" + canvas.height;
@@ -2858,7 +2885,12 @@
         ["btn-replay-wrapped", "btn-whats-on-card", "btn-copy-png", "btn-share-x", "btn-export-reel", "btn-download-png"].forEach(function (id) {
           document.getElementById(id).disabled = false;
         });
-        if (state.report.hasPartialCoverage) {
+        if (state.report.demo === true) {
+          document.getElementById("demo-badge").hidden = false;
+          document.getElementById("wrapped-demo-badge").hidden = false;
+          document.getElementById("note").textContent =
+            "Demo data: bundled sample sessions. No local agent history was read.";
+        } else if (state.report.hasPartialCoverage) {
           document.getElementById("note").textContent =
             "Some agent logs were already pruned. Run npx agentyear keep to preserve future sessions in your local ledger.";
         }
@@ -2988,7 +3020,10 @@
 
       document.getElementById("btn-share-x").addEventListener("click", function () {
         if (!state.report) return;
-        const apiCostText = state.view === "api-cost" && !state.hideUsd ? currentCard().shareText : null;
+        const rawApiCostText = state.view === "api-cost" && !state.hideUsd ? currentCard().shareText : null;
+        const apiCostText = rawApiCostText && state.report.demo === true
+          ? rawApiCostText.replace("My " + state.report.year + " with AI coding agents: ", sharePrefix(state.report))
+          : rawApiCostText;
         const intentUrl = apiCostText
           ? xIntentUrl(apiCostText)
           : state.view === "persona"

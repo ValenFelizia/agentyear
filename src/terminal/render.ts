@@ -187,6 +187,9 @@ export function renderTerminalSummary(
   lines.push(
     `${style.bold(style.cyan(`agentyear ${report.year}`))}  ${style.dim(spanText)}  ${style.magenta(report.persona.title)}`,
   );
+  if (report.demo === true) {
+    lines.push(`${style.bold(style.yellow("Demo data"))} ${style.dim("Bundled sample sessions; no local agent history was read.")}`);
+  }
   lines.push(style.dim(report.persona.line));
   lines.push("");
 
