@@ -3182,7 +3182,6 @@ const CardRenderer = (function () {
       }
       function drawTermFooter(ctx, card, x, r, bottom, s, commandO, footO) {
         const command = "npx agentyear";
-        const cmdW = width(ctx, command, commandO);
         const lh = normalLineHeight(ctx, commandO);
         const top = bottom - lh;
         const ruleY = top - s.footPad - 1;
@@ -3196,9 +3195,7 @@ const CardRenderer = (function () {
         const leftMax = mid - statusW / 2 - x - 20;
         if (card.footnote) {
           const fitted = fitLine(ctx, card.footnote, Object.assign({}, footO, { color: TERM.amber, maxWidth: leftMax }), footO.size * 0.75);
-          draw(ctx, card.footnote, x, top, Object.assign({ lineHeight: lh }, fitted));
-        } else {
-          draw(ctx, "EOF", x, top, Object.assign({ lineHeight: lh }, footO));
+          draw(ctx, card.footnote, x, top, Object.assign({ lineHeight: lh, maxWidth: leftMax }, fitted));
         }
         draw(ctx, status, mid, top, Object.assign({ lineHeight: lh }, statusO));
         draw(ctx, command, r, top, Object.assign({ lineHeight: lh, align: "right" }, commandO));
@@ -3282,9 +3279,6 @@ const CardRenderer = (function () {
             bars: { values: values, highlight: values.map(function (_, i) { return i >= ev.highlightFromIndex; }), gapScale: buckets.length <= 4 ? 5 : 3 },
             labels: buckets.map(function (b) { return String(b.label); }),
           };
-        },
-        "agent-models": function (ev) {
-          return { models: (ev.models || []).slice(0, 5) };
         },
       };
 
@@ -3416,9 +3410,7 @@ const CardRenderer = (function () {
           }
           let valLh = normalLineHeight(ctx, valO);
           if (!single) {
-            let size = valBase.size;
-            while (size > 9 && width(ctx, value, Object.assign({}, valBase, { size: size })) > w) size -= 0.5;
-            valO = Object.assign({}, valBase, { size: size });
+            valO = fitLine(ctx, value, Object.assign({}, valBase, { maxWidth: w }), 9);
             valLh = normalLineHeight(ctx, valO);
             return {
               key: key, value: value, single: false, keyW: keyW, valO: valO,
@@ -3453,7 +3445,7 @@ const CardRenderer = (function () {
             draw(ctx, row.value, r, contentTop + (lineH - row.valLh) / 2, Object.assign({ lineHeight: row.valLh, align: "right" }, row.valO));
           } else {
             draw(ctx, row.key, x, y + s.statsPad, Object.assign({ lineHeight: row.keyLh }, keyO));
-            draw(ctx, row.value, r, y + s.statsPad + row.keyLh + 3, Object.assign({ lineHeight: row.valLh, align: "right" }, row.valO));
+            draw(ctx, row.value, r, y + s.statsPad + row.keyLh + 3, Object.assign({ lineHeight: row.valLh, align: "right", maxWidth: w }, row.valO));
           }
           y += row.height;
           termRule(ctx, x, y - 1, w, TERM.rule);
@@ -3619,16 +3611,22 @@ const CardRenderer = (function () {
         ctx.fillRect(X + titleW + 6, y + titleSize * 0.1, titleSize * 0.46, titleSize * 0.82);
         y += titleO.lineHeight + 12;
         const lineO = { size: 17, family: "mono", color: TERM.primary, lineHeight: 17 * 1.32 };
-        wrapBalanced(ctx, p.line, colW, lineO).forEach(function (l) { draw(ctx, l, X, y, lineO); y += lineO.lineHeight; });
+        wrapBalanced(ctx, p.line, colW, lineO).forEach(function (l) {
+          const fitted = fitLine(ctx, l, Object.assign({}, lineO, { maxWidth: colW }), 10);
+          draw(ctx, l, X, y, Object.assign({ lineHeight: lineO.lineHeight, maxWidth: colW }, fitted));
+          y += lineO.lineHeight;
+        });
         if (card.note) {
           y += 10;
           const prefix = "! ";
           const prefixO = { size: 14, family: "mono", weight: 500, color: TERM.amber };
           const prefixW = width(ctx, prefix, prefixO);
           const noteO = { size: 14, family: "mono", color: TERM.amber, lineHeight: 19 };
-          wrapBalanced(ctx, card.note, colW - prefixW, noteO).forEach(function (l, i) {
+          const noteMaxW = colW - prefixW;
+          wrapBalanced(ctx, card.note, noteMaxW, noteO).forEach(function (l, i) {
             if (i === 0) draw(ctx, prefix, X, y, prefixO);
-            draw(ctx, l, X + prefixW, y, noteO);
+            const fitted = fitLine(ctx, l, Object.assign({}, noteO, { maxWidth: noteMaxW }), 9);
+            draw(ctx, l, X + prefixW, y, Object.assign({ lineHeight: noteO.lineHeight, maxWidth: noteMaxW }, fitted));
             y += noteO.lineHeight;
           });
         }
@@ -3667,20 +3665,28 @@ const CardRenderer = (function () {
         // Right column: stats, agent mix, and top models where the persona carries them.
         let sy = mainTop;
         const headO = { size: H_TERM.section, family: "mono", weight: 500, color: TERM.mid };
-        draw(ctx, "> STATS", sideX, sy, headO);
-        sy += normalLineHeight(ctx, headO) + 8;
-        const statPlan = measureTermStatList(ctx, card.stats, sideW, H_TERM);
-        sy += drawTermStatList(ctx, statPlan, sideX, sy, R, sideW, H_TERM);
+        const headH = normalLineHeight(ctx, headO) + 8;
+        const hasModels = p.id === "multi-agent-conductor" && card.topModels.length > 0;
         const mixPlan = termMixMetrics(ctx, card, sideW, H_TERM);
-        sy += 20;
+        const modelsPlan = hasModels ? termModelsMetrics(ctx, card, H_TERM) : null;
+        let sideScale = H_TERM;
+        let statPlan = measureTermStatList(ctx, card.stats, sideW, sideScale);
+        let mixGap = 20, modelsGap = 16;
+        if (modelsPlan && sy + headH + statPlan.height + mixGap + mixPlan.height + modelsGap + modelsPlan.height > contentBottom + 4) {
+          sideScale = Object.assign({}, H_TERM, { statsPad: 3 });
+          statPlan = measureTermStatList(ctx, card.stats, sideW, sideScale);
+          mixGap = 12;
+          modelsGap = 10;
+        }
+        draw(ctx, "> STATS", sideX, sy, headO);
+        sy += headH;
+        sy += drawTermStatList(ctx, statPlan, sideX, sy, R, sideW, sideScale);
+        sy += mixGap;
         drawTermMix(ctx, card, sideX, sy, sideW, H_TERM, mixPlan);
         sy += mixPlan.height;
-        if (p.id === "multi-agent-conductor" && card.topModels.length > 0) {
-          const modelsPlan = termModelsMetrics(ctx, card, H_TERM);
-          if (sy + 16 + modelsPlan.height <= contentBottom + 4) {
-            sy += 16;
-            drawTermModels(ctx, card, sideX, sy, sideW, H_TERM, modelsPlan);
-          }
+        if (modelsPlan) {
+          sy += modelsGap;
+          drawTermModels(ctx, card, sideX, sy, sideW, H_TERM, modelsPlan);
         }
         drawTermScanlines(ctx, W, H, 3);
       }
@@ -3789,12 +3795,18 @@ const CardRenderer = (function () {
         ctx.fillStyle = TERM.primary;
         ctx.fillRect(X + lastTitleW + titleBlock.o.size * 0.16, lastTitleTop + titleBlock.o.size * 0.1, titleBlock.o.size * 0.42, titleBlock.o.size * 0.82);
         y += 14;
-        lineLines.forEach(function (l) { draw(ctx, l, X, y, lineO); y += lineO.lineHeight; });
+        lineLines.forEach(function (l) {
+          const fitted = fitLine(ctx, l, Object.assign({}, lineO, { maxWidth: w }), 13);
+          draw(ctx, l, X, y, Object.assign({ lineHeight: lineO.lineHeight, maxWidth: w }, fitted));
+          y += lineO.lineHeight;
+        });
         if (card.note) {
           y += 18;
+          const noteMaxW = w - notePrefixW;
           noteLines.forEach(function (l, i) {
             if (i === 0) draw(ctx, notePrefix, X, y, notePrefixO);
-            draw(ctx, l, X + notePrefixW, y, noteO);
+            const fitted = fitLine(ctx, l, Object.assign({}, noteO, { maxWidth: noteMaxW }), 12);
+            draw(ctx, l, X + notePrefixW, y, Object.assign({ lineHeight: noteO.lineHeight, maxWidth: noteMaxW }, fitted));
             y += noteO.lineHeight;
           });
         }

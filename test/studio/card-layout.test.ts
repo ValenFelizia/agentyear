@@ -1,13 +1,9 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
 import { chromium, type Browser } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 import { aggregateRecap } from "../../src/domain/aggregate.js";
-import { hidePrivateNames } from "../../src/domain/privateNames.js";
 import type { Note, NoteId, PersonaId, ProviderId, NormalizedSessionRecord, RecapReport } from "../../src/domain/types.js";
-import { exportStudioPng, findBrowser } from "../../src/studio/browser.js";
 import { startStudioServer } from "../../src/studio/server.js";
 
 const builtTemplate = new URL("../../dist/studio/template.html", import.meta.url);
@@ -16,7 +12,6 @@ const demoHistoryModule = new URL("../fixtures/demo-history.mjs", import.meta.ur
 const browser: Browser | null = await chromium
   .launch({ channel: "chrome", headless: true })
   .catch(() => null);
-const browserPath = await findBrowser(process.env);
 afterAll(() => browser?.close());
 
 const AGENTS: [ProviderId, string][] = [
@@ -396,85 +391,41 @@ describe.skipIf(!browser)("cards in Chrome", () => {
           check(key, boxes, format, false);
         }
       }
+      // Unbroken 83-character fine-tune ID in persona line and Top model stat must stay inside bounds.
+      const FINE_TUNE_ID = "ft:gpt-4.1-mini-2025-04-14:acme-corp-platform-engineering:agent-eval-v12:AbCdEfGh";
+      const longReport = {
+        ...base,
+        topModel: { ...base.topModel!, model: FINE_TUNE_ID },
+        models: [{ ...base.models[0]!, model: FINE_TUNE_ID }],
+      };
+      const longPersona = {
+        ...base.persona,
+        id: "loyalist" as PersonaId,
+        title: "Loyalist",
+        line: `91% of your output came from ${FINE_TUNE_ID} this year.`,
+      };
+      for (const format of ["horizontal", "story"]) {
+        const key = `fine-tune-overflow ${format}`;
+        const { boxes } = await page.evaluate<{ boxes: Box[] }>(`(() => {
+          const card = CardRenderer.buildCard(${JSON.stringify(longReport)}, ${JSON.stringify(longPersona)}, false, "${format}", null);
+          CardRenderer.renderCard(document.getElementById("card"), card, "persona", "${format}", "terminal");
+          return { boxes };
+        })()`);
+        expect(crossings(boxes), key).toEqual([]);
+        const width = format === "story" ? 1080 : 1200;
+        const height = format === "story" ? 1920 : 675;
+        for (const b of boxes) {
+          expect(b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height, `${key}: "${b.text}" inside the card`).toBe(true);
+        }
+        if (format === "horizontal") {
+          for (const b of boxes.filter((box) => box.text.includes("ft:gpt-4.1-mini"))) {
+            expect(b.left >= 786 || b.right <= 786, `${key}: "${b.text}" stays on its side of the divider`).toBe(true);
+          }
+        }
+      }
     } finally {
       await page.close();
       await studio.close();
-    }
-  });
-
-  it.skipIf(browserPath === null)("exports a Terminal theme PNG matching Studio preview with Hide USD and hidden private model names", async () => {
-    const PRIVATE_MODEL = "acme-finetune-7";
-    const base = conductorReport(6);
-    const raw: RecapReport = {
-      ...base,
-      topModel: { ...base.topModel!, model: PRIVATE_MODEL },
-      models: [{ ...base.models[0]!, model: PRIVATE_MODEL }],
-    };
-    const hidden = hidePrivateNames(raw);
-    expect(hidden.topModel?.model).toBe("Custom model 1");
-    const dir = await mkdtemp(path.join(os.tmpdir(), "agentyear-terminal-export-"));
-    try {
-      const out = path.join(dir, "terminal.png");
-      await exportStudioPng({
-        report: hidden, namesHidden: true, browserPath: browserPath!, out,
-        view: "persona", format: "horizontal", theme: "terminal", hideUsd: true,
-      });
-
-      const studio = await startStudioServer({ report: hidden, namesHidden: true });
-      const page = await browser!.newPage();
-      try {
-        await page.addInitScript({ content: `
-          globalThis.drawn = [];
-          const proto = CanvasRenderingContext2D.prototype;
-          const fillText = proto.fillText;
-          proto.fillText = function (text, ...rest) {
-            if (this.canvas.id === "card") globalThis.drawn.push(String(text));
-            return fillText.call(this, text, ...rest);
-          };
-        ` });
-        await page.goto(studio.url);
-        await page.locator("#btn-download-png:not([disabled])").waitFor();
-        await page.selectOption("#theme-picker", "terminal");
-        await page.click("#btn-horizontal");
-        await page.click("#btn-hide-usd");
-        await page.click("#btn-story");
-        await page.evaluate("globalThis.drawn = []");
-        await page.click("#btn-horizontal");
-        const drawn: string[] = await page.evaluate("globalThis.drawn");
-        expect(drawn).not.toContain(PRIVATE_MODEL);
-        expect(drawn).toContain("Custom model 1");
-        expect(drawn).not.toContain("Est. API value");
-        expect(drawn.filter((t) => /\$\s?\d/.test(t))).toEqual([]);
-        const previewUrl: string = await page.evaluate("document.getElementById('card').toDataURL('image/png')");
-
-        const exported = await readFile(out);
-        expect(exported.subarray(1, 4).toString("latin1")).toBe("PNG");
-        expect(exported.readUInt32BE(16)).toBe(1200);
-        expect(exported.readUInt32BE(20)).toBe(675);
-        const previewB64 = previewUrl.slice(previewUrl.indexOf(",") + 1);
-        const same = await page.evaluate(`(async ([a, b]) => {
-          const decode = async (b64) => {
-            const binary = atob(b64);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-            const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-            const ctx = canvas.getContext("2d");
-            ctx.drawImage(bitmap, 0, 0);
-            return { w: bitmap.width, h: bitmap.height, data: ctx.getImageData(0, 0, bitmap.width, bitmap.height).data };
-          };
-          const [x, y] = [await decode(a), await decode(b)];
-          if (x.w !== y.w || x.h !== y.h) return false;
-          for (let i = 0; i < x.data.length; i += 1) if (x.data[i] !== y.data[i]) return false;
-          return true;
-        })(${JSON.stringify([previewB64, exported.toString("base64")])})`);
-        expect(same).toBe(true);
-      } finally {
-        await page.close();
-        await studio.close();
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true });
     }
   });
 

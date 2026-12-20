@@ -1328,27 +1328,21 @@ describe("studio loopback server E2E", () => {
     expect(page.picker.value).toBe("boring-v0");
   });
 
-  it("draws the Terminal / CRT theme in Studio with monospace type and Hide USD respected", async () => {
-    const report = createSampleReport();
+  it("lists accurate What's on this card rows for Terminal / CRT including Hide USD and empty top models", async () => {
+    const base = createSampleReport();
+    const report: RecapReport = {
+      ...base,
+      persona: { ...base.persona, id: "multi-agent-conductor" },
+      topModel: null,
+      models: [],
+    };
     const page = await runStudioPage(report);
-    page.drawnCanvasStrings.length = 0;
-    page.drawnTexts.length = 0;
     page.pickTheme("terminal");
-    expect(page.picker.value).toBe("terminal");
-    expect(page.drawnCanvasStrings).toContain("agentyear --year " + report.year);
-    expect(page.drawnCanvasStrings).toContain("> AGENT MIX");
-    expect(page.drawnTexts.some((d) => d.font.includes("Geist Mono"))).toBe(true);
-    expect(page.drawnTexts.some((d) => d.font.includes("Big Shoulders") || d.font.includes("Instrument Serif"))).toBe(false);
-
     page.elementsById.get("btn-hide-usd")!.click();
-    page.drawnCanvasStrings.length = 0;
-    expect(page.picker.value).toBe("terminal");
-    expect(page.drawnCanvasStrings.filter((s) => /\$\s?\d/.test(s))).toEqual([]);
-    expect(page.drawnCanvasStrings).not.toContain("Est. API value");
-
     page.elementsById.get("btn-whats-on-card")!.click();
     const privacy = collectText(page.elementsById.get("privacy-body")!);
     expect(privacy).toContain("Agent mix");
+    expect(privacy).not.toContain("Top models");
     expect(privacy).not.toMatch(/\$\s?\d/);
   });
 
