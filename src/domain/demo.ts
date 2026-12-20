@@ -109,9 +109,10 @@ export function createDemoReport(options: CreateDemoReportOptions = {}): RecapRe
   const agents = fifthAgent ? [...AGENTS, FIFTH_AGENT] : AGENTS;
   const random = seededRandom(2026);
 
+  const dayCount = Math.round((Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / DAY);
   const sessions: NormalizedSessionRecord[] = [];
-  for (let day = 0; day < 365; day += 1) {
-    const yearBoundary = day === 0 || day === 364;
+  for (let day = 0; day < dayCount; day += 1) {
+    const yearBoundary = day === 0 || day === dayCount - 1;
     const streak = day >= 172 && day < 208;
     if (!yearBoundary && !streak && (day % 5 === 1 || day % 5 === 4)) continue;
 
@@ -175,6 +176,5 @@ export function createDemoReport(options: CreateDemoReportOptions = {}): RecapRe
     ...(coverage.length > 0 ? { coverage } : {}),
     hostTimeZone: "UTC",
     generatedAtUtc: `${year}-12-31T23:59:59Z`,
-    demo: true,
   });
 }

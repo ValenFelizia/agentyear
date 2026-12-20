@@ -1262,9 +1262,14 @@
       url.searchParams.set("url", "https://github.com/ValenFelizia/agentyear");
       return url.toString();
     }
+    function sharePrefix(report) {
+      return report && report.demo === true
+        ? "Sample " + report.year + " recap from agentyear --demo: "
+        : "My " + report.year + " with AI coding agents: ";
+    }
     function buildXShareUrl(report, persona) {
       const text =
-        "My " + report.year + " with AI coding agents: " + persona.title + ". " +
+        sharePrefix(report) + persona.title + ". " +
         fmtTokens(report.totals && report.totals.outputTokens) +
         " output tokens. Get yours: npx agentyear";
       return xIntentUrl(text);
@@ -1286,7 +1291,7 @@
         cacheClause = ", " + pct + " read from cache";
       }
       const text =
-        "My " + report.year + " with AI coding agents: " +
+        sharePrefix(report) +
         fmtTokens(processed) + " tokens processed" + cacheClause +
         ". Get yours: npx agentyear";
       return xIntentUrl(text);
@@ -1875,7 +1880,7 @@
       }
 
       function exportName() {
-        return "agentyear-" + state.report.year + VIEWS[state.view].file(state.period) + THEMES[activeTheme()].file + FORMATS[state.format].file + ".png";
+        return "agentyear-" + (state.report.demo === true ? "demo-" : "") + state.report.year + VIEWS[state.view].file(state.period) + THEMES[activeTheme()].file + FORMATS[state.format].file + ".png";
       }
       function exportSize() {
         return canvas.width + "×" + canvas.height;
@@ -3015,7 +3020,10 @@
 
       document.getElementById("btn-share-x").addEventListener("click", function () {
         if (!state.report) return;
-        const apiCostText = state.view === "api-cost" && !state.hideUsd ? currentCard().shareText : null;
+        const rawApiCostText = state.view === "api-cost" && !state.hideUsd ? currentCard().shareText : null;
+        const apiCostText = rawApiCostText && state.report.demo === true
+          ? rawApiCostText.replace("My " + state.report.year + " with AI coding agents: ", sharePrefix(state.report))
+          : rawApiCostText;
         const intentUrl = apiCostText
           ? xIntentUrl(apiCostText)
           : state.view === "persona"

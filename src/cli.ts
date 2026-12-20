@@ -727,7 +727,7 @@ async function runCommand(
   let hostId = "";
   let plansFile: string | undefined;
   if (parsed.demo) {
-    const demoReport = createDemoReport({ year: targetYear });
+    const demoReport: RecapReport = { ...createDemoReport({ year: targetYear }), demo: true };
     report = parsed.hidePrivateNames ? hidePrivateNames(demoReport) : demoReport;
   } else {
     const stopProgress = isTTY && !parsed.json && parsed.command === "recap" ? startProgress(stderr) : () => {};

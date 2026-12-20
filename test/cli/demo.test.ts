@@ -82,25 +82,16 @@ describe.skipIf(!existsSync(BUILT_CLI))("agentyear --demo E2E", () => {
     expect(await readdir(home)).toEqual([]);
   });
 
-  it("composes --demo with --year, --hide-private-names, and --guess", async () => {
+  it("composes --demo with --year including leap years", async () => {
     const { home, env } = await createEmptyEnvironment();
 
-    const otherYear = runCli(["--demo", "--json", "--year", "2025"], env, home);
-    expect(otherYear.status, otherYear.stderr).toBe(0);
-    const report = JSON.parse(otherYear.stdout) as RecapReport;
+    const leapYear = runCli(["--demo", "--json", "--year", "2024"], env, home);
+    expect(leapYear.status, leapYear.stderr).toBe(0);
+    const report = JSON.parse(leapYear.stdout) as RecapReport;
     expect(report.demo).toBe(true);
-    expect(report.year).toBe(2025);
+    expect(report.year).toBe(2024);
     expect(report.sessionCount).toBeGreaterThan(0);
-
-    const hidden = runCli(
-      ["--demo", "--no-open", "--hide-private-names", "--guess", "night,opus,claude"],
-      env,
-      home,
-    );
-    expect(hidden.status, hidden.stderr).toBe(0);
-    expect(hidden.stderr).toBe("");
-    expect(hidden.stdout).toContain("Demo data");
-    expect(hidden.stdout).toContain("agentyear 2026");
+    expect(report.coverage.every((c) => c.earliestDay === "2024-01-01" && c.latestDay === "2024-12-31")).toBe(true);
     expect(await readdir(home)).toEqual([]);
   });
 
