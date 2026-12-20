@@ -47,6 +47,8 @@ try {
   await saveCard("card-receipt.png");
   await page.getByLabel("Theme").selectOption("trading-card");
   await saveCard("card-trading-card.png");
+  await page.getByLabel("Theme").selectOption("terminal");
+  await saveCard("card-terminal.png");
   await page.getByRole("button", { name: "Horizontal" }).click();
   await page.getByLabel("Theme").selectOption("boring-v0");
   await saveCard("card-boring-v0.png");

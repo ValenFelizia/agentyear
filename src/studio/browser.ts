@@ -25,6 +25,7 @@ export const STUDIO_THEME_VIEWS = {
   poster: ["persona", "numbers", "api-cost"],
   receipt: ["persona"],
   "trading-card": ["persona"],
+  terminal: ["persona"],
   "boring-v0": ["persona"],
 } as const satisfies Record<string, readonly StudioView[]>;
 export type StudioTheme = keyof typeof STUDIO_THEME_VIEWS;

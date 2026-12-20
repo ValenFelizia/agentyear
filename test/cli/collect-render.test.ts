@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../../src/cli.js";
 import { combineCollections, parseCollectBundle } from "../../src/collect/bundle.js";
 import { aggregateRecap } from "../../src/domain/aggregate.js";
+import { hidePrivateNames } from "../../src/domain/privateNames.js";
 import type { RecapReport } from "../../src/domain/types.js";
 import { machineStateDir } from "../../src/collect/machine.js";
 import { exportStudioPng, findBrowser } from "../../src/studio/browser.js";
@@ -454,13 +455,18 @@ describe.skipIf(browserPath === null)("render with a headless browser", () => {
     expect(sawPort).toBe(false);
   }, 120_000);
 
-  it("saves the same PNG bytes Studio's Download PNG button saves", async () => {
+  it.each([
+    { theme: "receipt", format: "story", hidePrivateNamesFlag: false },
+    { theme: "terminal", format: "horizontal", hidePrivateNamesFlag: true },
+  ])("saves the same PNG bytes Studio's Download PNG button saves ($theme $format)", async ({ theme, format, hidePrivateNamesFlag }) => {
     const { desktop, laptop } = await twoMachines();
     const dir = await tempDir("agentyear-render-");
     const bundles = { desktop: await desktop.collect(), laptop: await laptop.collect() };
     const out = path.join(dir, "card.png");
     const rendered = await render(dir, bundles, [
-      "--theme", "receipt", "--format", "story", "--hide-usd", "--out", out,
+      "--theme", theme, "--format", format, "--hide-usd",
+      ...(hidePrivateNamesFlag ? ["--hide-private-names"] : []),
+      "--out", out,
     ], { AGENTYEAR_BROWSER: browserPath! });
     expect(rendered.stderr).toBe("");
     expect(rendered.code).toBe(0);
@@ -474,18 +480,19 @@ describe.skipIf(browserPath === null)("render with a headless browser", () => {
       if (!parsed.ok) throw new Error(parsed.reason);
       return { name, status: "ok" as const, bundle: parsed.bundle };
     }));
-    const report = aggregateRecap({
+    const aggregated = aggregateRecap({
       year: 2026, hostTimeZone: ZONE, sessions: combined.sessions, coverage: combined.coverage, generatedAtUtc: NOW.toISOString(),
     });
-    const studio = await startStudioServer({ report, namesHidden: false });
+    const report = hidePrivateNamesFlag ? hidePrivateNames(aggregated) : aggregated;
+    const studio = await startStudioServer({ report, namesHidden: hidePrivateNamesFlag });
     const browser = await chromium.launch({ executablePath: browserPath!, headless: true });
     try {
       const page = await browser.newPage({ acceptDownloads: true });
       await page.goto(studio.url);
       await page.locator("#btn-download-png:not([disabled])").waitFor();
-      await page.click("#btn-story");
+      await page.click(`#btn-${format}`);
       await page.click("#btn-hide-usd");
-      await page.selectOption("#theme-picker", "receipt");
+      await page.selectOption("#theme-picker", theme);
       const [download] = await Promise.all([page.waitForEvent("download"), page.click("#btn-download-png")]);
       const studioFile = path.join(dir, "studio.png");
       await download.saveAs(studioFile);

@@ -572,6 +572,13 @@ describe("studio loopback server E2E", () => {
           toString: () => [...colors].join(" "),
         };
       },
+      createRadialGradient: () => {
+        const colors = new Set<string>();
+        return {
+          addColorStop: (_offset: number, color: string) => colors.add(color),
+          toString: () => [...colors].join(" "),
+        };
+      },
       fillRect: (x: number, _y: number, w: number, h: number) => {
         drawnFillRects.push({ x, w, h, fillStyle: String(canvasCtx.fillStyle) });
       },
@@ -1291,7 +1298,7 @@ describe("studio loopback server E2E", () => {
     const page = await runStudioPage(report);
     const title = report.persona.title;
     const titleFont = () => page.drawnTexts.find((d) => d.text.toLowerCase() === title.toLowerCase())?.font ?? "";
-    expect(page.themeOptions()).toEqual(["poster", "receipt", "trading-card", "boring-v0"]);
+    expect(page.themeOptions()).toEqual(["poster", "receipt", "trading-card", "terminal", "boring-v0"]);
     expect(page.picker.value).toBe("poster");
     expect(page.drawnCanvasStrings).toContain(title.toUpperCase());
     expect(titleFont()).toContain("Big Shoulders Display");
@@ -1317,8 +1324,26 @@ describe("studio loopback server E2E", () => {
     expect(page.drawnTexts.some((d) => d.font.includes("Geist") || d.font.includes("Instrument Serif"))).toBe(false);
 
     page.elementsById.get("btn-view-persona")!.click();
-    expect(page.themeOptions()).toEqual(["poster", "receipt", "trading-card", "boring-v0"]);
+    expect(page.themeOptions()).toEqual(["poster", "receipt", "trading-card", "terminal", "boring-v0"]);
     expect(page.picker.value).toBe("boring-v0");
+  });
+
+  it("lists accurate What's on this card rows for Terminal / CRT including Hide USD and empty top models", async () => {
+    const base = createSampleReport();
+    const report: RecapReport = {
+      ...base,
+      persona: { ...base.persona, id: "multi-agent-conductor" },
+      topModel: null,
+      models: [],
+    };
+    const page = await runStudioPage(report);
+    page.pickTheme("terminal");
+    page.elementsById.get("btn-hide-usd")!.click();
+    page.elementsById.get("btn-whats-on-card")!.click();
+    const privacy = collectText(page.elementsById.get("privacy-body")!);
+    expect(privacy).toContain("Agent mix");
+    expect(privacy).not.toContain("Top models");
+    expect(privacy).not.toMatch(/\$\s?\d/);
   });
 
   it("prints the Receipt theme for every evidence kind in both formats, and Hide USD drops every price line", async () => {

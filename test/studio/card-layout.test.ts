@@ -288,7 +288,7 @@ describe.skipIf(!browser)("cards in Chrome", () => {
     const report = await makeReport();
     expect(report.persona.id).toBe(persona);
     const { cards, context } = await renderAll(report);
-    expect(Object.keys(cards)).toHaveLength(12);
+    expect(Object.keys(cards)).toHaveLength(14);
     for (const [key, boxes] of Object.entries(cards)) {
       const texts = boxes.map((b) => b.text);
       expect(texts.join(" "), key).toMatch(/npx agentyear/);
@@ -305,6 +305,127 @@ describe.skipIf(!browser)("cards in Chrome", () => {
         expect(b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height, `${key}: "${b.text}" inside the card`).toBe(true);
       }
       expect(crossings(boxes), key).toEqual([]);
+    }
+  });
+
+  it("draws the Terminal / CRT theme for every persona, note, evidence kind and format without clipping or overlap", async () => {
+    const base = conductorReport(6);
+    const studio = await startStudioServer({
+      report: base,
+      templateHtml: existsSync(builtTemplate) ? await readFile(builtTemplate, "utf8") : undefined,
+    });
+    const page = await browser!.newPage();
+    try {
+      await page.addInitScript({ content: RECORD_CARD });
+      await page.goto(studio.url);
+      await page.waitForFunction("document.getElementById('card').dataset.view");
+      const check = (key: string, boxes: Box[], format: string, hideUsd: boolean) => {
+        const texts = boxes.map((b) => b.text);
+        if (hideUsd) {
+          expect(texts.filter((t) => /\$\s?\d/.test(t)), `${key}: no USD`).toEqual([]);
+          expect(texts, `${key}: no USD stats`).not.toContain("Est. API value");
+          expect(texts, `${key}: no USD stats`).not.toContain("Cache savings");
+        } else {
+          expect(texts, `${key}: USD stat`).toContain("Est. API value");
+        }
+        expect(texts.filter((t) => t.endsWith("…")), `${key}: clipped`).toEqual([]);
+        expect(crossings(boxes), key).toEqual([]);
+        const width = format === "story" ? 1080 : 1200;
+        const height = format === "story" ? 1920 : 675;
+        for (const b of boxes) {
+          expect(b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height, `${key}: "${b.text}" inside the card`).toBe(true);
+        }
+      };
+      for (const [id, [title, line]] of Object.entries(PERSONAS)) {
+        for (const noteId of [...(Object.keys(NOTES) as NoteId[]), null]) {
+          const notes: Note[] = noteId === null ? [] : [{ id: noteId, value: NOTES[noteId][0], line: NOTES[noteId][1], strength: 1 }];
+          const report = {
+            ...base, notes, sessionCount: 128_456, activeDays: 365, longestStreakDays: 365,
+            totals: { ...base.totals, outputTokens: 123.45e9 }, topModel: { ...base.topModel, model: LONG_MODEL },
+          };
+          const persona = { ...base.persona, id, title, line };
+          for (const format of ["horizontal", "story"]) {
+            for (const hideUsd of [false, true]) {
+              const key = `${id} ${noteId} ${format} hideUsd=${hideUsd}`;
+              const { boxes } = await page.evaluate<{ boxes: Box[] }>(`(() => {
+                const card = CardRenderer.buildCard(${JSON.stringify(report)}, ${JSON.stringify(persona)}, ${hideUsd}, "${format}", { right: 2, total: 3 });
+                CardRenderer.renderCard(document.getElementById("card"), card, "persona", "${format}", "terminal");
+                return { boxes };
+              })()`);
+              const texts = boxes.map((b) => b.text);
+              expect(texts.join(" "), key).toContain(line);
+              expect(texts.join(" "), key).toContain("$ agentyear --year 2026");
+              expect(texts, key).toContain("npx agentyear");
+              if (noteId !== null) expect(texts.join(" "), key).toContain(NOTES[noteId][1]);
+              check(key, boxes, format, hideUsd);
+            }
+          }
+        }
+      }
+
+      // Every persona evidence chart kind, including the two format-specific scales.
+      const days = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+      const evidences: RecapReport["persona"]["evidence"][] = [
+        { kind: "multi-agent-days", year: 2026, dailyAgentCounts: days(365, (i) => i % 3), lastDayIndex: 364 },
+        { kind: "hours", sessionsByHour: days(24, (h) => h), highlightHours: [22, 23] },
+        { kind: "streak-grid", year: 2026, dailyOutputTokens: days(365, (i) => (i % 2 ? 10 : null)), lastDayIndex: 364, streakStartIndex: 10, streakEndIndex: 40 },
+        { kind: "weekdays", activeDaysByWeekday: [1, 2, 3, 4, 5, 6, 7] },
+        { kind: "longest-sessions", durationsMs: [9e6, 5e6, 1e6], highlightAboveMs: 4e6 },
+        { kind: "sessions-per-day", activeDaysBySessionCount: [5, 4, 3, 2, 1, 1, 1, 9], highlightFrom: 8 },
+        { kind: "agent-models", provider: "claude", models: [{ model: LONG_MODEL, share: 1 }] },
+        { kind: "tool-calls-per-session", buckets: [{ label: "0", sessions: 2 }, { label: "1–4", sessions: 3 }, { label: "5–9", sessions: 4 }, { label: "10–19", sessions: 5 }, { label: "20–49", sessions: 9 }, { label: "50–99", sessions: 6 }, { label: "100+", sessions: 3 }], highlightFromIndex: 4, measuredSessions: 32 },
+        { kind: "return-grid", year: 2026, dailyOutputTokens: days(365, (i) => (i % 10 === 0 ? 10 : null)), lastDayIndex: 364, returnDayIndices: [10, 20, 30, 40] },
+        { kind: "child-runs-per-session", buckets: [{ label: "0", sessions: 6 }, { label: "1", sessions: 4 }, { label: "2–4", sessions: 12 }, { label: "5+", sessions: 5 }], highlightFromIndex: 2, measuredSessions: 27 },
+        { kind: "day-grid", year: 2026, dailyOutputTokens: days(365, (i) => (i % 5 ? 10 : null)), lastDayIndex: 364 },
+      ];
+      for (const evidence of evidences) {
+        const persona = { ...base.persona, evidence };
+        for (const format of ["horizontal", "story"]) {
+          const key = `${evidence.kind} ${format}`;
+          const { boxes } = await page.evaluate<{ boxes: Box[] }>(`(() => {
+            const card = CardRenderer.buildCard(${JSON.stringify(base)}, ${JSON.stringify(persona)}, false, "${format}", null);
+            CardRenderer.renderCard(document.getElementById("card"), card, "persona", "${format}", "terminal");
+            return { boxes };
+          })()`);
+          expect(boxes.map((b) => b.text).join(" "), key).toContain(evidence.kind === "agent-models" ? LONG_MODEL : "npx agentyear");
+          check(key, boxes, format, false);
+        }
+      }
+      // Unbroken 83-character fine-tune ID in persona line and Top model stat must stay inside bounds.
+      const FINE_TUNE_ID = "ft:gpt-4.1-mini-2025-04-14:acme-corp-platform-engineering:agent-eval-v12:AbCdEfGh";
+      const longReport = {
+        ...base,
+        topModel: { ...base.topModel!, model: FINE_TUNE_ID },
+        models: [{ ...base.models[0]!, model: FINE_TUNE_ID }],
+      };
+      const longPersona = {
+        ...base.persona,
+        id: "loyalist" as PersonaId,
+        title: "Loyalist",
+        line: `91% of your output came from ${FINE_TUNE_ID} this year.`,
+      };
+      for (const format of ["horizontal", "story"]) {
+        const key = `fine-tune-overflow ${format}`;
+        const { boxes } = await page.evaluate<{ boxes: Box[] }>(`(() => {
+          const card = CardRenderer.buildCard(${JSON.stringify(longReport)}, ${JSON.stringify(longPersona)}, false, "${format}", null);
+          CardRenderer.renderCard(document.getElementById("card"), card, "persona", "${format}", "terminal");
+          return { boxes };
+        })()`);
+        expect(crossings(boxes), key).toEqual([]);
+        const width = format === "story" ? 1080 : 1200;
+        const height = format === "story" ? 1920 : 675;
+        for (const b of boxes) {
+          expect(b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height, `${key}: "${b.text}" inside the card`).toBe(true);
+        }
+        if (format === "horizontal") {
+          for (const b of boxes.filter((box) => box.text.includes("ft:gpt-4.1-mini"))) {
+            expect(b.left >= 786 || b.right <= 786, `${key}: "${b.text}" stays on its side of the divider`).toBe(true);
+          }
+        }
+      }
+    } finally {
+      await page.close();
+      await studio.close();
     }
   });
 
